@@ -29,7 +29,7 @@ async function accessToken(env,key){
   if(!res.ok)return null;
   const data=await res.json();
   return data.status==="active"&&typeof data.accessToken==="string"&&data.accessToken?
-    data.accessToken:null;
+    {token:data.accessToken,rotated:data.rotated===true}:null;
 }
 export function approvedFingerprint(approval,fp){
   return approval.status==="configured"&&approval.alliances.some(a=>a.fingerprint===fp);
@@ -38,39 +38,50 @@ export function approvedFingerprint(approval,fp){
 // We always recheck Scopely membership before trusting a cached account hint.
 export async function chooseAccount(env,requested,fetchImpl){
   const hintKey=SESSION_HINT_PREFIX+requested+".json";
-  let probes=0,hint=null;
+  let probes=0,sessionAttempts=0,oauthRefreshes=0,sessionListPages=0,
+    sessionHintWrites=0,sessionHintDeletes=0,hint=null;
   try{
     const obj=await env.CAPTAIN_BUCKET.get(hintKey);
     if(obj){const value=JSON.parse(await obj.text());
       if(validCaptainKey(value?.key))hint=value.key;}
   }catch{}
   if(hint){
-    const token=await accessToken(env,hint).catch(()=>null);
-    if(token){
-      const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});probes++;
+    sessionAttempts++;
+    const grant=await accessToken(env,hint).catch(()=>null);
+    if(grant){
+      if(grant.rotated)oauthRefreshes++;
+      const current=await discoverAlliance(grant.token,fetchImpl,{includeSourcePayload:true});probes++;
       if(current.ok&&await fingerprint(current.aid)===requested)
-        return {status:"ok",token,aid:current.aid,name:current.name,
-          sourcePayload:current.sourcePayload,discoveryRequests:probes};
+        return {status:"ok",token:grant.token,aid:current.aid,name:current.name,
+          sourcePayload:current.sourcePayload,discoveryRequests:probes,
+          sessionAttempts,oauthRefreshes,sessionListPages,sessionHintReads:1,
+          sessionHintWrites,sessionHintDeletes,sessionHintUsed:true};
     }
-    try{await env.CAPTAIN_BUCKET.delete(hintKey);}catch{}
+    try{await env.CAPTAIN_BUCKET.delete(hintKey);sessionHintDeletes++;}catch{}
   }
-  const keys=await listCaptainSessionKeys(env.CAPTAIN_BUCKET);
+  const keys=await listCaptainSessionKeys(env.CAPTAIN_BUCKET,()=>sessionListPages++);
   for(const key of keys){
     if(key===hint)continue;
-    const token=await accessToken(env,key).catch(()=>null);
-    if(!token)continue;
-    const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});probes++;
+    sessionAttempts++;
+    const grant=await accessToken(env,key).catch(()=>null);
+    if(!grant)continue;
+    if(grant.rotated)oauthRefreshes++;
+    const current=await discoverAlliance(grant.token,fetchImpl,{includeSourcePayload:true});probes++;
     if(!current.ok)continue;
     if(await fingerprint(current.aid)===requested){
       try{await env.CAPTAIN_BUCKET.put(hintKey,
         JSON.stringify({version:1,key}),{
           httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
-        });}catch{}
-      return {status:"ok",token,aid:current.aid,name:current.name,
-        sourcePayload:current.sourcePayload,discoveryRequests:probes};
+        });sessionHintWrites++;}catch{}
+      return {status:"ok",token:grant.token,aid:current.aid,name:current.name,
+        sourcePayload:current.sourcePayload,discoveryRequests:probes,
+        sessionAttempts,oauthRefreshes,sessionListPages,sessionHintReads:1,
+        sessionHintWrites,sessionHintDeletes,sessionHintUsed:false};
     }
   }
-  return {status:"approved-alliance-unavailable"};
+  return {status:"approved-alliance-unavailable",discoveryRequests:probes,
+    sessionAttempts,oauthRefreshes,sessionListPages,sessionHintReads:1,
+    sessionHintWrites,sessionHintDeletes,sessionHintUsed:false};
 }
 async function collectPilot(env,selected,fp,fetchImpl,now){
   // Each pilot gathers exactly one already-shared OTHER member.

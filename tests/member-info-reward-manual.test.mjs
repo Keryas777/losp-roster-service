@@ -118,8 +118,10 @@ test("completed receipts are counted but credentials and private IDs are not ret
     f.files.set("roster-batches/v1/"+fp+"/campaigns/2026-11-01-reward-infos.json",
       JSON.stringify({version:1,kind:"alliance-infos-reward",
         campaign:"2026-11-01-reward",allianceFingerprint:fp,
+        allianceName:"Alliance",capturedAt:"2026-11-01T16:05:00Z",
         expiresAt:"2026-11-08T17:42:00Z",
-        rows:[{name:"SECRET_PLAYER",latestArena:5}]}));
+        rows:[{name:"SECRET_PLAYER",alliance:"Alliance",tcp:10,war_mvp:0,
+          icon:"",frame:"",latestArena:5}]}));
   }
   const result=await rewardManualStatus(f.env,now);
   assert.equal(result.status,"complete");

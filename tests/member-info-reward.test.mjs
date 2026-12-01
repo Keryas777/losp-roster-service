@@ -1,6 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {rewardWindow,runRewardInfoAutoTick} from "../src/member-info-reward.js";
+import {createHash} from "node:crypto";
+import {rewardWindow,runRewardInfoAutoTick,collectRewardAlliance}
+  from "../src/member-info-reward.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {GUEST_APPROVAL_KEY} from "../src/guest-alliance-approvals.js";
 
@@ -83,5 +85,53 @@ test("automatic reward-time scheduling includes guests but keeps existing LoSP o
      async(_env,fp)=>{sampled.push(fp);return {status:"complete",requests:0};});
  }
  assert.deepEqual(sampled,[fp1,fp2,fp3,guest]);
+});
+
+test("reward collection reuses the full 24-member engine and writes its receipt",async()=>{
+ const allianceId="reward-alliance:member-version";
+ const fp=createHash("sha256").update("reward-alliance").digest("hex");
+ const captain="oauth-captains/v1/"+"b".repeat(64);
+ const members=Array.from({length:24},(_,i)=>({id:"reward-"+i,isSelf:i===0,
+   rank:i===0?"leader":"member",card:{name:"Reward Player "+i,tcp:10,
+     warMvp:0,icon:"",frame:"",rosterShare:i%2===0}}));
+ const store=new Map([
+   [ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[
+     {fingerprint:fp,name:"Test"}]})],
+   [GUEST_APPROVAL_KEY,JSON.stringify({version:1,alliances:[]})],
+   ["roster-session-hint/v1/"+fp+".json",JSON.stringify({version:1,key:captain})]
+ ]);
+ const bucket={get:async key=>store.has(key)?{text:async()=>store.get(key)}:null,
+   put:async(key,value)=>store.set(key,value),delete:async key=>store.delete(key),
+   list:async()=>({objects:[],truncated:false})};
+ const env={MEMBER_INFO_AUTO_ENABLED:"true",MEMBER_INFO_REWARD_ENABLED:"true",
+   CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_ENCRYPTION_KEY_HEX:"ab".repeat(32),
+   CAPTAIN_BUCKET:bucket,
+   ROSTER_BATCH_LOCK:{idFromName:key=>key,get:()=>({fetch:async request=>{
+     const {action}=await request.json();
+     return Response.json({status:action==="acquire"?"acquired":"released"});
+   }})},
+   CAPTAIN_REFRESH_COORDINATOR:{idFromName:key=>key,get:()=>({fetch:async()=>
+     Response.json({status:"active",accessToken:"token",rotated:false})})}};
+ const calls=[];
+ const fetchImpl=async url=>{
+   const path=new URL(url).pathname;
+   if(path==="/player/v1/alliance/card")
+     return Response.json({data:{id:allianceId,name:"Test"}});
+   if(path==="/player/v1/alliance/members")return Response.json({data:members});
+   calls.push(path);
+   const member=members.find(row=>row.id===path.split("/").at(-1));
+   return Response.json({data:{name:member.card.name}});
+ };
+ const result=await collectRewardAlliance(env,fp,{day:"2026-12-01",
+   stamp:"2026-12-01T16:01Z"},fetchImpl);
+ assert.equal(result.status,"complete");
+ assert.equal(result.memberCardRequests,24);
+ assert.equal(result.providerRequests,27);
+ assert.equal(result.subrequestCount,46);
+ assert.equal(calls.length,24);
+ const receipt=JSON.parse(store.get("roster-batches/v1/"+fp+
+   "/campaigns/2026-12-01-reward-infos.json"));
+ assert.equal(receipt.kind,"alliance-infos-reward");
+ assert.equal(receipt.rows.length,24);
 });
 
