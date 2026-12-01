@@ -6,13 +6,14 @@ import { CAPTAIN_PREFIX, validCaptainKey, captainConfigReady } from "./captain-v
 const ROOT="https://api.marvelstrikeforce.com";
 export const COVERAGE_KEY="oauth-coverage/v1/latest.json";
 // Enumerate all consenting OAuth sessions using R2 pagination (no alliance cap).
-export async function listCaptainSessionKeys(bucket){
+export async function listCaptainSessionKeys(bucket,onPage){
   const keys=new Set(),cursors=new Set();
   let cursor;
   do{
     const page=await bucket.list({
       prefix:CAPTAIN_PREFIX,limit:1000,...(cursor?{cursor}:{})
     });
+    if(typeof onPage==="function")onPage();
     if(!page||!Array.isArray(page.objects))throw Error("invalid-session-list");
     for(const object of page.objects){
       if(validCaptainKey(object.key))keys.add(object.key);

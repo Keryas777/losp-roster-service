@@ -198,17 +198,33 @@ export default {
     if(controller?.cron==="* * * * *"){
       // Independent member-card collection, not part of the roster's GET budget.
       const info=await runMemberInfoAutoTick(env,controller.scheduledTime);
-      if(!["disabled","outside-window","complete"].includes(info.status))
+      if(info.providerRequests||!["disabled","outside-window","complete"].includes(info.status))
         console.info("member-info-cron",JSON.stringify({
           status:info.status,requests:info.requests||0,
-          ...(info.members?{members:info.members}:{})
+          providerRequests:info.providerRequests||0,
+          memberCardRequests:info.memberCardRequests||0,
+          discoveryRequests:info.discoveryRequests||0,
+          allianceVerificationRequests:info.allianceVerificationRequests||0,
+          oauthSessionLookups:info.oauthSessionLookups||0,
+          oauthRefreshes:info.oauthRefreshes||0,
+          subrequestCount:info.subrequestCount||0,
+          ...(info.members?{members:info.members}:{}),
+          ...(info.remaining!==undefined?{remaining:info.remaining}:{})
         }));
-      // Separate, reward-time only: existing AM/PM Info runs unchanged.
+      // Reward-time third Infos campaign; all campaigns share one collector.
       const reward=await runRewardInfoAutoTick(env,controller.scheduledTime);
-      if(!["disabled","outside-window","complete"].includes(reward.status))
+      if(reward.providerRequests||!["disabled","outside-window","complete"].includes(reward.status))
         console.info("member-info-reward-cron",JSON.stringify({
           status:reward.status,requests:reward.requests||0,
-          ...(reward.members?{members:reward.members}:{})
+          providerRequests:reward.providerRequests||0,
+          memberCardRequests:reward.memberCardRequests||0,
+          discoveryRequests:reward.discoveryRequests||0,
+          allianceVerificationRequests:reward.allianceVerificationRequests||0,
+          oauthSessionLookups:reward.oauthSessionLookups||0,
+          oauthRefreshes:reward.oauthRefreshes||0,
+          subrequestCount:reward.subrequestCount||0,
+          ...(reward.members?{members:reward.members}:{}),
+          ...(reward.remaining!==undefined?{remaining:reward.remaining}:{})
         }));
       const scheduled=controller.scheduledTime;
       const slot=new Date(scheduled);
