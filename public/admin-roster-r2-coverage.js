@@ -47,7 +47,9 @@
     .replace(/<#[0-9a-f]{6}>/gi,"")
     .replace(/<\/?color(?:=[^>]{1,32})?>/gi,"")
     .replace(/\s+/g," ").trim();
-  const title=(card,value)=>{
+  const displayName=alliance=>plainAllianceName(alliance.name)+
+    (alliance.displaySuffix?" — "+alliance.displaySuffix:"");
+  const title=(card,value,displayColor,displaySuffix)=>{
     // Official MSF tags are inline colors, not part of the displayed name.
     const raw=String(value??"");
     const markers=raw.match(/<#[0-9a-f]{6}>/gi);
@@ -60,8 +62,9 @@
     const strong=document.createElement("strong");
     if(match)strong.append(document.createTextNode(match[1]));
     const alliance=document.createElement("span");
-    alliance.textContent=match?.[2]||clean;
-    if(color)alliance.style.color=color;
+    alliance.textContent=(match?.[2]||clean)+(displaySuffix?" — "+displaySuffix:"");
+    if(/^#[0-9a-f]{6}$/i.test(displayColor||""))alliance.style.color=displayColor;
+    else if(color)alliance.style.color=color;
     strong.append(alliance);card.append(strong);
   };
   function render(report){
@@ -76,7 +79,7 @@
       const card=document.createElement("article");
       card.className="health-card";
       const p=alliance.progress,m=alliance.manifest;
-      title(card,alliance.name);
+      title(card,alliance.name,alliance.displayColor,alliance.displaySuffix);
       line(card,"Collecte : "+(label[p.status]||p.status)+
         (p.campaign?" ("+p.campaign+")":""));
       const t=alliance.automation||{};
@@ -143,7 +146,7 @@
         auto.type="button";
         auto.textContent=(activeRecovery?"Arrêter le rattrapage automatique — ":
           "Lancer le rattrapage automatique — ")+
-          plainAllianceName(alliance.name);
+          displayName(alliance);
         auto.title=activeRecovery?
           "Empêcher les prochains micro-lots ; un appel déjà en cours peut finir.":
           "Un clic programme la reprise sur le Cron existant, même navigateur fermé.";
@@ -155,7 +158,7 @@
       resume.type="button";
       resume.textContent=(report.fullCollectionEnabled?
         "Reprendre les rosters autorisés — ":
-        "Micro-lot manuel (1 roster) — ")+plainAllianceName(alliance.name);
+        "Micro-lot manuel (1 roster) — ")+displayName(alliance);
       resume.title=report.fullCollectionEnabled?
         "Relance une collecte complète autant que le budget Cloudflare le "+
         "permet, puis reprend uniquement les rosters manquants.":
@@ -180,7 +183,7 @@
   async function recoveryAction(alliance,control,action){
     if(busy)return;
     busy=true;control.disabled=true;button.disabled=true;copy.disabled=true;
-    const name=plainAllianceName(alliance.name);
+    const name=displayName(alliance);
     status.textContent=(action==="start"?"Programmation":"Arrêt")+
       " du rattrapage automatique de "+name+"…";
     try{
@@ -215,7 +218,7 @@
   async function resumeOne(alliance,control){
     if(busy)return;
     busy=true;control.disabled=true;button.disabled=true;copy.disabled=true;
-    const name=plainAllianceName(alliance.name);
+    const name=displayName(alliance);
     status.textContent="Reprise du prochain micro-lot automatique de "+name+"…";
     try{
       const response=await fetch("/admin/api/roster-auto-resume",{
