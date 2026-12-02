@@ -74,8 +74,39 @@ function validHistory(x){
     Array.isArray(x.snapshots)&&x.snapshots.length<=30&&
     x.ids&&typeof x.ids==="object"&&!Array.isArray(x.ids);
 }
+// Suppress only an onboarding observation duplicated by the FIRST subsequent
+// official observation of the same approved guest. Keep the private archive
+// intact and never collapse equal official readings or different values.
+function withoutDuplicateInitialReadings(rows,guestKeys){
+  const official=new Map();
+  for(const row of rows){
+    if(!isTrophyDay(row?.collectionDayUtc)||!Array.isArray(row.alliances)||
+       row.alliances.length>30)continue;
+    for(const a of row.alliances){
+      if(a?.attribution||!guestKeys.has(a?.publicId)||
+         !validNumber(a.warTrophies)||!Number.isFinite(asDate(a.capturedAt)))continue;
+      const list=official.get(a.publicId)||[];
+      list.push({day:row.collectionDayUtc,at:asDate(a.capturedAt),value:a.warTrophies});
+      official.set(a.publicId,list);
+    }
+  }
+  return rows.map(row=>{
+    if(!Array.isArray(row?.alliances))return row;
+    const alliances=row.alliances.filter(a=>{
+      if(a?.attribution!=="initial-sync-later-observation"||
+         !guestKeys.has(a.publicId)||!validNumber(a.warTrophies)||
+         !Number.isFinite(asDate(a.capturedAt)))return true;
+      const next=(official.get(a.publicId)||[])
+        .filter(b=>b.day>row.collectionDayUtc&&b.at>asDate(a.capturedAt))
+        .sort((a,b)=>a.at-b.at)[0];
+      return !next||next.value!==a.warTrophies;
+    });
+    return alliances.length===row.alliances.length?row:
+      {...row,alliances,complete:false};
+  });
+}
 function publicHistory(archive,now,allowedIds,guestKeys){
-  const snapshots=validHistory(archive)?archive.snapshots.filter(row=>
+  const snapshots=validHistory(archive)?withoutDuplicateInitialReadings(archive.snapshots,guestKeys).filter(row=>
     isTrophyDay(row?.collectionDayUtc)&&row.collectionDayUtc>=minDay(now)&&
     Array.isArray(row.alliances)&&row.alliances.length<=30).map(row=>({
       version:1,kind:"losp-alliance-standings-snapshot",
