@@ -53,7 +53,7 @@ function validatedQueue(record,fp){
      (record.lastOutcome!==null&&record.lastOutcome!==undefined&&
        (typeof record.lastOutcome!=="string"||record.lastOutcome.length>70))||
      (record.lastRequests!==undefined&&(!Number.isInteger(record.lastRequests)||
-       record.lastRequests<0||record.lastRequests>24)))
+       record.lastRequests<0||record.lastRequests>300)))
     throw Error("invalid-recovery-record");
   return record;
 }
@@ -128,14 +128,16 @@ export async function handleAdminRosterRecovery(request,env,now=Date.now()){
       const window=recoveryWindow(now);
       if(!window)return answer({status:"outside-recovery-window"},409);
       const progress=await safeJSON(env.CAPTAIN_BUCKET,progressKey(fingerprint),30000);
-      // Never silently launch a new AM/PM generation or overwrite a completed one.
-      if(!progress||progress.version!==1||progress.fingerprint!==fingerprint||
-         progress.campaign!==window.slot.campaign||
-         !iso(progress.expiresAt)||Date.parse(progress.expiresAt)<=now||
-         !Number.isInteger(progress.completed)||
+      // An explicit admin request may start the current campaign when the
+      // previous generation is stale or absent. Never overwrite a current
+      // completed generation, or accept a malformed progress record.
+      if(progress&&(progress.version!==1||progress.fingerprint!==fingerprint||
+         !/^\d{4}-\d{2}-\d{2}-(?:am|pm)$/.test(progress.campaign)||
+         !iso(progress.expiresAt)||!Number.isInteger(progress.completed)||
          !Number.isInteger(progress.totalEligible)||
          progress.completed<0||progress.completed>progress.totalEligible||
-         progress.selfCompleted===true)
+         progress.campaign>window.slot.campaign||
+         (progress.campaign===window.slot.campaign&&progress.selfCompleted===true)))
         return answer({status:"no-incomplete-current-campaign"},409);
       const result=await withQueueLock(env,async()=>{
         const stored=await readQueue(env.CAPTAIN_BUCKET,fingerprint);
@@ -229,7 +231,9 @@ export async function runRosterRecoveryTick(env,now=Date.now(),fetchImpl=fetch,
       if(!current||!ACTIVE.has(current.status)||
          current.campaign!==window.slot.campaign||
          current.requestedAt!==selected.queue.requestedAt)return;
-      const status=["complete","partial-consent"].includes(outcome)?
+      const progress=await safeJSON(env.CAPTAIN_BUCKET,progressKey(selected.fp),30000);
+      const currentComplete=progress?.campaign===current.campaign&&progress.selfCompleted===true;
+      const status=["complete","partial-consent"].includes(outcome)&&currentComplete?
         "complete":FATAL.has(outcome)?"failed":"queued";
       await write(env.CAPTAIN_BUCKET,rosterRecoveryKey(selected.fp),{
         ...current,status,updatedAt:clock(now),lastOutcome:outcome,
