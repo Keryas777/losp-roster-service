@@ -380,7 +380,10 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
  */
 export async function collectPersonalRoster(token,fetchImpl=fetch,options={}){
   if(typeof token!=="string"||!token)return {status:"missing-token"};
-  const budget={used:0};
+  const maxRequests=options.maxRequests??MAX_REQUESTS;
+  if(!Number.isSafeInteger(maxRequests)||maxRequests<3||maxRequests>300)
+    return {status:"request-budget"};
+  const budget={used:0,maxRequests:maxRequests-1};
   const first=await request("/player/v1/alliance/members",token,budget,fetchImpl);
   if(first.status!=="ok")return {status:first.status,requests:budget.used};
   const members=first.payload.data;
@@ -403,6 +406,7 @@ export async function collectPersonalRoster(token,fetchImpl=fetch,options={}){
   if(c.status!=="ok")return {status:c.status,requests:budget.used};
   if(!Array.isArray(c.roster)||!c.roster.length)
     return {status:"empty-roster",requests:budget.used};
+  budget.maxRequests=maxRequests;
   const last=await request("/player/v1/alliance/members",token,budget,fetchImpl);
   if(last.status!=="ok")return {status:last.status,requests:budget.used};
   if(!Array.isArray(last.payload.data)||
