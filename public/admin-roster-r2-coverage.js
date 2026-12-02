@@ -141,7 +141,14 @@
             (label[recovery.lastOutcome]||recovery.lastOutcome):"")+
           (recovery.deadlineAt?" · limite : "+date(recovery.deadlineAt):"")+".");
       }
-      if(["in-progress","complete-co-members"].includes(p.status)||activeRecovery){
+      const utc=new Date(report.checkedAt);
+      const hour=utc.getUTCHours();
+      const campaign=Number.isFinite(utc.getTime())?
+        utc.toISOString().slice(0,10)+(hour<14?"-am":"-pm"):null;
+      const recoveryOpen=hour>=4&&(hour<14||hour>=16);
+      const needsRecovery=campaign&&recoveryOpen&&
+        (p.campaign!==campaign||["in-progress","complete-co-members","not-started","expired"].includes(p.status));
+      if(needsRecovery||activeRecovery){
         const auto=document.createElement("button");
         auto.type="button";
         auto.textContent=(activeRecovery?"Arrêter le rattrapage automatique — ":
