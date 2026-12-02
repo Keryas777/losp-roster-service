@@ -19,7 +19,7 @@ export function rosterAttemptRecord(slot,outcome,httpStatus,requests,retryAt=nul
   if(!CAMPAIGN.test(slot?.campaign)||!validTime(slot?.stamp)||
      !OUTCOME.test(outcome)||
      !Number.isSafeInteger(httpStatus)||httpStatus<200||httpStatus>599||
-     !Number.isSafeInteger(requests)||requests<0||requests>24)
+     !Number.isSafeInteger(requests)||requests<0||requests>300)
     throw Error("Invalid automatic roster attempt status");
   return {version:1,campaign:slot.campaign,at:slot.stamp,
     outcome,httpStatus,requests,
@@ -32,7 +32,7 @@ export function verifiedRosterAttempt(value,now){
      !Number.isSafeInteger(value.httpStatus)||
      value.httpStatus<200||value.httpStatus>599||
      !Number.isSafeInteger(value.requests)||value.requests<0||
-     value.requests>24||
+     value.requests>300||
      (value.retryAt!==undefined&&!validTime(value.retryAt)))
     return null;
   return {campaign:value.campaign,at:value.at,outcome:value.outcome,
