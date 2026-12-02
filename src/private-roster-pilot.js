@@ -3,7 +3,7 @@
 import {CAPTAIN_PREFIX,validCaptainKey,captainConfigReady} from "./captain-vault.js";
 import {discoverAlliance,listCaptainSessionKeys} from "./alliance-coverage.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
-import {CONNECTED_ALLIANCE_PREFIX} from "./connected-alliance-index.js";
+import {CONNECTED_ALLIANCE_PREFIX,saveConnectedAlliance} from "./connected-alliance-index.js";
 import {collectAllianceRosterSample} from "./roster-collector.js";
 
 export const ROSTER_PILOT_PREFIX="roster-pilot/v1/latest/";
@@ -61,6 +61,7 @@ export async function chooseAccount(env,requested,fetchImpl){
       transient=current.status==="rate-limited"?"rate-limited":transient||current.status;
       return null;
     }
+    try{await saveConnectedAlliance(env,key,current);}catch{}
     if(await fingerprint(current.aid)!==requested){
       // Only a successful membership check can invalidate the hint.
       if(key===hint)try{await env.CAPTAIN_BUCKET.delete(hintKey);}catch{}

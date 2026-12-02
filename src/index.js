@@ -23,6 +23,7 @@ import {secureGuestRosters} from "./secure-guest-rosters.js";
 import {handleSelfPlayerLinks} from "./player-identity-links.js";
 import {secureGuestEvolution,archiveGuestEvolutionTick} from "./secure-guest-evolution.js";
 import {securePermanentGuestEvolution,archivePermanentGuestEvolutionTick} from "./permanent-guest-evolution.js";
+import {publicCollectableAlliances} from "./connected-alliance-index.js";
 import {publicTrophyHistory,archiveTrophyHistory,recoverPreviousSaturdayGuestTrophies} from "./public-trophy-history.js";
 import {publicGuestSeasonRanks} from "./public-guest-season-ranks.js";
 import {GAME_ARCHIVE_CRON,runGameArchiveTick} from "./game-catalog-archive.js";
@@ -574,6 +575,8 @@ export default {
       return env?.GUEST_EVOLUTION_LONG_TERM_AUTHORIZED==="true"?
         securePermanentGuestEvolution(request,env):
         secureGuestEvolution(request,env);
+    if(url.pathname==="/api/public/collectable-alliances")
+      return publicCollectableAlliances(request,env);
     if(url.pathname==="/api/public/trophy-history")
       return publicTrophyHistory(request,env);
     if(url.pathname==="/api/public/guest-season-ranks")
