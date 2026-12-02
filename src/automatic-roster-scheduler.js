@@ -222,6 +222,10 @@ export async function runRosterAutoTick(env,controller,fetchImpl=fetch,options={
              Date.parse(receipt.expiresAt)>timestamp)continue;
         }
       }
+      if(fullMode&&!target){
+        const pause=await read(bucket,pauseKey(fp));
+        if(Number.isFinite(Date.parse(pause?.until))&&Date.parse(pause.until)>timestamp)continue;
+      }
       candidates.push(fp);
     }
     if(new Set(alliances).size!==alliances.length||

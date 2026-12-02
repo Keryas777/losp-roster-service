@@ -222,7 +222,12 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
   const old=await oldSelf(env,fp,baseline,now);
   // Only reuse the old personal roster when Scopely confirms the same
   // membership snapshot; collectPersonalRoster validates isSelf both times.
+  const remaining=typeof fetchImpl.remainingRequests==="function"?fetchImpl.remainingRequests():null;
+  // Reserve the final alliance card and both membership checks. Never turn
+  // exhaustion of the local invocation budget into an identity failure.
+  if(remaining!==null&&remaining<4)return answer({status:"request-budget"},409);
   const report=await collectPersonalRoster(selected.token,fetchImpl,{
+    ...(remaining!==null?{maxRequests:remaining-1}:{}),
     expectedMembershipDigest:previous.membershipDigest,
     cached:old&&baseline?.membershipDigest===previous.membershipDigest?
       {asOf:old.asOf,chars:old.chars}:null,
@@ -416,8 +421,12 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
        campaign&&!previous&&baseline){
       extraRequests=result.requests||0;
       baseline=null;
+      const retryRemaining=typeof fetchImpl.remainingRequests==="function"?fetchImpl.remainingRequests():null;
+      if(fullMode&&retryRemaining!==null&&retryRemaining<5)
+        return answer({...publicState(previous,now),status:"budget-deferred"},200);
       result=await collectAllianceRosterSample(selected.token,fetchImpl,{
-        ...options,cachedForMember:undefined,expectedMembershipDigest:undefined
+        ...options,cachedForMember:undefined,expectedMembershipDigest:undefined,
+        ...(fullMode&&retryRemaining!==null?{maxRequests:Math.min(300,retryRemaining-1)}:{})
       });
     }
     if(result.status==="request-budget"&&fullMode)
