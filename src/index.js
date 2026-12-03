@@ -13,6 +13,7 @@ import { prunePrivateRosterPilots } from "./private-roster-pilot.js";
 import { ROSTER_CRON, runRosterAutoTick } from "./automatic-roster-scheduler.js";
 import {runRosterRecoveryTick} from "./roster-auto-recovery.js";
 import {runGuestInitialSyncTick} from "./guest-initial-sync.js";
+import {dispatchInfoPublication} from "./infos-github-dispatch.js";
 import {runMemberInfoAutoTick} from "./member-info-scheduler.js";
 import {runRewardInfoAutoTick} from "./member-info-reward.js";
 import {publicArenaHistory,publicArenaSnapshot,archiveArenaHistory,archiveArenaHistoryWhenReady} from "./public-arena-history.js";
@@ -212,6 +213,11 @@ export default {
           ...(reward.members?{members:reward.members}:{})
         }));
       const scheduled=controller.scheduledTime;
+      if(info.status==="outside-window"&&reward.status==="outside-window"){
+        const publication=await dispatchInfoPublication(env,scheduled);
+        if(["dispatched","retry-pending"].includes(publication.status))
+          console.info("infos-github-dispatch",JSON.stringify(publication));
+      }
       const slot=new Date(scheduled);
       const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{
         timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
