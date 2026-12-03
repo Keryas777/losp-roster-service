@@ -1,0 +1,26 @@
+name: OAuth observation browser checks
+on:
+  push:
+    branches:
+      - integration/oauth-observation-current-production
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node tests/oauth-observation.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}

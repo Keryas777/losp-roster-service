@@ -37,6 +37,7 @@ import {handleGameDifferentialFailureDiagnostic} from "./game-differential-diagn
 import {handleGameDifferentialFailureAudit} from "./game-differential-failure-audit.js";
 import {handleGameDifferentialComparisonAudit} from "./game-differential-comparison-audit.js";
 import {adminSessionList,adminResource,adminCatalog,adminCoverage,adminRefreshCron,adminMemberCard} from "./admin-data-api.js";
+import {readOAuthObservationCookie,clearOAuthObservationCookie} from "./oauth-identity-observation.js";
 
 const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<meta name="viewport" content="width=device-width,initial-scale=1">'+
@@ -406,6 +407,14 @@ export async function handleAdmin(request,env,fetchImpl=fetch){
   if(pathname==="/admin/api/sessions")return adminSessionList(env,fetchImpl,new URL(request.url));
   if(pathname==="/admin/api/events-reference")return manageEventReference(request,env,fetchImpl);
   if(pathname==="/admin/api/coverage")return adminCoverage(env,fetchImpl);
+  if(pathname==="/admin/api/oauth-observation"){
+    const observation=await readOAuthObservationCookie(request,env);
+    const result=Response.json({status:observation?"observed":"unavailable",
+      oauthObservation:observation},{headers:{"Cache-Control":"private, no-store",
+        "X-Robots-Tag":"noindex","Referrer-Policy":"no-referrer",
+        "X-Content-Type-Options":"nosniff"}});
+    return clearOAuthObservationCookie(result);
+  }
   if(pathname==="/admin/api/refresh-cron")return adminRefreshCron(env);
   if(pathname==="/admin/api/data")return adminResource(request,env,fetchImpl);
   if(pathname==="/admin/api/pid-member-card")return adminMemberCard(request,env,fetchImpl);

@@ -45,6 +45,7 @@ import {handlePersonalEventLab} from "./personal-event-lab.js";
 import {handleEventPlannerApi} from "./event-planner-api.js";
 import {handleEventPlannerPage} from "./event-planner-page.js";
 import {eventPlannerAccessStatus} from "./event-planner-auth.js";
+import {adminReady,diagnoseAdminAuth} from "./admin-auth.js";
 
 const SCOPELY_AUTH_URL = "https://hydra-public.prod.m3.scopelypv.com/oauth2/auth";
 const APP_ORIGIN = "https://losp-roster-service.deliriousfan7.workers.dev";
@@ -82,8 +83,16 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   }
 
   const plannerLogin=url.pathname==="/admin/login/captain";
+  const oauthObservationLogin=url.pathname==="/admin/login/oauth-observation";
   if(plannerLogin&&url.searchParams.get("returnTo")!=="events-planner")
     return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});
+  if(oauthObservationLogin){
+    if(!adminReady(env))return new Response("Administration désactivée",{
+      status:503,headers:{"Cache-Control":"no-store"}});
+    if(await diagnoseAdminAuth(request,env,fetchImpl)!=="ok")
+      return new Response("Accès administrateur refusé",{
+        status:403,headers:{"Cache-Control":"no-store"}});
+  }
   const plannerReturn=plannerLogin||url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="events-planner";
   if(plannerReturn){
     const access=await eventPlannerAccessStatus(request,env,fetchImpl);
@@ -183,6 +192,10 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   if (rosterViewerMode) headers.append("Set-Cookie", "__Host-losp_oauth_roster_viewer=" + state + "; " + attributes);
   if (captainMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain=" + state + "; " + attributes);
   if (plannerReturn) headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + state + "; " + attributes);
+  if (oauthObservationLogin) {
+    headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + state + "; " + attributes);
+    headers.append("Set-Cookie", "__Host-losp_oidc_observation_session=" + randomBase64Url() + "; " + attributes);
+  }
   if (scopeProbe) headers.append("Set-Cookie", scopeProbe.cookie + "=" + state + "; " + attributes);
   if (inventoryProbe) headers.append("Set-Cookie", "__Host-losp_oauth_inventory_test=" + state + "; " + attributes);
   if (profilesProbe) headers.append("Set-Cookie", "__Host-losp_oauth_profiles_test=" + state + "; " + attributes);
@@ -588,7 +601,8 @@ export default {
     if(url.pathname==="/api/public/guest-season-ranks")
       return publicGuestSeasonRanks(request,env);
 
-    if(url.pathname==="/admin/login/captain")return startLogin(request,env,url);
+    if(url.pathname==="/admin/login/captain"||url.pathname==="/admin/login/oauth-observation")
+      return startLogin(request,env,url);
 
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
       return handleAdmin(request, env);
@@ -601,6 +615,7 @@ export default {
         url.pathname === "/login/alliance-collection-test" ||
         url.pathname === "/login/rosters" ||
         url.pathname === "/login/captain" || url.pathname === "/admin/login/captain" ||
+        url.pathname === "/admin/login/oauth-observation" ||
         url.pathname === "/login/inventory-test" ||
         url.pathname === "/login/profiles-test" ||
         url.pathname === "/login/coverage-test" ||

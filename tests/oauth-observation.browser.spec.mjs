@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import {createSign,generateKeyPairSync} from "node:crypto";
+import {createServer} from "node:http";
+import {chromium,webkit} from "playwright";
+import worker from "../src/index.js";
+
+const APP_ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
+const PROVIDER_ORIGIN="https://hydra-public.prod.m3.scopelypv.com";
+const domain="losp-observation-test.cloudflareaccess.com",audience="a".repeat(64);
+const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+const jwk=publicKey.export({format:"jwk"});jwk.kid="observation-test";jwk.alg="RS256";jwk.use="sig";
+const base64=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+function adminAssertion(){
+  const now=Math.floor(Date.now()/1000),head=base64({alg:"RS256",kid:jwk.kid,typ:"JWT"});
+  const claims=base64({iss:"https://"+domain,aud:[audience],email:"admin@example.test",iat:now-5,exp:now+600});
+  const signed=head+"."+claims;
+  return signed+"."+createSign("RSA-SHA256").update(signed).end().sign(privateKey).toString("base64url");
+}
+const idToken=base64({alg:"RS256",kid:"private-key"})+"."+
+  base64({iss:"private-issuer",sub:"private-subject",aud:"private-audience"})+".synthetic-signature";
+const providerCalls=[];
+const env={MSF_ADMIN_ENABLED:"true",CF_ACCESS_TEAM_DOMAIN:domain,CF_ACCESS_AUD:audience,
+  MSF_ADMIN_EMAILS:"admin@example.test",SCOPELY_CLIENT_ID:"test-client",
+  SCOPELY_CLIENT_SECRET:"test-secret",CAPTAIN_ENCRYPTION_KEY_HEX:"c".repeat(64)};
+
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async (input,init={})=>{
+  const url=String(input);providerCalls.push(url);
+  if(url==="https://"+domain+"/cdn-cgi/access/certs")return Response.json({keys:[jwk]});
+  if(url===PROVIDER_ORIGIN+"/oauth2/token")return Response.json({access_token:"private-access",
+    token_type:"Bearer",id_token:idToken});
+  throw new Error("Unexpected outbound request");
+};
+
+const server=createServer(async(req,res)=>{
+  const host=req.headers.host||"",port=host.split(":").at(-1);
+  if(req.url.startsWith("/mock-provider")){
+    const authorize=new URL(req.url,"http://127.0.0.1");
+    const state=authorize.searchParams.get("state");
+    res.writeHead(302,{Location:`http://localhost:${port}/oauth/callback?state=${state}&code=synthetic-code`});
+    return res.end();
+  }
+  try{
+    const headers=new Headers();
+    for(const [name,value] of Object.entries(req.headers))if(value)headers.set(name,Array.isArray(value)?value.join(", "):value);
+    const request=new Request(APP_ORIGIN+req.url,{method:req.method,headers});
+    const response=await worker.fetch(request,env);
+    const outputHeaders=new Headers(response.headers);
+    const location=outputHeaders.get("location");
+    if(location?.startsWith(PROVIDER_ORIGIN+"/oauth2/auth")){
+      const authorize=new URL(location);
+      outputHeaders.set("Location",`http://127.0.0.1:${port}/mock-provider${authorize.search}`);
+    }else if(location?.startsWith(APP_ORIGIN)){
+      outputHeaders.set("Location",location.replace(APP_ORIGIN,`http://localhost:${port}`));
+    }
+    const setCookies=response.headers.getSetCookie();
+    const body=await response.arrayBuffer();
+    const outgoing={};for(const [name,value] of outputHeaders)if(!["content-length","transfer-encoding"].includes(name.toLowerCase()))outgoing[name]=value;
+    if(setCookies.length)outgoing["Set-Cookie"]=setCookies;
+    res.writeHead(response.status,outgoing);res.end(Buffer.from(body));
+  }catch{
+    res.writeHead(500,{"Cache-Control":"no-store"});res.end("test harness error");
+  }
+});
+
+try{
+  await new Promise(resolve=>server.listen(0,"0.0.0.0",resolve));
+  const port=server.address().port;
+  const browsers=process.env.BROWSER==="chromium"?[["chromium",chromium]]:
+    process.env.BROWSER==="webkit"?[["webkit",webkit]]:[["chromium",chromium],["webkit",webkit]];
+  for(const [name,type] of browsers){
+    const callsBefore=providerCalls.length;
+    const browser=await type.launch({headless:true});
+    try{
+      const context=await browser.newContext({extraHTTPHeaders:{"Cf-Access-Jwt-Assertion":adminAssertion()}});
+      const page=await context.newPage();
+      const response=await page.goto(`http://localhost:${port}/admin/login/oauth-observation`);
+      assert.equal(response.status(),200,`${name} diagnostic response`);
+      const payload=await response.json();
+      assert.equal(payload.status,"observed");
+      assert.equal(payload.oauthObservation.idTokenReceived,"yes");
+      assert.equal(payload.oauthObservation.issuerPresent,true);
+      assert.equal(payload.oauthObservation.subjectPresent,true);
+      assert.equal(payload.oauthObservation.algorithm,"RS256");
+      assert.equal(payload.oauthObservation.cryptographicallyVerified,false);
+      assert.equal(payload.oauthObservation.stability,"not-verifiable");
+      assert.doesNotMatch(JSON.stringify(payload),/private-subject|private-issuer|private-audience|private-access/);
+      const cookies=await context.cookies(`http://localhost:${port}`);
+      assert.equal(cookies.some(cookie=>cookie.name.startsWith("__Host-losp_oidc_observation")),false,
+        `${name} consumes both one-use cookies`);
+      const currentCalls=providerCalls.slice(callsBefore);
+      assert.equal(currentCalls.filter(url=>url.includes("/oauth2/token")).length,1);
+      assert.equal(currentCalls.some(url=>/\/(player|roster|inventory)\/v1\//.test(url)),false,
+        `${name} made no player-data request`);
+      console.log(`${name}: normal OAuth redirect, safe indicators, Access gate and one-use cookie passed`);
+    }finally{await browser.close();}
+  }
+}finally{
+  server.close();globalThis.fetch=originalFetch;
+}

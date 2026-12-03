@@ -14,6 +14,7 @@ import { discoverAlliance } from "./alliance-coverage.js";
 import { readApproval } from "./roster-sync-preflight.js";
 import { ALLIANCE_SCOPE_PROBES, auditAllianceScopeProbe, renderAllianceScopeProbe } from "./alliance-scope-probes.js";
 import { getPlayerCard, showEphemeralPlayerCard } from "./player-card.js";
+import { observeIdToken, attachOAuthObservationCookie } from "./oauth-identity-observation.js";
 
 // First OAuth callback validation: tokens are deliberately not persisted.
 // This allows an end-to-end authorization test without a token database.
@@ -39,11 +40,17 @@ function equalStates(left, right) {
   return diff === 0;
 }
 
-function clearOAuthCookies(headers, plannerReturn = false) {
+function clearOAuthCookies(headers, plannerReturn = false,
+  observationFlow = false, keepObservationBinding = false) {
   const attributes = "; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   headers.append("Set-Cookie", COOKIE_STATE + "=" + attributes);
   headers.append("Set-Cookie", COOKIE_VERIFIER + "=" + attributes);
   if(plannerReturn)headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + attributes);
+  if(observationFlow){
+    headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + attributes);
+    if(!keepObservationBinding)
+      headers.append("Set-Cookie", "__Host-losp_oidc_observation_session=" + attributes);
+  }
 }
 
 function backToStatus(result, status = 303) {
@@ -116,6 +123,8 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     readCookie(cookies, "__Host-losp_oauth_captain"), expectedState);
   const eventPlannerReturn = captainMode && equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain_return"), expectedState);
+  const oauthObservationReturn = equalStates(
+    readCookie(cookies, "__Host-losp_oauth_observation_return"), expectedState);
   const scopeProbe = ALLIANCE_SCOPE_PROBES.find(probe =>
     equalStates(readCookie(cookies, probe.cookie), expectedState)) || null;
   const inventoryMode = equalStates(
@@ -229,6 +238,21 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     if (!result || typeof result.access_token !== "string" ||
         !result.access_token || String(result.token_type).toLowerCase() !== "bearer") {
       return backToStatus("exchange-unexpected-response");
+    }
+
+    // This isolated admin flow observes only the normal OAuth token response.
+    // It returns before consent persistence or any Scopely player-data request.
+    if (oauthObservationReturn) {
+      const observation=observeIdToken(result.id_token);
+      const redirect=new Response(null,{status:303,headers:{
+        Location:APP_ORIGIN+"/admin/api/oauth-observation",
+        "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"
+      }});
+      const observed=await attachOAuthObservationCookie(redirect,observation,env,
+        readCookie(cookies,"__Host-losp_oidc_observation_session"));
+      const headers=new Headers(observed.headers);
+      clearOAuthCookies(headers,false,true,true);
+      return new Response(null,{status:observed.status,headers});
     }
 
     // Experimental read-scope authorization test: do not fetch any player or alliance data.
