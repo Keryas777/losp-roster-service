@@ -15,7 +15,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test tests/admin-explorer.test.mjs tests/oauth-identity-observation.test.mjs
+      - name: Full repository regression comparison
+        run: node --test tests/*.test.mjs tests/event-planner/*.test.js
+        continue-on-error: true
+      - name: OAuth observation unit tests
+        run: node --test tests/admin-explorer.test.mjs tests/oauth-identity-observation.test.mjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
