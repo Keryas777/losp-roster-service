@@ -7,7 +7,7 @@ import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {API_KEY} from "./player-card.js";
 
 export const INFO_PREFIX="roster-batches/v1/";
-const MAX_MEMBERS=100, CARDS_PER_TICK=2, TTL=7*86400000;
+const MAX_MEMBERS=100, CARDS_PER_TICK=8, TTL=7*86400000;
 const FP=/^[a-f0-9]{64}$/;
 const isObject=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const validNum=x=>Number.isSafeInteger(x)&&x>=0;
@@ -133,9 +133,10 @@ export async function runMemberInfoTick(env,fp,slot,fetchImpl=fetch,options={}){
       state={version:1,campaign:slot.campaign,allianceFingerprint:fp,
         allianceId:account.aid,membership:identity(members),cursor:0,extras:{}};
     }
-    // Initial catch-up has its own minute invocation and may collect up to
-    // eight cards (ordinary AM/PM collection remains two per tick).
-    const perTick=options?.maxCardsPerTick===8?8:CARDS_PER_TICK;
+    // Eight cards per pass leaves sufficient round-robin capacity for AM/PM.
+    // Reserve requests for the final membership verification.
+    const perTick=Math.max(0,Math.min(CARDS_PER_TICK,36-requests-1));
+    if(!perTick&&state.cursor<members.length)return {status:"request-budget",requests};
     for(let i=0;i<perTick&&state.cursor<members.length;i++){
       const member=members[state.cursor];
       const card=await provider(account.token,
