@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
 import {createSign,generateKeyPairSync} from "node:crypto";
-import {createServer} from "node:http";
+import {mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {createServer} from "node:https";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {chromium,webkit} from "playwright";
 import worker from "../src/index.js";
 
@@ -22,6 +26,11 @@ const providerCalls=[];
 const env={MSF_ADMIN_ENABLED:"true",CF_ACCESS_TEAM_DOMAIN:domain,CF_ACCESS_AUD:audience,
   MSF_ADMIN_EMAILS:"admin@example.test",SCOPELY_CLIENT_ID:"test-client",
   SCOPELY_CLIENT_SECRET:"test-secret",CAPTAIN_ENCRYPTION_KEY_HEX:"c".repeat(64)};
+const certDir=mkdtempSync(join(tmpdir(),"losp-oauth-observation-"));
+const certPath=join(certDir,"localhost.pem"),keyPath=join(certDir,"localhost-key.pem");
+execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-keyout",keyPath,
+  "-out",certPath,"-days","1","-subj","/CN=localhost",
+  "-addext","subjectAltName=DNS:localhost,IP:127.0.0.1"],{stdio:"ignore"});
 
 const originalFetch=globalThis.fetch;
 globalThis.fetch=async (input,init={})=>{
@@ -32,12 +41,12 @@ globalThis.fetch=async (input,init={})=>{
   throw new Error("Unexpected outbound request");
 };
 
-const server=createServer(async(req,res)=>{
+const server=createServer({key:readFileSync(keyPath),cert:readFileSync(certPath)},async(req,res)=>{
   const host=req.headers.host||"",port=host.split(":").at(-1);
   if(req.url.startsWith("/mock-provider")){
     const authorize=new URL(req.url,"http://127.0.0.1");
     const state=authorize.searchParams.get("state");
-    res.writeHead(302,{Location:`http://localhost:${port}/oauth/callback?state=${state}&code=synthetic-code`});
+    res.writeHead(302,{Location:`https://localhost:${port}/oauth/callback?state=${state}&code=synthetic-code`});
     return res.end();
   }
   try{
@@ -49,9 +58,9 @@ const server=createServer(async(req,res)=>{
     const location=outputHeaders.get("location");
     if(location?.startsWith(PROVIDER_ORIGIN+"/oauth2/auth")){
       const authorize=new URL(location);
-      outputHeaders.set("Location",`http://127.0.0.1:${port}/mock-provider${authorize.search}`);
+      outputHeaders.set("Location",`https://127.0.0.1:${port}/mock-provider${authorize.search}`);
     }else if(location?.startsWith(APP_ORIGIN)){
-      outputHeaders.set("Location",location.replace(APP_ORIGIN,`http://localhost:${port}`));
+      outputHeaders.set("Location",location.replace(APP_ORIGIN,`https://localhost:${port}`));
     }
     const setCookies=response.headers.getSetCookie();
     const body=await response.arrayBuffer();
@@ -72,9 +81,10 @@ try{
     const callsBefore=providerCalls.length;
     const browser=await type.launch({headless:true});
     try{
-      const context=await browser.newContext({extraHTTPHeaders:{"Cf-Access-Jwt-Assertion":adminAssertion()}});
+      const context=await browser.newContext({ignoreHTTPSErrors:true,
+        extraHTTPHeaders:{"Cf-Access-Jwt-Assertion":adminAssertion()}});
       const page=await context.newPage();
-      const response=await page.goto(`http://localhost:${port}/admin/login/oauth-observation`);
+      const response=await page.goto(`https://localhost:${port}/admin/login/oauth-observation`);
       assert.equal(response.status(),200,`${name} diagnostic response`);
       const payload=await response.json();
       assert.equal(payload.status,"observed");
@@ -85,7 +95,7 @@ try{
       assert.equal(payload.oauthObservation.cryptographicallyVerified,false);
       assert.equal(payload.oauthObservation.stability,"not-verifiable");
       assert.doesNotMatch(JSON.stringify(payload),/private-subject|private-issuer|private-audience|private-access/);
-      const cookies=await context.cookies(`http://localhost:${port}`);
+      const cookies=await context.cookies(`https://localhost:${port}`);
       assert.equal(cookies.some(cookie=>cookie.name.startsWith("__Host-losp_oidc_observation")),false,
         `${name} consumes both one-use cookies`);
       const currentCalls=providerCalls.slice(callsBefore);
@@ -96,5 +106,5 @@ try{
     }finally{await browser.close();}
   }
 }finally{
-  server.close();globalThis.fetch=originalFetch;
+  server.close();globalThis.fetch=originalFetch;rmSync(certDir,{recursive:true,force:true});
 }
