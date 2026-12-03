@@ -5,6 +5,7 @@ import {adminReady,authenticateAdmin} from "../src/admin-auth.js";
 import {adminCatalog,adminSessionList,adminResource,adminCoverage,adminRefreshCron,adminMemberCard,API_RESOURCES} from "../src/admin-data-api.js";
 import {handleAdmin} from "../src/admin-routes.js";
 import worker from "../src/index.js";
+import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
 
 const origin="https://losp-roster-service.deliriousfan7.workers.dev";
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
@@ -123,6 +124,54 @@ test("valid admin sees a no-store page, access to unknown paths is denied",async
   assert.match(page.headers.get("cache-control"),/no-store/);
   assert.match(await page.text(),/administration|Administration/);
   assert.equal((await handleAdmin(adminRequest("/admin/api/forbidden",assertion()),envAccess,certs)).status,404);
+});
+
+test("OAuth observation is read once through the existing authenticated admin routes",async()=>{
+  const env={...envAccess,CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64)};
+  const binding="c".repeat(43);
+  const value=await attachOAuthObservationCookie(new Response(null),
+    observeIdToken("eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJwcml2YXRlIiwic3ViIjoicHJpdmF0ZSJ9.signature"),env,binding);
+  const cookie=value.headers.getSetCookie().find(row=>row.startsWith("__Host-losp_oidc_observation="))
+    .split(";",1)[0];
+  const request=adminRequest("/admin/api/oauth-observation",assertion());
+  const headers=new Headers(request.headers);
+  headers.set("Cookie",cookie+"; __Host-losp_oidc_observation_session="+binding);
+  const previousFetch=globalThis.fetch;
+  let result;
+  try{
+    globalThis.fetch=certs;
+    result=await worker.fetch(new Request(request.url,{headers}),env);
+  }finally{globalThis.fetch=previousFetch;}
+  const payload=await result.json();
+  assert.equal(result.status,200);
+  assert.equal(payload.status,"observed");
+  assert.equal(payload.oauthObservation.subjectPresent,true);
+  assert.equal(payload.oauthObservation.cryptographicallyVerified,false);
+  assert.doesNotMatch(JSON.stringify(payload),/private/);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation=; Max-Age=0/.test(row)));
+  assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation_session=; Max-Age=0/.test(row)));
+  const denied=await worker.fetch(new Request(request.url,{headers:{Cookie:cookie+
+    "; __Host-losp_oidc_observation_session="+binding}}),env);
+  assert.equal(denied.status,403);
+});
+
+test("OAuth observation entry requires admin Access and requests only existing login scopes",async()=>{
+  const env={...envAccess,SCOPELY_CLIENT_ID:"client-id"};
+  const path="/admin/login/oauth-observation";
+  const denied=await worker.fetch(adminRequest(path,null),env);
+  assert.equal(denied.status,403);
+  const previousFetch=globalThis.fetch;globalThis.fetch=certs;
+  let started;
+  try{started=await worker.fetch(adminRequest(path,assertion()),env);}
+  finally{globalThis.fetch=previousFetch;}
+  assert.equal(started.status,302);
+  const authorize=new URL(started.headers.get("location"));
+  assert.equal(authorize.searchParams.get("scope"),"openid m3p.f.pr.pro");
+  const cookies=started.headers.getSetCookie();
+  assert.ok(cookies.some(value=>value.startsWith("__Host-losp_oauth_observation_return=")));
+  assert.ok(cookies.some(value=>value.startsWith("__Host-losp_oidc_observation_session=")));
+  assert.equal(cookies.some(value=>value.startsWith("__Host-losp_captain_session=")),false);
 });
 
 test("read-only resource list exposes official routes, not custom arbitrary requests",async()=>{
