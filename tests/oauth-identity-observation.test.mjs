@@ -102,9 +102,9 @@ test("the isolated admin OAuth flow stops after token exchange without Scopely d
     return Response.json({access_token:"PRIVATE_ACCESS",token_type:"Bearer",
       id_token:jwt({alg:"RS256",kid:"private-kid"},{iss:"private-issuer",sub:"private-subject"})});
   });
-  assert.equal(response.status,303);
-  assert.equal(response.headers.get("location"),
-    "https://losp-roster-service.deliriousfan7.workers.dev/admin/api/oauth-observation");
+  assert.equal(response.status,200);
+  assert.match(await response.text(),/href="\/admin\/api\/oauth-observation"/);
+  assert.equal(response.headers.get("location"),null);
   assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token"]);
   const setCookies=response.headers.getSetCookie();
   const observationCookie=setCookies.find(value=>value.startsWith("__Host-losp_oidc_observation="));

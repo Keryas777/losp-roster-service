@@ -244,15 +244,22 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     // It returns before consent persistence or any Scopely player-data request.
     if (oauthObservationReturn) {
       const observation=observeIdToken(result.id_token);
-      const redirect=new Response(null,{status:303,headers:{
-        Location:APP_ORIGIN+"/admin/api/oauth-observation",
-        "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"
+      // The one-use observation cookie is SameSite=Strict. End the external
+      // OAuth redirect chain here and let the administrator explicitly open
+      // the same-origin diagnostic, so WebKit can send that cookie safely.
+      const continuation=new Response(`<!doctype html><html lang="fr"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Observation OAuth LoSP</title><p>Authentification terminée.</p>
+        <a href="/admin/api/oauth-observation">Afficher le diagnostic</a></html>`,{status:200,headers:{
+        "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
+        "Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex",
+        "Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       }});
-      const observed=await attachOAuthObservationCookie(redirect,observation,env,
+      const observed=await attachOAuthObservationCookie(continuation,observation,env,
         readCookie(cookies,"__Host-losp_oidc_observation_session"));
       const headers=new Headers(observed.headers);
       clearOAuthCookies(headers,false,true,true);
-      return new Response(null,{status:observed.status,headers});
+      return new Response(observed.body,{status:observed.status,headers});
     }
 
     // Experimental read-scope authorization test: do not fetch any player or alliance data.

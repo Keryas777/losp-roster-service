@@ -86,7 +86,9 @@ try{
       const page=await context.newPage();
       const response=await page.goto(`https://localhost:${port}/admin/login/oauth-observation`);
       assert.equal(response.status(),200,`${name} diagnostic response`);
-      const payload=await response.json();
+      assert.match(await response.text(),/Afficher le diagnostic/);
+      await page.getByRole("link",{name:"Afficher le diagnostic"}).click();
+      const payload=JSON.parse(await page.locator("body").innerText());
       assert.equal(payload.status,"observed");
       assert.equal(payload.oauthObservation.idTokenReceived,"yes");
       assert.equal(payload.oauthObservation.issuerPresent,true);
