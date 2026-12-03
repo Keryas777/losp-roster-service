@@ -7,7 +7,7 @@ import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {API_KEY} from "./player-card.js";
 
 export const INFO_PREFIX="roster-batches/v1/";
-const MAX_MEMBERS=100, CARDS_PER_TICK=8, TTL=7*86400000;
+const MAX_MEMBERS=100, CARDS_PER_TICK=24, PARALLEL=3, TTL=7*86400000;
 const FP=/^[a-f0-9]{64}$/;
 const isObject=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const validNum=x=>Number.isSafeInteger(x)&&x>=0;
@@ -133,27 +133,33 @@ export async function runMemberInfoTick(env,fp,slot,fetchImpl=fetch,options={}){
       state={version:1,campaign:slot.campaign,allianceFingerprint:fp,
         allianceId:account.aid,membership:identity(members),cursor:0,extras:{}};
     }
-    // Eight cards per pass leaves sufficient round-robin capacity for AM/PM.
-    // Reserve requests for the final membership verification.
-    const perTick=Math.max(0,Math.min(CARDS_PER_TICK,36-requests-1));
-    if(!perTick&&state.cursor<members.length)return {status:"request-budget",requests};
-    for(let i=0;i<perTick&&state.cursor<members.length;i++){
-      const member=members[state.cursor];
-      const card=await provider(account.token,
-        "/player/v1/card/member/"+encodeURIComponent(member.id),fetchImpl);
-      requests++;
-      if(card.status==="rate-limited"){
-        await put(bucket,cooldownKey(fp),{until:new Date(now+60*60000).toISOString()});
-        return {status:"rate-limited",requests};
+    // Same full-alliance batch size, parallelism and request headroom as
+    // reward collection. Explicit initial-sync micro-lots remain bounded.
+    const limit=options?.maxCardsPerTick===8?8:CARDS_PER_TICK;
+    const allowance=Math.max(0,Math.min(limit,36-requests-2));
+    const stop=Math.min(members.length,state.cursor+allowance);
+    if(stop===state.cursor&&state.cursor<members.length)
+      return {status:"request-budget",requests};
+    while(state.cursor<stop){
+      const batch=members.slice(state.cursor,Math.min(stop,state.cursor+PARALLEL));
+      const results=await Promise.all(batch.map(member=>provider(account.token,
+        "/player/v1/card/member/"+encodeURIComponent(member.id),fetchImpl)));
+      requests+=results.length;
+      const problem=results.find(card=>card.status!=="ok"&&card.status!=="not-accessible");
+      if(problem){
+        if(problem.status==="rate-limited")
+          await put(bucket,cooldownKey(fp),{until:new Date(now+60*60000).toISOString()});
+        await put(bucket,progressKey(fp,slot.campaign),state);
+        return {status:problem.status,requests};
       }
-      if(card.status!=="ok"&&card.status!=="not-accessible")
-        return {status:card.status,requests};
-      if(card.status==="ok"){
-        const extra=cardExtras(card.data,member.card.name);
-        if(extra===null)return {status:"identity-changed",requests};
-        state.extras[member.id]=extra;
-      }else state.extras[member.id]=null;
-      state.cursor++;
+      const extras=batch.map((member,i)=>results[i].status==="not-accessible"
+        ?null:cardExtras(results[i].data,member.card.name));
+      if(extras.some((extra,i)=>extra===null&&results[i].status==="ok")){
+        await put(bucket,progressKey(fp,slot.campaign),state);
+        return {status:"identity-changed",requests};
+      }
+      for(let i=0;i<batch.length;i++)state.extras[batch[i].id]=extras[i];
+      state.cursor+=batch.length;
     }
     // Retain progress only in private R2, never a public JSON.
     await put(bucket,progressKey(fp,slot.campaign),state);
