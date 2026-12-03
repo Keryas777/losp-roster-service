@@ -136,7 +136,12 @@ test("OAuth observation is read once through the existing authenticated admin ro
   const request=adminRequest("/admin/api/oauth-observation",assertion());
   const headers=new Headers(request.headers);
   headers.set("Cookie",cookie+"; __Host-losp_oidc_observation_session="+binding);
-  const result=await handleAdmin(new Request(request.url,{headers}),env,certs);
+  const previousFetch=globalThis.fetch;
+  let result;
+  try{
+    globalThis.fetch=certs;
+    result=await worker.fetch(new Request(request.url,{headers}),env);
+  }finally{globalThis.fetch=previousFetch;}
   const payload=await result.json();
   assert.equal(result.status,200);
   assert.equal(payload.status,"observed");
@@ -146,8 +151,8 @@ test("OAuth observation is read once through the existing authenticated admin ro
   assert.match(result.headers.get("cache-control"),/no-store/);
   assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation=; Max-Age=0/.test(row)));
   assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation_session=; Max-Age=0/.test(row)));
-  const denied=await handleAdmin(new Request(request.url,{headers:{Cookie:cookie+
-    "; __Host-losp_oidc_observation_session="+binding}}),env,certs);
+  const denied=await worker.fetch(new Request(request.url,{headers:{Cookie:cookie+
+    "; __Host-losp_oidc_observation_session="+binding}}),env);
   assert.equal(denied.status,403);
 });
 
