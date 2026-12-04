@@ -217,6 +217,10 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
 export async function renewCaptainGrants(env){
   if(!captainConfigReady(env))return {status:"disabled",checked:0};
   let cursor,checked=0,failed=0,rotated=0,more=true;
+  const oauthObservation={status:"unavailable",reason:"no-natural-renewals",
+    successfulRefreshes:0,idTokenPresent:0,idTokenAbsent:0,jwtReadable:0,
+    issPresent:0,subPresent:0,unknownFormats:0,unknownAlgorithms:0,
+    algorithms:{RS256:0,PS256:0,ES256:0},observationUnavailable:0};
   // Capped per run; refresh only the encrypted token material, never rosters.
   for(let page=0;page<8 && more;page++){
     const batch=await env.CAPTAIN_BUCKET.list({
@@ -228,11 +232,28 @@ export async function renewCaptainGrants(env){
       try{
         const s=await coordinate(env,item.key,"refresh");
         if(s.status==="retry-later")failed++;
-        if(s.rotated===true && s.status==="active")rotated++;
+        if(s.rotated===true && s.status==="active"){
+          rotated++;oauthObservation.successfulRefreshes++;
+          const observed=s.oauthObservation;
+          if(observed?.available!==true)oauthObservation.observationUnavailable++;
+          else if(observed.present===false)oauthObservation.idTokenAbsent++;
+          else if(observed.present===true){
+            oauthObservation.idTokenPresent++;
+            if(observed.format==="jwt"){
+              oauthObservation.jwtReadable++;
+              if(observed.iss)oauthObservation.issPresent++;
+              if(observed.sub)oauthObservation.subPresent++;
+              if(observed.algorithm&&Object.hasOwn(oauthObservation.algorithms,observed.algorithm))
+                oauthObservation.algorithms[observed.algorithm]++;
+              if(observed.algorithmUnknown===true)oauthObservation.unknownAlgorithms++;
+            }else oauthObservation.unknownFormats++;
+          }else oauthObservation.observationUnavailable++;
+        }
       }catch{failed++;}
     }
     more=!!batch.truncated && !!batch.cursor;
     cursor=batch.cursor;
   }
-  return {status:failed?"partial":"ok",checked,failed,rotated};
+  if(oauthObservation.successfulRefreshes>0){oauthObservation.status="available";delete oauthObservation.reason;}
+  return {status:failed?"partial":"ok",checked,failed,rotated,oauthObservation};
 }
