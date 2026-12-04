@@ -306,6 +306,57 @@ test("cron touches only private refresh endpoint and no game/roster data",async(
   assert.equal(report.failed,0);
   assert.equal(calls,1);
   assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:0,idTokenAbsent:1,jwtReadable:0,issPresent:0,subPresent:0,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:0,PS256:0,ES256:0},
+    observationUnavailable:0});
+});
+
+test("natural refresh observation counts JWT structure and allowed algorithm without retaining claims",async()=>{
+  const claims={iss:"private-issuer",sub:"private-subject",aud:"private-audience"};
+  const jwt=[{alg:"RS256",kid:"private-kid"},claims,{sig:"private-signature"}]
+    .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+  const {env,bucket}=setup(async()=>fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:jwt}));
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:1,PS256:0,ES256:0},
+    observationUnavailable:0});
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
+  const captainRecord=await getCaptainRecord(bucket,secret,key);
+  assert.equal(captainRecord.id_token,undefined);
+  assert.equal(captainRecord.refreshToken,"PRIVATE_NEW_REFRESH");
+});
+
+test("malformed and unknown-algorithm ID tokens are counted only as unknown categories",async()=>{
+  for(const idToken of ["bad.jwt",["HS256",{}]]){
+    const tokenValue=typeof idToken==="string"?idToken:[{alg:idToken[0]},{iss:"i",sub:"s"},{}]
+      .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+    const {env,bucket}=setup(async()=>fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:tokenValue}));
+    const id=newCaptainSessionId(),{key}=await store(env,id);
+    const record=await getCaptainRecord(bucket,secret,key);
+    await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+    const report=await renewCaptainGrants(env);
+    assert.equal(report.rotated,1,"observation must not make a valid refresh fail");
+    assert.equal(report.oauthObservation.idTokenPresent,1);
+    assert.equal(report.oauthObservation.jwtReadable,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.unknownFormats,typeof idToken==="string"?1:0);
+    assert.equal(report.oauthObservation.unknownAlgorithms,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.algorithms.RS256,0);
+  }
+});
+
+test("campaign with no natural renewals reports observations unavailable, not no-token",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.equal(report.oauthObservation.successfulRefreshes,0);
+  assert.equal(report.oauthObservation.idTokenAbsent,0);
 });
 
 test("malformed cookie, missing binding and no persistence do not leak access",async()=>{
@@ -687,6 +738,9 @@ test("hourly cron writes only one private aggregate summary without tokens or id
   assert.equal(report.checked,1);
   assert.equal(report.rotated,0);
   assert.equal(report.failed,0);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.ok(Date.parse(report.oauthObservation.expiresAt)-Date.parse(report.oauthObservation.observedAt)<=86400000);
   assert.ok(!Number.isNaN(Date.parse(report.checkedAt)));
   assert.doesNotMatch(raw,/PRIVATE_ACCESS|PRIVATE_REFRESH|oauth-captains|session|member|player/i);
   assert.ok([...bucket.map.keys()].some(k=>k.startsWith(CAPTAIN_PREFIX)));
