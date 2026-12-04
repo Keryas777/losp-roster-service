@@ -71,6 +71,10 @@ const SAFE_PROVIDER_ERRORS = new Set([
   "unsupported_grant_type", "invalid_scope", "server_error",
   "temporarily_unavailable"
 ]);
+const OBSERVATION_PROVIDER_ERRORS = new Set([
+  "access_denied", "invalid_scope", "invalid_request", "unauthorized_client",
+  "unsupported_response_type", "server_error", "temporarily_unavailable"
+]);
 
 async function classifyTokenFailure(response) {
   try {
@@ -108,6 +112,8 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
   const cookies = request.headers.get("Cookie") || "";
   const expectedState = readCookie(cookies, COOKIE_STATE);
   const verifier = readCookie(cookies, COOKIE_VERIFIER);
+  const observationState = readCookie(cookies, "__Host-losp_oauth_observation_return");
+  const observationAttempt = observationState !== null;
   const suppliedState = url.searchParams.get("state");
   const allianceMode = equalStates(
     readCookie(cookies, "__Host-losp_oauth_alliance_test"), expectedState);
@@ -123,8 +129,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     readCookie(cookies, "__Host-losp_oauth_captain"), expectedState);
   const eventPlannerReturn = captainMode && equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain_return"), expectedState);
-  const oauthObservationReturn = equalStates(
-    readCookie(cookies, "__Host-losp_oauth_observation_return"), expectedState);
+  const oauthObservationReturn = equalStates(observationState, expectedState);
   const scopeProbe = ALLIANCE_SCOPE_PROBES.find(probe =>
     equalStates(readCookie(cookies, probe.cookie), expectedState)) || null;
   const inventoryMode = equalStates(
@@ -142,7 +147,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
 
   // Check CSRF even when Scopely returned a denied-consent error.
   if (!equalStates(expectedState, suppliedState) || !verifier) {
-    return backToStatus("invalid");
+    return backToStatus(observationAttempt ? "observation-state-invalid" : "invalid");
   }
 
   if (url.searchParams.has("error")) {
@@ -154,11 +159,17 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       });
     }
 
+    if(observationAttempt){
+      const error=url.searchParams.get("error");
+      const category=OBSERVATION_PROVIDER_ERRORS.has(error)?error:"other";
+      return backToStatus("observation-provider-"+category);
+    }
     return backToStatus("denied");
   }
 
   const code = url.searchParams.get("code");
-  if (!code || code.length > 8192) return backToStatus("invalid");
+  if (!code || code.length > 8192)
+    return backToStatus(observationAttempt ? "observation-code-missing" : "invalid");
 
   const clientId = env?.SCOPELY_CLIENT_ID;
   const clientSecret = env?.SCOPELY_CLIENT_SECRET;
@@ -470,6 +481,22 @@ export function handleOAuthStatus(request) {
       "Autorisation refusée ou annulée",
       "Aucune connexion n'a été enregistrée."
     ],
+    "observation-state-invalid": [
+      "Transaction OAuth invalide",
+      "L’état ou le cookie de transaction ne correspond pas à cette authentification."
+    ],
+    "observation-code-missing": [
+      "Code d’autorisation absent",
+      "Le retour OAuth ne contenait pas de code exploitable."
+    ],
+    "observation-provider-access_denied": ["Erreur OAuth Scopely : access_denied", "Scopely a refusé la demande ou l’accès. Aucun détail brut n’est affiché."],
+    "observation-provider-invalid_scope": ["Erreur OAuth Scopely : invalid_scope", "Scopely a rejeté un scope demandé. Aucun détail brut n’est affiché."],
+    "observation-provider-invalid_request": ["Erreur OAuth Scopely : invalid_request", "Scopely a rejeté la requête d’autorisation. Aucun détail brut n’est affiché."],
+    "observation-provider-unauthorized_client": ["Erreur OAuth Scopely : unauthorized_client", "Scopely n’autorise pas ce client pour la requête."],
+    "observation-provider-unsupported_response_type": ["Erreur OAuth Scopely : unsupported_response_type", "Scopely ne prend pas en charge le type de réponse demandé."],
+    "observation-provider-server_error": ["Erreur OAuth Scopely : server_error", "Scopely a signalé une erreur serveur."],
+    "observation-provider-temporarily_unavailable": ["Erreur OAuth Scopely : temporarily_unavailable", "Scopely indique une indisponibilité temporaire."],
+    "observation-provider-other": ["Erreur OAuth Scopely (autre)", "Scopely a renvoyé une catégorie non reconnue. Sa valeur n’est pas affichée."],
     invalid: [
       "Vérification de sécurité non valide",
       "La demande a expiré ou ne correspond plus à la session de départ. Recommencez depuis /login."
