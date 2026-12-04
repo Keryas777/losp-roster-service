@@ -49,3 +49,14 @@ La durée maximale d'un objet capitaine est de 365 jours, **glissante uniquement
 - https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/
 - https://developers.cloudflare.com/workers/wrangler/configuration/
 - https://developer.marvelstrikeforce.com/beta/index.html
+
+
+## Reprise OAuth — observation du 4 décembre 2026
+
+Les parcours de connexion partagent `startLogin`, le même client Cloudflare, l’endpoint Scopely `/oauth2/auth`, `response_type=code`, le même `redirect_uri`, le même état CSRF et PKCE S256. Les connexions personnelles ordinaires et l’observation demandent `openid m3p.f.pr.pro`; la connexion capitaine demande les neuf scopes définis par `CAPTAIN_SCOPES`, dont `offline` et les scopes de rosters personnels et d’alliance. Le callback normal échange le code à `/oauth2/token`; le parcours observation s’arrête après cet échange et ne sauvegarde aucun droit ni ne lit aucune donnée de jeu.
+
+Le capitaine est reconnu plus tard par un cookie navigateur aléatoire de 256 bits et une clé R2 dérivée par SHA-256, qui pointe vers un grant chiffré. Le service revalide l’alliance actuellement accessible via le grant et contrôle séparément les droits LoSP. Cette association navigateur/session et l’identification de l’alliance ne prouvent pas qu’un même joueur est reconnu entre deux sessions OAuth indépendantes. Ne pas réutiliser une alliance ou un pseudonyme comme preuve d’identité personnelle.
+
+Le parcours d’observation du 4 décembre 2026 a reçu la catégorie fournisseur `request_forbidden` après validation locale du state et présence du vérificateur PKCE, mais avant tout échange du code. La catégorie ne prouve ni une annulation volontaire ni une cause précise (cookies, client, scopes ou politique fournisseur). Aucun détail brut du retour OAuth n’est conservé. Les observations futures réduisent les descriptions/hints à des catégories fixes et non personnelles.
+
+Le rapport privé existant `oauth-monitoring/v1/last-refresh-check.json` contient des compteurs globaux des renouvellements naturels. Si un cron se termine sans renouvellement, une observation agrégée encore valide (24 heures maximum depuis son `observedAt`) peut être recopiée dans ce même objet avec son échéance d’origine. Une observation expirée, invalide ou indisponible n’est jamais présentée comme une absence d’ID token. Cette échéance est logique ; elle ne garantit pas la suppression physique d’un objet R2 si le cron est interrompu. Aucun nouvel objet, historique ni appel Scopely n’est ajouté par cette rétention.

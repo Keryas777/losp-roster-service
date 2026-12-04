@@ -747,6 +747,44 @@ test("hourly cron writes only one private aggregate summary without tokens or id
 });
 
 
+test("a natural-refresh campaign with no refresh preserves only a still-valid aggregate OAuth observation",async()=>{
+  const makePrior=(now,expiresAt)=>({
+    version:1,checkedAt:new Date(now-3600000).toISOString(),status:"ok",
+    checked:18,failed:0,rotated:18,
+    oauthObservation:{version:1,status:"available",
+      observedAt:new Date(now-3600000).toISOString(),
+      expiresAt:new Date(expiresAt).toISOString(),successfulRefreshes:18,
+      idTokenPresent:18,idTokenAbsent:0,jwtReadable:18,issPresent:18,subPresent:18,
+      unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+      algorithms:{RS256:18,PS256:0,ES256:0}}
+  });
+  const now=Date.now();
+  const {env,bucket}=setup();
+  await store(env,newCaptainSessionId());
+  const prior=makePrior(now,now+23*60*60*1000);
+  await bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(prior));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},env);
+  const report=JSON.parse(bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(report.status,"ok");
+  assert.equal(report.checked,1);
+  assert.equal(report.rotated,0);
+  assert.equal(report.oauthObservation.status,"available");
+  assert.equal(report.oauthObservation.successfulRefreshes,18);
+  assert.equal(report.oauthObservation.observedAt,prior.oauthObservation.observedAt);
+  assert.equal(report.oauthObservation.expiresAt,prior.oauthObservation.expiresAt);
+  assert.equal([...bucket.map.keys()].filter(key=>key==="oauth-monitoring/v1/last-refresh-check.json").length,1);
+  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_ACCESS|PRIVATE_REFRESH|player|session/i);
+
+  const expired=setup();
+  await store(expired.env,newCaptainSessionId());
+  const stale=makePrior(now,now-1);
+  await expired.bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(stale));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},expired.env);
+  const staleReport=JSON.parse(expired.bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(staleReport.oauthObservation.status,"unavailable");
+  assert.equal(staleReport.oauthObservation.reason,"no-natural-renewals");
+});
+
 test("private audit records only timestamp, opaque session key, event and reason",async()=>{
   const {env,bucket}=setup();
   const key=await captainSessionKey(newCaptainSessionId());

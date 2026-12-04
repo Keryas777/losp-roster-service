@@ -3,6 +3,19 @@
 // confirmed independently of token contents.
 const MAX_ID_TOKEN_LENGTH=20000;
 const CANDIDATE_ALGORITHMS=new Set(["RS256","PS256","ES256"]);
+const PROVIDER_AUTH_ERRORS=new Set([
+  "access_denied","invalid_scope","invalid_request","unauthorized_client",
+  "unsupported_response_type","server_error","temporarily_unavailable",
+  "login_required","consent_required","interaction_required",
+  "account_selection_required","invalid_request_object","invalid_request_uri",
+  "request_not_supported","request_uri_not_supported","registration_not_supported",
+  "request_forbidden"
+]);
+const PROVIDER_DETAIL_CATEGORIES=new Set([
+  "not-provided","csrf-cookie-missing","csrf-cookie-invalid","csrf-related",
+  "scope-rejected","redirect-uri-rejected","pkce-rejected","client-not-authorized",
+  "provider-session","authorization-policy","unclassified"
+]);
 const OBSERVATION_COOKIE="__Host-losp_oidc_observation";
 // Short-lived transaction binding: no captain session or persistent identity
 // is created for this experiment.
@@ -38,7 +51,7 @@ function result({received="no",format="not-applicable",algorithm=null,
   return {source:"oauth-response",idTokenReceived:received,format,
     identityAvailable:subjectPresent?"claims-present-unverified":"no",
     issuerPresent,subjectPresent,
-    algorithm:typeof algorithm==="string"?algorithm.slice(0,32):null,
+    algorithm:CANDIDATE_ALGORITHMS.has(algorithm)?algorithm:null,
     algorithmCandidateAllowed:typeof algorithm==="string"&&CANDIDATE_ALGORITHMS.has(algorithm),
     signingKeys:"not-checked",cryptographicallyVerified:false,
     issuerAudienceTimeValid:false,stability:"not-verifiable",
@@ -67,19 +80,56 @@ export function observeIdToken(token){
     subjectPresent,reason});
 }
 
+// Error descriptions are classified in memory only. Only a fixed category is
+// returned; raw provider text is never persisted, logged, or rendered.
+function classifyProviderDetail(description,hint){
+  const text=[description,hint].filter(value=>typeof value==="string")
+    .map(value=>value.slice(0,512)).join(" ").toLowerCase();
+  if(!text)return "not-provided";
+  if(/csrf/.test(text)){
+    if(/(no|missing|absent|not found|could not be decoded).{0,80}csrf|csrf.{0,80}(missing|absent|not found)/.test(text))
+      return "csrf-cookie-missing";
+    if(/(invalid|mismatch|does not match|could not be decoded|decode).{0,80}csrf|csrf.{0,80}(invalid|mismatch|does not match)/.test(text))
+      return "csrf-cookie-invalid";
+    return "csrf-related";
+  }
+  if(/invalid_scope|scope.{0,50}(invalid|not allowed|not permitted|reject)/.test(text))return "scope-rejected";
+  if(/redirect_uri|redirect uri|callback uri/.test(text))return "redirect-uri-rejected";
+  if(/pkce|code_verifier|code verifier|code challenge/.test(text))return "pkce-rejected";
+  if(/client.{0,50}(unauthori[sz]ed|not authorized|not allowed|unknown|invalid)/.test(text))return "client-not-authorized";
+  if(/cookie|session|login_verifier/.test(text))return "provider-session";
+  if(/forbidden|not allowed|policy|prohibited/.test(text))return "authorization-policy";
+  return "unclassified";
+}
+
+export function observeProviderAuthorizationError(error,description,hint){
+  return safeOAuthObservation({
+    source:"authorization-error",idTokenReceived:"not-observed",
+    format:"not-applicable",identityAvailable:"no",issuerPresent:false,
+    subjectPresent:false,algorithm:null,reason:"provider-error-before-token-exchange",
+    providerErrorCategory:typeof error==="string"&&PROVIDER_AUTH_ERRORS.has(error)?error:"other",
+    providerDetailCategory:classifyProviderDetail(description,hint)
+  });
+}
+
 // Only fixed diagnostic fields may cross to the admin page. Claims and tokens
 // never enter a response, a log, or storage.
 export function safeOAuthObservation(observation){
   if(!observation||typeof observation!=="object")return null;
-  return {
-    source:observation.source==="refresh-response"?"refresh-response":"oauth-response",
-    idTokenReceived:["yes","no"].includes(observation.idTokenReceived)?observation.idTokenReceived:"no",
-    format:["jwt-shaped","malformed","not-applicable"].includes(observation.format)?observation.format:"malformed",
-    identityAvailable:observation.identityAvailable==="claims-present-unverified"?"claims-present-unverified":"no",
+  const source=["refresh-response","authorization-error"].includes(observation.source)
+    ?observation.source:"oauth-response";
+  const safe={
+    source,
+    idTokenReceived:["yes","no","not-observed"].includes(observation.idTokenReceived)
+      ?observation.idTokenReceived:"no",
+    format:["jwt-shaped","malformed","not-applicable"].includes(observation.format)
+      ?observation.format:"malformed",
+    identityAvailable:observation.identityAvailable==="claims-present-unverified"
+      ?"claims-present-unverified":"no",
     issuerPresent:observation.issuerPresent===true,
     subjectPresent:observation.subjectPresent===true,
-    algorithm:typeof observation.algorithm==="string"?observation.algorithm.slice(0,32):null,
-    algorithmCandidateAllowed:observation.algorithmCandidateAllowed===true,
+    algorithm:CANDIDATE_ALGORITHMS.has(observation.algorithm)?observation.algorithm:null,
+    algorithmCandidateAllowed:CANDIDATE_ALGORITHMS.has(observation.algorithm),
     signingKeys:"not-checked",
     cryptographicallyVerified:false,
     issuerAudienceTimeValid:false,
@@ -87,6 +137,44 @@ export function safeOAuthObservation(observation){
     reason:typeof observation.reason==="string"&&/^[a-z0-9-]{1,64}$/.test(observation.reason)
       ?observation.reason:"observation-invalid"
   };
+  if(source==="authorization-error"){
+    safe.providerErrorCategory=typeof observation.providerErrorCategory==="string"&&
+      PROVIDER_AUTH_ERRORS.has(observation.providerErrorCategory)
+      ?observation.providerErrorCategory:"other";
+    safe.providerDetailCategory=typeof observation.providerDetailCategory==="string"&&
+      PROVIDER_DETAIL_CATEGORIES.has(observation.providerDetailCategory)
+      ?observation.providerDetailCategory:"unclassified";
+  }
+  return safe;
+}
+
+const REFRESH_OBSERVATION_TTL=24*60*60*1000;
+export function preserveFreshOAuthRefreshObservation(raw,now=Date.now()){
+  if(!raw||raw.version!==1||raw.status!=="available"||
+    typeof raw.observedAt!=="string"||Number.isNaN(Date.parse(raw.observedAt))||
+    typeof raw.expiresAt!=="string"||Number.isNaN(Date.parse(raw.expiresAt)))return null;
+  const observedAt=Date.parse(raw.observedAt),expiresAt=Date.parse(raw.expiresAt);
+  if(observedAt>now+60000||expiresAt<=now||expiresAt<=observedAt||
+    expiresAt>observedAt+REFRESH_OBSERVATION_TTL)return null;
+  const counts=["successfulRefreshes","idTokenPresent","idTokenAbsent","jwtReadable",
+    "issPresent","subPresent","unknownFormats","unknownAlgorithms","observationUnavailable"];
+  if(!counts.every(key=>Number.isSafeInteger(raw[key])&&raw[key]>=0)||
+    raw.successfulRefreshes===0||
+    raw.idTokenPresent+raw.idTokenAbsent+raw.observationUnavailable!==raw.successfulRefreshes||
+    raw.jwtReadable+raw.unknownFormats!==raw.idTokenPresent||
+    raw.jwtReadable>raw.idTokenPresent||raw.issPresent>raw.jwtReadable||
+    raw.subPresent>raw.jwtReadable||raw.unknownFormats>raw.idTokenPresent||
+    !raw.algorithms||!["RS256","PS256","ES256"].every(key=>
+      Number.isSafeInteger(raw.algorithms[key])&&raw.algorithms[key]>=0)||
+    raw.algorithms.RS256+raw.algorithms.PS256+raw.algorithms.ES256+
+      raw.unknownAlgorithms>raw.jwtReadable)return null;
+  return {version:1,status:"available",observedAt:raw.observedAt,
+    expiresAt:raw.expiresAt,successfulRefreshes:raw.successfulRefreshes,
+    idTokenPresent:raw.idTokenPresent,idTokenAbsent:raw.idTokenAbsent,
+    jwtReadable:raw.jwtReadable,issPresent:raw.issPresent,subPresent:raw.subPresent,
+    unknownFormats:raw.unknownFormats,unknownAlgorithms:raw.unknownAlgorithms,
+    observationUnavailable:raw.observationUnavailable,
+    algorithms:{RS256:raw.algorithms.RS256,PS256:raw.algorithms.PS256,ES256:raw.algorithms.ES256}};
 }
 
 async function sessionTag(key,sessionId){
