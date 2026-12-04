@@ -220,6 +220,7 @@ export async function renewCaptainGrants(env){
   const oauthObservation={status:"unavailable",reason:"no-natural-renewals",
     successfulRefreshes:0,idTokenPresent:0,idTokenAbsent:0,jwtReadable:0,
     issPresent:0,subPresent:0,unknownFormats:0,unknownAlgorithms:0,
+    signatureVerified:0,identityValidated:0,validationFailed:0,validationUnavailable:0,
     algorithms:{RS256:0,PS256:0,ES256:0},observationUnavailable:0};
   // Capped per run; refresh only the encrypted token material, never rosters.
   for(let page=0;page<8 && more;page++){
@@ -239,6 +240,10 @@ export async function renewCaptainGrants(env){
           else if(observed.present===false)oauthObservation.idTokenAbsent++;
           else if(observed.present===true){
             oauthObservation.idTokenPresent++;
+            if(observed.cryptographicallyVerified===true)oauthObservation.signatureVerified++;
+            if(observed.verificationStatus==="verified")oauthObservation.identityValidated++;
+            else if(observed.verificationStatus==="invalid")oauthObservation.validationFailed++;
+            else oauthObservation.validationUnavailable++;
             if(observed.format==="jwt"){
               oauthObservation.jwtReadable++;
               if(observed.iss)oauthObservation.issPresent++;

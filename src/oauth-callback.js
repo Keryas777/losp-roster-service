@@ -14,7 +14,7 @@ import { discoverAlliance } from "./alliance-coverage.js";
 import { readApproval } from "./roster-sync-preflight.js";
 import { ALLIANCE_SCOPE_PROBES, auditAllianceScopeProbe, renderAllianceScopeProbe } from "./alliance-scope-probes.js";
 import { getPlayerCard, showEphemeralPlayerCard } from "./player-card.js";
-import { observeIdToken, observeProviderAuthorizationError, attachOAuthObservationCookie } from "./oauth-identity-observation.js";
+import { verifyIdToken, observeProviderAuthorizationError, attachOAuthObservationCookie } from "./oauth-identity-observation.js";
 
 // First OAuth callback validation: tokens are deliberately not persisted.
 // This allows an end-to-end authorization test without a token database.
@@ -287,7 +287,8 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       }});
       let observed=continuation;
       try{
-        const observation=observeIdToken(result.id_token);
+        const observation=await verifyIdToken(result.id_token,clientId,{fetchImpl,
+          accessToken:result.access_token,code});
         observed=await attachOAuthObservationCookie(continuation,observation,env,
           readCookie(cookies,"__Host-losp_oidc_observation_session"));
       }catch{

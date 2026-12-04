@@ -295,6 +295,7 @@ test("admin health endpoint reveals only safe hourly aggregate after signed Acce
         observedAt:stamp,expiresAt:expiry,successfulRefreshes:2,
         idTokenPresent:1,idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,
         unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+        signatureVerified:1,identityValidated:1,validationFailed:0,validationUnavailable:0,
         algorithms:{RS256:1,PS256:0,ES256:0}},
       accessToken:"PRIVATE_ACCESS_TOKEN",refreshToken:"PRIVATE_REFRESH_TOKEN",
       playerName:"Captain Alpha"})};
@@ -308,7 +309,10 @@ test("admin health endpoint reveals only safe hourly aggregate after signed Acce
     oauthObservation:{status:"available",observedAt:stamp,
       expiresAt:expiry,successfulRefreshes:2,idTokenPresent:1,
       idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,unknownFormats:0,
-      unknownAlgorithms:0,observationUnavailable:0,algorithms:{RS256:1,PS256:0,ES256:0}}});
+      unknownAlgorithms:0,observationUnavailable:0,
+      cryptographicValidation:{status:"available",signatureVerified:1,
+        identityValidated:1,validationFailed:0,validationUnavailable:0},
+      algorithms:{RS256:1,PS256:0,ES256:0}}});
   assert.doesNotMatch(JSON.stringify(parsed),/PRIVATE_|Captain Alpha/);
   const denied=await handleAdmin(adminRequest(endpoint),env,certs);
   assert.equal(denied.status,403);

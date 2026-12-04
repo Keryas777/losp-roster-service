@@ -92,10 +92,30 @@ test("admin token health display is mobile first, read-only and clearly distingu
   assert.match(js,/admin\/api\/refresh-cron/);
   assert.match(js,/lastRotatedAt/);
   assert.match(js,/observedRotations/);
+  assert.match(js,/function oauthObservationSummary\(/);
+  assert.match(js,/Aucun renouvellement naturel observé : aucune conclusion sur les ID tokens/);
+  assert.match(js,/cryptographicValidation/);
   assert.match(js,/applyAllianceTheme\(card,color\)/);
   assert.match(css,/\.health-cards/);
   assert.match(css,/\.health-card\.alliance-themed/);
   assert.doesNotMatch(js,/innerHTML/);
+});
+
+test("admin refresh summary distinguishes absent ID tokens from unavailable verification",async()=>{
+  const js=await readFile(filename,"utf8");
+  const start=js.indexOf("function oauthObservationSummary(");
+  const end=js.indexOf("\nasync function loadRefreshInfo(",start);
+  assert.ok(start>=0&&end>start);
+  const summary=runInNewContext(js.slice(start,end)+"\noauthObservationSummary",{Number});
+  assert.match(summary({status:"unavailable",reason:"no-natural-renewals"}),
+    /aucune conclusion sur les ID tokens/);
+  const result=summary({status:"available",idTokenPresent:18,idTokenAbsent:0,
+    observationUnavailable:0,jwtReadable:18,issPresent:18,subPresent:18,
+    unknownAlgorithms:0,algorithms:{RS256:18},cryptographicValidation:{status:"available",
+      signatureVerified:18,identityValidated:18,validationFailed:0,validationUnavailable:0}});
+  assert.match(result,/ID token présent 18, absent 0/);
+  assert.match(result,/signatures vérifiées 18, ID tokens entièrement validés 18/);
+  assert.doesNotMatch(result,/subject|issuer|token raw|private/);
 });
 
 test("member list uses official nicknames, shows missing shares first, never presents volatile IDs as player names",async()=>{

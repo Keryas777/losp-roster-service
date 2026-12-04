@@ -119,6 +119,13 @@ export async function adminRefreshCron(env){
       return json({error:"invalid-monitoring-data"},503);
     const raw=data.oauthObservation;
     let oauthObservation={status:"unavailable",reason:"not-observed"};
+    const validationKeys=["signatureVerified","identityValidated","validationFailed","validationUnavailable"];
+    const hasValidation=validationKeys.some(key=>raw?.[key]!==undefined);
+    const validationValid=!hasValidation||validationKeys.every(key=>
+      Number.isSafeInteger(raw?.[key])&&raw[key]>=0)&&
+      raw?.identityValidated+raw?.validationFailed+raw?.validationUnavailable===raw?.idTokenPresent&&
+      raw?.signatureVerified>=raw?.identityValidated&&
+      raw?.signatureVerified<=raw?.identityValidated+raw?.validationFailed;
     if(raw&&raw.version===1&&["available","unavailable"].includes(raw.status)&&
       typeof raw.observedAt==="string"&&!Number.isNaN(Date.parse(raw.observedAt))&&
       typeof raw.expiresAt==="string"&&!Number.isNaN(Date.parse(raw.expiresAt))&&
@@ -131,6 +138,7 @@ export async function adminRefreshCron(env){
       raw.jwtReadable+raw.unknownFormats===raw.idTokenPresent&&
       raw.jwtReadable<=raw.idTokenPresent&&raw.issPresent<=raw.jwtReadable&&raw.subPresent<=raw.jwtReadable&&
       raw.unknownFormats<=raw.idTokenPresent&&
+      validationValid&&
       ((raw.status==="available"&&raw.successfulRefreshes>0)||
         (raw.status==="unavailable"&&raw.successfulRefreshes===0))&&
       raw.algorithms&&["RS256","PS256","ES256"].every(k=>Number.isSafeInteger(raw.algorithms[k])&&raw.algorithms[k]>=0)&&
@@ -142,6 +150,10 @@ export async function adminRefreshCron(env){
         idTokenAbsent:raw.idTokenAbsent,jwtReadable:raw.jwtReadable,issPresent:raw.issPresent,
         subPresent:raw.subPresent,unknownFormats:raw.unknownFormats,
         unknownAlgorithms:raw.unknownAlgorithms,observationUnavailable:raw.observationUnavailable,
+        cryptographicValidation:hasValidation?{status:"available",
+          signatureVerified:raw.signatureVerified,identityValidated:raw.identityValidated,
+          validationFailed:raw.validationFailed,
+          validationUnavailable:raw.validationUnavailable}:{status:"not-observed"},
         algorithms:raw.algorithms};
     }
     return json({status:data.status,checkedAt:data.checkedAt,
