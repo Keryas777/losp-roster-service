@@ -109,6 +109,34 @@ test("OAuth refusal with matching state performs no token exchange", async () =>
   ), "denied");
 });
 
+test("observation flow reports only whitelisted provider error categories", async () => {
+  const observationCookie="; __Host-losp_oauth_observation_return="+state;
+  for (const [providerError, expected] of [
+    ["access_denied","access_denied"], ["invalid_scope","invalid_scope"],
+    ["invalid_request","invalid_request"], ["unauthorized_client","unauthorized_client"],
+    ["unsupported_response_type","unsupported_response_type"], ["server_error","server_error"],
+    ["temporarily_unavailable","temporarily_unavailable"], ["PRIVATE_ERROR","other"]
+  ]) {
+    const response=await handleCallback(cb("state="+state+"&error="+providerError+
+      "&error_description=PRIVATE_DESCRIPTION",{headers:{Cookie:cookie+observationCookie}}),
+      client,async()=>{throw Error("must not exchange");});
+    checkRedirect(response,"observation-provider-"+expected);
+    assert.doesNotMatch(response.headers.get("location"),/PRIVATE|error_description/);
+  }
+});
+
+test("observation flow identifies transaction and missing-code failures", async () => {
+  const observationCookie="; __Host-losp_oauth_observation_return="+state;
+  const invalidState=await handleCallback(cb("state="+"z".repeat(43)+"&code=private-code",{
+    headers:{Cookie:cookie+observationCookie}
+  }),client,async()=>{throw Error("must not exchange");});
+  checkRedirect(invalidState,"observation-state-invalid");
+  const missingCode=await handleCallback(cb("state="+state,{
+    headers:{Cookie:cookie+observationCookie}
+  }),client,async()=>{throw Error("must not exchange");});
+  checkRedirect(missingCode,"observation-code-missing");
+});
+
 test("missing code or oversized code are rejected without exchange", async () => {
   const spy = async () => { throw Error("must not exchange"); };
   checkRedirect(await handleCallback(cb("state=" + state), client, spy), "invalid");
