@@ -11,7 +11,7 @@ import {
 import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js";
 import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
-import {createHash} from "node:crypto";
+import {createHash,createSign,generateKeyPairSync} from "node:crypto";
 import {CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
 import {
   saveCaptainConsent, handleCaptainSession, handleCaptainLogout,
@@ -309,14 +309,36 @@ test("cron touches only private refresh endpoint and no game/roster data",async(
   assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
     idTokenPresent:0,idTokenAbsent:1,jwtReadable:0,issPresent:0,subPresent:0,
     unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:0,PS256:0,ES256:0},
+    signatureVerified:0,identityValidated:0,validationFailed:0,validationUnavailable:0,
     observationUnavailable:0});
 });
 
 test("natural refresh observation counts JWT structure and allowed algorithm without retaining claims",async()=>{
-  const claims={iss:"private-issuer",sub:"private-subject",aud:"private-audience"};
-  const jwt=[{alg:"RS256",kid:"private-kid"},claims,{sig:"private-signature"}]
-    .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
-  const {env,bucket}=setup(async()=>fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:jwt}));
+  const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  const jwk={...publicKey.export({format:"jwk"}),kid:"private-kid",alg:"RS256",use:"sig",key_ops:["verify"]};
+  const now=Date.now(),encode=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const refreshAccess="PRIVATE_NEW";
+  const atHash=createHash("sha256").update(refreshAccess).digest()
+    .subarray(0,16).toString("base64url");
+  const input=encode({alg:"RS256",kid:jwk.kid,typ:"JWT"})+"."+
+    encode({iss:"https://hydra-public.prod.m3.scopelypv.com/",sub:"private-subject",
+      aud:"test-client",iat:Math.floor(now/1000)-5,exp:Math.floor(now/1000)+300,at_hash:atHash});
+  const jwt=input+"."+createSign("RSA-SHA256").update(input).end().sign(privateKey).toString("base64url");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    const address=String(url);calls.push(address);
+    if(address.endsWith("/oauth2/token"))
+      return fakeResponse({...token(refreshAccess,"PRIVATE_NEW_REFRESH"),id_token:jwt});
+    if(address.endsWith("/.well-known/openid-configuration"))return fakeResponse({
+      issuer:"https://hydra-public.prod.m3.scopelypv.com/",
+      authorization_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/auth",
+      token_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+      jwks_uri:"https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json",
+      response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]
+    });
+    if(address.endsWith("/.well-known/jwks.json"))return fakeResponse({keys:[jwk]});
+    throw Error("unexpected Scopely request");
+  });
   const id=newCaptainSessionId(),{key}=await store(env,id);
   const record=await getCaptainRecord(bucket,secret,key);
   await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
@@ -324,11 +346,43 @@ test("natural refresh observation counts JWT structure and allowed algorithm wit
   assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
     idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
     unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:1,PS256:0,ES256:0},
+    signatureVerified:1,identityValidated:1,validationFailed:0,validationUnavailable:0,
     observationUnavailable:0});
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json"]);
   assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
   const captainRecord=await getCaptainRecord(bucket,secret,key);
   assert.equal(captainRecord.id_token,undefined);
   assert.equal(captainRecord.refreshToken,"PRIVATE_NEW_REFRESH");
+});
+
+test("ID-token verification outage never fails or undoes a successful natural rotation",async()=>{
+  const claims={iss:"private-issuer",sub:"private-subject",aud:"private-audience"};
+  const idToken=[{alg:"RS256",kid:"private-kid"},claims,{sig:"private-signature"}]
+    .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    calls.push(String(url));
+    if(String(url).endsWith("/oauth2/token"))
+      return fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:idToken});
+    throw Error("OIDC metadata source unavailable");
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.rotated,1);assert.equal(report.failed,0);
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.equal(report.oauthObservation.validationUnavailable,1);
+  assert.equal(report.oauthObservation.identityValidated,0);
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration"]);
+  assert.deepEqual([...bucket.map.keys()].filter(key=>key.startsWith("oauth-monitoring/")),[],
+    "verification creates no monitoring R2 object during an individual rotation");
+  assert.equal([...bucket.map.keys()].filter(key=>key.startsWith(CAPTAIN_PREFIX)).length,1,
+    "only the existing encrypted captain grant is persisted");
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
 });
 
 test("malformed and unknown-algorithm ID tokens are counted only as unknown categories",async()=>{
@@ -346,6 +400,8 @@ test("malformed and unknown-algorithm ID tokens are counted only as unknown cate
     assert.equal(report.oauthObservation.unknownFormats,typeof idToken==="string"?1:0);
     assert.equal(report.oauthObservation.unknownAlgorithms,typeof idToken==="string"?0:1);
     assert.equal(report.oauthObservation.algorithms.RS256,0);
+    assert.equal(report.oauthObservation.validationFailed,1);
+    assert.equal(report.oauthObservation.validationUnavailable,0);
   }
 });
 

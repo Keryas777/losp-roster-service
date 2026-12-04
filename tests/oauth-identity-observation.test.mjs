@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {observeIdToken,observeProviderAuthorizationError,preserveFreshOAuthRefreshObservation,
+import {createHash,createSign,generateKeyPairSync} from "node:crypto";
+import {observeIdToken,verifyIdToken,observeRefreshIdToken,
+  observeProviderAuthorizationError,preserveFreshOAuthRefreshObservation,
   attachOAuthObservationCookie,readOAuthObservationCookie,clearOAuthObservationCookie}
   from "../src/oauth-identity-observation.js";
 import {handleCallback,handleOAuthStatus} from "../src/oauth-callback.js";
@@ -9,12 +11,43 @@ const env={CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64)};
 const SESSION="a".repeat(43);
 const b64=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
 const jwt=(header,claims)=>`${b64(header)}.${b64(claims)}.synthetic-signature`;
+const ISSUER="https://hydra-public.prod.m3.scopelypv.com/";
+const DISCOVERY="https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration";
+const JWKS="https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json";
+function oidcPair(kid="test-key"){
+  const pair=generateKeyPairSync("rsa",{modulusLength:2048});
+  const publicJwk=pair.publicKey.export({format:"jwk"});
+  return {pair,jwk:{...publicJwk,kid,alg:"RS256",use:"sig",key_ops:["verify"],ext:true}};
+}
+function signedToken(pair,{header={},claims={},now=Date.now()}={}){
+  const seconds=Math.floor(now/1000);
+  const protectedHeader=b64({alg:"RS256",kid:"test-key",typ:"JWT",...header});
+  const payload=b64({iss:ISSUER,sub:"pairwise-subject",aud:"client-test",
+    iat:seconds-5,exp:seconds+300,...claims});
+  const input=protectedHeader+"."+payload;
+  return input+"."+createSign("RSA-SHA256").update(input).end()
+    .sign(pair.privateKey).toString("base64url");
+}
+function oidcFetch(jwks,{metadata={},onRequest=()=>{}}={}){
+  return async(url,init={})=>{
+    const address=String(url);onRequest(address,init);
+    if(address===DISCOVERY)return Response.json({issuer:ISSUER,
+      authorization_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/auth",
+      token_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+      jwks_uri:JWKS,response_types_supported:["code"],
+      id_token_signing_alg_values_supported:["RS256"],subject_types_supported:["pairwise"],
+      ...metadata});
+    if(address===JWKS)return Response.json({keys:jwks});
+    throw Error("unexpected outbound request");
+  };
+}
 
 test("missing and malformed ID tokens are observed without token material",()=>{
   assert.deepEqual(observeIdToken(undefined),{
     source:"oauth-response",idTokenReceived:"no",format:"not-applicable",
     identityAvailable:"no",issuerPresent:false,subjectPresent:false,algorithm:null,
-    algorithmCandidateAllowed:false,signingKeys:"not-checked",cryptographicallyVerified:false,
+    algorithmCandidateAllowed:false,signingKeys:"not-checked",verificationStatus:"not-attempted",
+    cryptographicallyVerified:false,
     issuerAudienceTimeValid:false,stability:"not-verifiable",reason:"id-token-not-returned"
   });
   for(const token of ["not-a-jwt","a.b","a.b.c.d",jwt({alg:"none"},{iss:"issuer",sub:"private-subject"})]){
@@ -34,25 +67,129 @@ test("JWT-shaped claims and allowed algorithm are detected but never treated as 
   assert.equal(observed.signingKeys,"not-checked");assert.equal(observed.cryptographicallyVerified,false);
   assert.equal(observed.issuerAudienceTimeValid,false);assert.equal(observed.stability,"not-verifiable");
   assert.doesNotMatch(JSON.stringify(observed),/private-subject|issuer\.invalid|private-client|private-key-id/);
+  const otherAllowed=observeIdToken(jwt({alg:"PS256"},{iss:"issuer",sub:"private-subject"}));
+  assert.equal(otherAllowed.algorithm,"PS256");
+  assert.equal(otherAllowed.algorithmCandidateAllowed,false);
 });
 
-test("signature, issuer, audience, time and cross-session identity are not accepted without trusted OIDC keys",()=>{
+test("RS256 ID token verifies from the fixed Scopely discovery and JWKS endpoints",async()=>{
+  const {pair,jwk}=oidcPair();let fetchCount=0;const now=Date.now();
+  const fetchImpl=oidcFetch([jwk],{onRequest:(url,init)=>{
+    fetchCount++;assert.equal(init.method,"GET");assert.equal(init.redirect,"error");
+    assert.equal(init.body,undefined);
+    assert.equal(new Headers(init.headers).get("authorization"),null);
+    assert.ok(url===DISCOVERY||url===JWKS);
+  }});
+  const token=signedToken(pair,{now});
+  const observed=await verifyIdToken(token,"client-test",{fetchImpl,now,accessToken:"synthetic-access"});
+  assert.equal(observed.verificationStatus,"verified");
+  assert.equal(observed.cryptographicallyVerified,true);
+  assert.equal(observed.issuerAudienceTimeValid,true);
+  assert.equal(observed.identityAvailable,"claims-cryptographically-verified-not-mapped-to-msf");
+  assert.equal(observed.algorithm,"RS256");
+  assert.equal(observed.signingKeys,"available");
+  assert.equal(observed.stability,"not-verifiable");
+  assert.equal(fetchCount,2);
+  assert.doesNotMatch(JSON.stringify(observed),/pairwise-subject|test-key|client-test|hydra-public/);
+  await verifyIdToken(signedToken(pair,{now,claims:{sub:"another-pairwise-subject"}}),
+    "client-test",{fetchImpl,now});
+  assert.equal(fetchCount,2,"the trusted JWKS is cached briefly per Worker isolate");
+  const withoutKid=await verifyIdToken(signedToken(pair,{now,header:{kid:undefined}}),
+    "client-test",{fetchImpl,now});
+  assert.equal(withoutKid.verificationStatus,"verified",
+    "a single trusted RS256 key can be selected when the header has no kid");
+});
+
+test("signature and signed OIDC claims are rejected without exposing their values",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),fetchImpl=oidcFetch([jwk]);
+  const valid=signedToken(pair,{now}),parts=valid.split(".");
+  const badSignature=parts[0]+"."+parts[1]+"."+Buffer.from("wrong signature").toString("base64url");
   const cases=[
-    {iss:"https://expected.invalid",sub:"same-account",aud:"client",exp:Date.now()/1000+3600},
-    {iss:"https://wrong.invalid",sub:"same-account",aud:"other-client",exp:1},
-    {iss:"https://expected.invalid",sub:"different-account",aud:"client",exp:1}
+    [badSignature,"signature-invalid"],
+    [signedToken(pair,{now,claims:{iss:"https://wrong.invalid"}}),"issuer-mismatch"],
+    [signedToken(pair,{now,claims:{aud:"wrong-client"}}),"audience-mismatch"],
+    [signedToken(pair,{now,claims:{exp:Math.floor(now/1000)-120}}),"time-invalid"],
+    [signedToken(pair,{now,claims:{sub:""}}),"subject-invalid"],
+    [signedToken(pair,{now,claims:{nonce:"unrequested-nonce"}}),"unexpected-nonce"]
   ];
-  const outputs=cases.map(claims=>observeIdToken(jwt({alg:"RS256",kid:"untrusted-kid"},claims)));
-  for(const output of outputs){
-    assert.equal(output.cryptographicallyVerified,false);
-    assert.equal(output.issuerAudienceTimeValid,false);
-    assert.equal(output.signingKeys,"not-checked");
-    assert.equal(output.stability,"not-verifiable");
-    assert.equal(output.reason,"trusted-issuer-and-key-source-not-configured");
+  for(const [token,reason] of cases){
+    const observed=await verifyIdToken(token,"client-test",{fetchImpl,now});
+    assert.equal(observed.verificationStatus,"invalid");
+    assert.equal(observed.reason,reason);
+    assert.equal(observed.identityAvailable,observed.subjectPresent
+      ?"claims-present-unverified":"no");
+    assert.doesNotMatch(JSON.stringify(observed),/wrong\.invalid|wrong-client|pairwise-subject|test-key/);
   }
-  assert.doesNotMatch(JSON.stringify(outputs),/expected\.invalid|wrong\.invalid|same-account|different-account|other-client|untrusted-kid/);
+  const unsupported=await verifyIdToken(jwt({alg:"HS256",kid:"x"},
+    {iss:ISSUER,sub:"private-subject"}),"client-test",{fetchImpl,now});
+  assert.equal(unsupported.verificationStatus,"invalid");
+  assert.equal(unsupported.reason,"algorithm-not-allowed");
   assert.equal(observeIdToken(jwt({alg:"HS256"},{iss:"issuer",sub:"account"})).reason,
     "algorithm-not-in-candidate-allowlist");
+});
+
+test("metadata mismatch and unavailable key source fail closed as observation only",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),token=signedToken(pair,{now});
+  const mismatch=await verifyIdToken(token,"client-test",{now,
+    fetchImpl:oidcFetch([jwk],{metadata:{issuer:"https://untrusted.invalid/"}})});
+  assert.equal(mismatch.verificationStatus,"unavailable");
+  assert.equal(mismatch.reason,"trusted-metadata-mismatch");
+  assert.equal(mismatch.cryptographicallyVerified,false);
+  const unavailable=await verifyIdToken(token,"client-test",{now,fetchImpl:async()=>{
+    throw Error("private network details");
+  }});
+  assert.equal(unavailable.verificationStatus,"unavailable");
+  assert.equal(unavailable.signingKeys,"unavailable");
+  assert.doesNotMatch(JSON.stringify([mismatch,unavailable]),/untrusted\.invalid|private network/);
+});
+
+test("unknown kid refreshes the pinned JWKS once to support key rotation",async()=>{
+  const old=oidcPair("old-key"),next=oidcPair("new-key");let jwksReads=0;
+  let published=[old.jwk];
+  const fetchImpl=async(url,init={})=>{
+    if(String(url)===DISCOVERY)return oidcFetch([])(url,init);
+    if(String(url)===JWKS){jwksReads++;return Response.json({keys:published});}
+    throw Error("unexpected outbound request");
+  };
+  const now=Date.now();
+  assert.equal((await verifyIdToken(signedToken(old.pair,{now,header:{kid:"old-key"}}),
+    "client-test",{fetchImpl,now})).verificationStatus,"verified");
+  published=[next.jwk];
+  const rotated=await verifyIdToken(signedToken(next.pair,{now,header:{kid:"new-key"}}),
+    "client-test",{fetchImpl,now});
+  assert.equal(rotated.verificationStatus,"verified");
+  assert.equal(jwksReads,2);
+  assert.doesNotMatch(JSON.stringify(rotated),/old-key|new-key/);
+});
+
+test("at_hash is validated when the code-flow token response includes it",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),accessToken="synthetic-access";
+  const digest=createHash("sha256").update(accessToken).digest();
+  const atHash=digest.subarray(0,digest.length/2).toString("base64url");
+  const fetchImpl=oidcFetch([jwk]);
+  const valid=await verifyIdToken(signedToken(pair,{now,claims:{at_hash:atHash}}),
+    "client-test",{fetchImpl,now,accessToken});
+  assert.equal(valid.verificationStatus,"verified");
+  const invalid=await verifyIdToken(signedToken(pair,{now,claims:{at_hash:"bad-hash"}}),
+    "client-test",{fetchImpl,now,accessToken});
+  assert.equal(invalid.verificationStatus,"invalid");
+  assert.equal(invalid.reason,"access-token-hash-invalid");
+});
+
+test("natural refresh indicators distinguish verified tokens, absent ID tokens and unavailable checks",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),fetchImpl=oidcFetch([jwk]);
+  const verified=await observeRefreshIdToken(signedToken(pair,{now}),"client-test",fetchImpl,now);
+  assert.equal(verified.available,true);assert.equal(verified.present,true);
+  assert.equal(verified.cryptographicallyVerified,true);
+  assert.equal(verified.verificationStatus,"verified");
+  const absent=await observeRefreshIdToken(undefined,"client-test",fetchImpl,now);
+  assert.equal(absent.present,false);assert.equal(absent.verificationStatus,"not-applicable");
+  const unavailable=await observeRefreshIdToken(signedToken(pair,{now}),"client-test",
+    async()=>{throw Error("no key source");},now);
+  assert.equal(unavailable.available,true);assert.equal(unavailable.present,true);
+  assert.equal(unavailable.cryptographicallyVerified,false);
+  assert.equal(unavailable.verificationStatus,"unavailable");
+  assert.doesNotMatch(JSON.stringify([verified,absent,unavailable]),/pairwise-subject|test-key|client-test/);
 });
 
 test("the short-lived observation cookie is HMAC-protected and carries only fixed metadata",async()=>{
@@ -64,9 +201,10 @@ test("the short-lived observation cookie is HMAC-protected and carries only fixe
   const request=new Request("https://losp-roster-service.deliriousfan7.workers.dev/admin/api/oauth-observation",{
     headers:{Cookie:"__Host-losp_oidc_observation="+value+"; __Host-losp_oidc_observation_session="+SESSION}});
   const read=await readOAuthObservationCookie(request,env);
-  assert.equal(read.algorithm,"PS256");assert.equal(read.subjectPresent,true);
+  assert.equal(read.algorithm,"PS256");assert.equal(read.algorithmCandidateAllowed,false);
+  assert.equal(read.subjectPresent,true);
   assert.doesNotMatch(JSON.stringify(read),/private-subject|issuer\.invalid|private-key-id/);
-  const tampered=value.slice(0,-1)+(value.endsWith("a")?"b":"a");
+  const tampered=value.slice(0,8)+(value[8]==="a"?"b":"a")+value.slice(9);
   const bad=await readOAuthObservationCookie(new Request(request.url,{headers:{Cookie:
     "__Host-losp_oidc_observation="+tampered+"; __Host-losp_oidc_observation_session="+SESSION}}),env);
   assert.equal(bad,null);
@@ -106,7 +244,8 @@ test("the isolated admin OAuth flow stops after token exchange without Scopely d
   assert.equal(response.status,200);
   assert.match(await response.text(),/href="\/admin\/api\/oauth-observation"/);
   assert.equal(response.headers.get("location"),null);
-  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token"]);
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration"]);
   const setCookies=response.headers.getSetCookie();
   const observationCookie=setCookies.find(value=>value.startsWith("__Host-losp_oidc_observation="));
   assert.match(observationCookie,/Max-Age=900; Path=\/; Secure; HttpOnly; SameSite=Strict/);
@@ -213,7 +352,8 @@ test("optional observation failure cannot fail an otherwise successful OAuth exc
         id_token:jwt({alg:"RS256"},{iss:"issuer",sub:"private-subject"})});
     });
   assert.equal(response.status,200);
-  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token"]);
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration"]);
   assert.doesNotMatch(await response.text(),/PRIVATE_ACCESS|private-subject|issuer/);
 });
 

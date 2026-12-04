@@ -3,6 +3,22 @@ on:
   push:
     branches:
       - integration/oauth-observation-current-production
+      - work/oauth-id-token-verification
+  pull_request:
+    branches:
+      - main
+    paths:
+      - src/oauth-identity-observation.js
+      - src/oauth-callback.js
+      - src/captain-refresh-coordinator.js
+      - src/captain-session-routes.js
+      - src/admin-data-api.js
+      - public/admin-explorer.js
+      - tests/oauth-identity-observation.test.mjs
+      - tests/oauth-observation.browser.spec.mjs
+      - tests/captain-persistence.test.mjs
+      - tests/admin-explorer.test.mjs
+      - tests/admin-frontend.test.mjs
   workflow_dispatch:
 permissions:
   contents: read

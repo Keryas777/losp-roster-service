@@ -13,6 +13,9 @@ const PROVIDER_ORIGIN="https://hydra-public.prod.m3.scopelypv.com";
 const domain="losp-observation-test.cloudflareaccess.com",audience="a".repeat(64);
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
 const jwk=publicKey.export({format:"jwk"});jwk.kid="observation-test";jwk.alg="RS256";jwk.use="sig";
+const {privateKey:idPrivateKey,publicKey:idPublicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+const idJwk={...idPublicKey.export({format:"jwk"}),kid:"oauth-observation-signing-key",
+  alg:"RS256",use:"sig",key_ops:["verify"],ext:true};
 const base64=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
 function adminAssertion(){
   const now=Math.floor(Date.now()/1000),head=base64({alg:"RS256",kid:jwk.kid,typ:"JWT"});
@@ -20,8 +23,11 @@ function adminAssertion(){
   const signed=head+"."+claims;
   return signed+"."+createSign("RSA-SHA256").update(signed).end().sign(privateKey).toString("base64url");
 }
-const idToken=base64({alg:"RS256",kid:"private-key"})+"."+
-  base64({iss:"private-issuer",sub:"private-subject",aud:"private-audience"})+".synthetic-signature";
+const idClaims={iss:"https://hydra-public.prod.m3.scopelypv.com/",sub:"private-subject",
+  aud:"test-client",iat:Math.floor(Date.now()/1000)-5,exp:Math.floor(Date.now()/1000)+600};
+const idInput=base64({alg:"RS256",kid:idJwk.kid,typ:"JWT"})+"."+base64(idClaims);
+const idToken=idInput+"."+createSign("RSA-SHA256").update(idInput).end()
+  .sign(idPrivateKey).toString("base64url");
 const providerCalls=[];
 const env={MSF_ADMIN_ENABLED:"true",CF_ACCESS_TEAM_DOMAIN:domain,CF_ACCESS_AUD:audience,
   MSF_ADMIN_EMAILS:"admin@example.test",SCOPELY_CLIENT_ID:"test-client",
@@ -36,6 +42,14 @@ const originalFetch=globalThis.fetch;
 globalThis.fetch=async (input,init={})=>{
   const url=String(input);providerCalls.push(url);
   if(url==="https://"+domain+"/cdn-cgi/access/certs")return Response.json({keys:[jwk]});
+  if(url===PROVIDER_ORIGIN+"/.well-known/openid-configuration")return Response.json({
+    issuer:"https://hydra-public.prod.m3.scopelypv.com/",
+    authorization_endpoint:PROVIDER_ORIGIN+"/oauth2/auth",
+    token_endpoint:PROVIDER_ORIGIN+"/oauth2/token",
+    jwks_uri:PROVIDER_ORIGIN+"/.well-known/jwks.json",
+    response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]
+  });
+  if(url===PROVIDER_ORIGIN+"/.well-known/jwks.json")return Response.json({keys:[idJwk]});
   if(url===PROVIDER_ORIGIN+"/oauth2/token")return Response.json({access_token:"private-access",
     token_type:"Bearer",id_token:idToken});
   throw new Error("Unexpected outbound request");
@@ -94,7 +108,11 @@ try{
       assert.equal(payload.oauthObservation.issuerPresent,true);
       assert.equal(payload.oauthObservation.subjectPresent,true);
       assert.equal(payload.oauthObservation.algorithm,"RS256");
-      assert.equal(payload.oauthObservation.cryptographicallyVerified,false);
+      assert.equal(payload.oauthObservation.cryptographicallyVerified,true);
+      assert.equal(payload.oauthObservation.verificationStatus,"verified");
+      assert.equal(payload.oauthObservation.issuerAudienceTimeValid,true);
+      assert.equal(payload.oauthObservation.identityAvailable,
+        "claims-cryptographically-verified-not-mapped-to-msf");
       assert.equal(payload.oauthObservation.stability,"not-verifiable");
       assert.doesNotMatch(JSON.stringify(payload),/private-subject|private-issuer|private-audience|private-access/);
       const cookies=await context.cookies(`https://localhost:${port}`);
@@ -102,6 +120,7 @@ try{
         `${name} consumes both one-use cookies`);
       const currentCalls=providerCalls.slice(callsBefore);
       assert.equal(currentCalls.filter(url=>url.includes("/oauth2/token")).length,1);
+      assert.equal(currentCalls.filter(url=>url.includes("/.well-known/")).length,2);
       assert.equal(currentCalls.some(url=>/\/(player|roster|inventory)\/v1\//.test(url)),false,
         `${name} made no player-data request`);
       console.log(`${name}: normal OAuth redirect, safe indicators, Access gate and one-use cookie passed`);
