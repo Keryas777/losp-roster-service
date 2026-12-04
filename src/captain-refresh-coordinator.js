@@ -10,6 +10,30 @@ import {
 const TOKEN_URL="https://hydra-public.prod.m3.scopelypv.com/oauth2/token";
 const REVOKE_URL="https://hydra-public.prod.m3.scopelypv.com/oauth2/revoke";
 const SOON=15*60000;
+const OBSERVED_ID_TOKEN_ALGORITHMS=new Set(["RS256","PS256","ES256"]);
+function observeRefreshIdToken(token){
+  try{
+    if(token===undefined||token===null)return {available:true,present:false,format:"absent",iss:false,sub:false,algorithm:null};
+    if(typeof token!=="string"||!token||token.length>20000)
+      return {available:true,present:true,format:"unknown",iss:false,sub:false,algorithm:null};
+    const parts=token.split(".");
+    if(parts.length!==3||parts.some(part=>!part||part.length>12000||!/^[A-Za-z0-9_-]+$/.test(part)))
+      return {available:true,present:true,format:"unknown",iss:false,sub:false,algorithm:null};
+    const decode=value=>{
+      const base64=value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4);
+      return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(base64),c=>c.charCodeAt(0))));
+    };
+    const header=decode(parts[0]),claims=decode(parts[1]);
+    if(!header||typeof header!=="object"||Array.isArray(header)||
+       !claims||typeof claims!=="object"||Array.isArray(claims))
+      return {available:true,present:true,format:"unknown",iss:false,sub:false,algorithm:null};
+    const alg=typeof header.alg==="string"?header.alg:null;
+    return {available:true,present:true,format:"jwt",iss:typeof claims.iss==="string"&&!!claims.iss,
+      sub:typeof claims.sub==="string"&&!!claims.sub,
+      algorithm:alg&&OBSERVED_ID_TOKEN_ALGORITHMS.has(alg)?alg:null,
+      algorithmUnknown:!alg||!OBSERVED_ID_TOKEN_ALGORITHMS.has(alg)};
+  }catch{return {available:false};}
+}
 function safeResponse(obj,status=200){
   return Response.json(obj,{status,headers:{"Cache-Control":"no-store"}});
 }
@@ -148,6 +172,7 @@ export class CaptainRefreshCoordinator {
       return safeResponse({status:"active",accessExpiresAt:now+data.expires_in*1000,scope:issuedScope,
         observedRotations:Math.min(1000000000,(Number.isSafeInteger(record.observedRotations)
           ?record.observedRotations:0)+1),lastRotatedAt:now,rotated:true,
+        ...(payload.action==="refresh"?{oauthObservation:observeRefreshIdToken(data.id_token)}:{}),
         ...(payload.action==="access"?{accessToken:data.access_token}:{})});
     }catch{
       await auditCaptainEvent(this.env,payload.key,"failed","storage-error");

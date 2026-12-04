@@ -287,10 +287,15 @@ test("admin coverage cannot be accessed with a captain cookie or forged Access h
 test("admin health endpoint reveals only safe hourly aggregate after signed Access authentication",async()=>{
   const env=apiEnv();
   const stamp=new Date().toISOString();
+  const expiry=new Date(Date.now()+3600000).toISOString();
   env.CAPTAIN_BUCKET.get=async(key)=>{
     assert.equal(key,"oauth-monitoring/v1/last-refresh-check.json");
     return {text:async()=>JSON.stringify({version:1,checkedAt:stamp,status:"ok",
-      checked:8,rotated:3,failed:0,
+      checked:8,rotated:3,failed:0,oauthObservation:{version:1,status:"available",
+        observedAt:stamp,expiresAt:expiry,successfulRefreshes:2,
+        idTokenPresent:1,idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,
+        unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+        algorithms:{RS256:1,PS256:0,ES256:0}},
       accessToken:"PRIVATE_ACCESS_TOKEN",refreshToken:"PRIVATE_REFRESH_TOKEN",
       playerName:"Captain Alpha"})};
   };
@@ -299,7 +304,11 @@ test("admin health endpoint reveals only safe hourly aggregate after signed Acce
   assert.equal(ok.status,200);
   assert.match(ok.headers.get("cache-control"),/no-store/);
   const parsed=await ok.json();
-  assert.deepEqual(parsed,{status:"ok",checkedAt:stamp,checked:8,failed:0,rotated:3});
+  assert.deepEqual(parsed,{status:"ok",checkedAt:stamp,checked:8,failed:0,rotated:3,
+    oauthObservation:{status:"available",observedAt:stamp,
+      expiresAt:expiry,successfulRefreshes:2,idTokenPresent:1,
+      idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,unknownFormats:0,
+      unknownAlgorithms:0,observationUnavailable:0,algorithms:{RS256:1,PS256:0,ES256:0}}});
   assert.doesNotMatch(JSON.stringify(parsed),/PRIVATE_|Captain Alpha/);
   const denied=await handleAdmin(adminRequest(endpoint),env,certs);
   assert.equal(denied.status,403);
@@ -313,6 +322,20 @@ test("admin health monitoring does not fabricate historical rotations",async()=>
   env.CAPTAIN_BUCKET.get=async()=>({text:async()=>JSON.stringify({version:1,
     checkedAt:new Date().toISOString(),status:"ok",checked:1,rotated:2,failed:0})});
   assert.equal((await adminRefreshCron(env)).status,503);
+});
+
+test("expired aggregate OAuth observations are unavailable without exposing stale counts",async()=>{
+  const env=apiEnv();
+  const observedAt=new Date(Date.now()-25*60*60*1000).toISOString();
+  env.CAPTAIN_BUCKET.get=async()=>({text:async()=>JSON.stringify({version:1,
+    checkedAt:observedAt,status:"ok",checked:1,failed:0,rotated:1,
+    oauthObservation:{version:1,status:"available",observedAt,
+      expiresAt:new Date(Date.parse(observedAt)+24*60*60*1000).toISOString(),successfulRefreshes:1,
+      idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
+      unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+      algorithms:{RS256:1,PS256:0,ES256:0}}})});
+  const report=await (await adminRefreshCron(env)).json();
+  assert.deepEqual(report.oauthObservation,{status:"unavailable",reason:"expired"});
 });
 
 test("admin session list exposes refresh dates and counts but no token",async()=>{

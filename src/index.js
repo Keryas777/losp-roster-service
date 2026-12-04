@@ -519,9 +519,14 @@ export default {
     try {
       const result=await renewCaptainGrants(env);
       // Global counts only: never log token values, player names, IDs or grants.
-      const report={version:1,checkedAt:new Date().toISOString(),
+      const checkedAt=new Date().toISOString();
+      const oauthObservation=result.oauthObservation&&{
+        version:1,...result.oauthObservation,observedAt:checkedAt,
+        expiresAt:new Date(Date.parse(checkedAt)+24*60*60*1000).toISOString()
+      };
+      const report={version:1,checkedAt,
         status:result.status,checked:result.checked,failed:result.failed||0,
-        rotated:result.rotated||0};
+        rotated:result.rotated||0,...(oauthObservation?{oauthObservation}:{})};
       console.info("captain-refresh-cron",JSON.stringify(report));
       if(result.status!=="disabled" && env?.CAPTAIN_BUCKET?.put){
         // One private aggregate record, overwritten on every scheduled check.

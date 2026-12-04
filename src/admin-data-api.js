@@ -117,8 +117,35 @@ export async function adminRefreshCron(env){
       data.failed>data.checked||data.rotated>data.checked||
       typeof data.checkedAt!=="string"||Number.isNaN(Date.parse(data.checkedAt)))
       return json({error:"invalid-monitoring-data"},503);
+    const raw=data.oauthObservation;
+    let oauthObservation={status:"unavailable",reason:"not-observed"};
+    if(raw&&raw.version===1&&["available","unavailable"].includes(raw.status)&&
+      typeof raw.observedAt==="string"&&!Number.isNaN(Date.parse(raw.observedAt))&&
+      typeof raw.expiresAt==="string"&&!Number.isNaN(Date.parse(raw.expiresAt))&&
+      Date.parse(raw.expiresAt)>Date.parse(raw.observedAt)&&
+      Date.parse(raw.expiresAt)<=Date.parse(raw.observedAt)+24*60*60*1000&&
+      ["successfulRefreshes","idTokenPresent","idTokenAbsent","jwtReadable","issPresent",
+        "subPresent","unknownFormats","unknownAlgorithms","observationUnavailable"].every(k=>
+        Number.isSafeInteger(raw[k])&&raw[k]>=0)&&
+      raw.idTokenPresent+raw.idTokenAbsent+raw.observationUnavailable===raw.successfulRefreshes&&
+      raw.jwtReadable+raw.unknownFormats===raw.idTokenPresent&&
+      raw.jwtReadable<=raw.idTokenPresent&&raw.issPresent<=raw.jwtReadable&&raw.subPresent<=raw.jwtReadable&&
+      raw.unknownFormats<=raw.idTokenPresent&&
+      ((raw.status==="available"&&raw.successfulRefreshes>0)||
+        (raw.status==="unavailable"&&raw.successfulRefreshes===0))&&
+      raw.algorithms&&["RS256","PS256","ES256"].every(k=>Number.isSafeInteger(raw.algorithms[k])&&raw.algorithms[k]>=0)&&
+      raw.algorithms.RS256+raw.algorithms.PS256+raw.algorithms.ES256+raw.unknownAlgorithms<=raw.jwtReadable){
+      if(Date.parse(raw.expiresAt)<=Date.now())oauthObservation={status:"unavailable",reason:"expired"};
+      else if(raw.status==="unavailable")oauthObservation={status:"unavailable",reason:"no-natural-renewals"};
+      else oauthObservation={status:"available",observedAt:raw.observedAt,expiresAt:raw.expiresAt,
+        successfulRefreshes:raw.successfulRefreshes,idTokenPresent:raw.idTokenPresent,
+        idTokenAbsent:raw.idTokenAbsent,jwtReadable:raw.jwtReadable,issPresent:raw.issPresent,
+        subPresent:raw.subPresent,unknownFormats:raw.unknownFormats,
+        unknownAlgorithms:raw.unknownAlgorithms,observationUnavailable:raw.observationUnavailable,
+        algorithms:raw.algorithms};
+    }
     return json({status:data.status,checkedAt:data.checkedAt,
-      checked:data.checked,failed:data.failed,rotated:data.rotated});
+      checked:data.checked,failed:data.failed,rotated:data.rotated,oauthObservation});
   }catch{return json({error:"monitoring-unavailable"},503);}
 }
 // Private, bounded, read-only census across stored captain grants.
