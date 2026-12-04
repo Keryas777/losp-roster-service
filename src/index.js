@@ -1,4 +1,5 @@
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
+import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
 import { getAllianceScopeProbe, allianceScopeRequest } from "./alliance-scope-probes.js";
 import { CAPTAIN_SCOPES } from "./captain-scopes.js";
 import { captainConfigReady } from "./captain-vault.js";
@@ -520,10 +521,25 @@ export default {
       const result=await renewCaptainGrants(env);
       // Global counts only: never log token values, player names, IDs or grants.
       const checkedAt=new Date().toISOString();
-      const oauthObservation=result.oauthObservation&&{
+      let oauthObservation=result.oauthObservation&&{
         version:1,...result.oauthObservation,observedAt:checkedAt,
         expiresAt:new Date(Date.parse(checkedAt)+24*60*60*1000).toISOString()
       };
+      if(result.status!=="disabled"&&oauthObservation?.status==="unavailable"&&
+        oauthObservation.reason==="no-natural-renewals"){
+        try{
+          const previous=await env?.CAPTAIN_BUCKET?.get?.(
+            "oauth-monitoring/v1/last-refresh-check.json");
+          if(previous){
+            const priorReport=JSON.parse(await previous.text());
+            const retained=preserveFreshOAuthRefreshObservation(
+              priorReport?.oauthObservation,Date.parse(checkedAt));
+            if(retained)oauthObservation=retained;
+          }
+        }catch{
+          // A stale or unreadable prior report must not affect the refresh cron.
+        }
+      }
       const report={version:1,checkedAt,
         status:result.status,checked:result.checked,failed:result.failed||0,
         rotated:result.rotated||0,...(oauthObservation?{oauthObservation}:{})};
