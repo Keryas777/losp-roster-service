@@ -41,6 +41,7 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   let memberTag=null;
   let memberObservedAt=null;
   let memberBindingVersion=null;
+  let preserveExistingProof=false;
   const membershipVersion=validMembershipVersion(card._membershipVersion)?
     card._membershipVersion:null;
   if(typeof card.selfMemberId==="string"&&
@@ -50,8 +51,8 @@ export async function saveConnectedAlliance(env,sessionKey,card){
     if(validAccountLinkTag(memberTag))memberObservedAt=new Date().toISOString();
     if(validAccountLinkTag(memberTag))memberBindingVersion=2;
   }
-  // Ordinary alliance-card refreshes must not erase a valid identity tag
-  // recorded by the existing captain coverage request for this same alliance.
+  // Ordinary alliance-card refreshes must not rewrite a valid proof-bearing
+  // index for this same alliance and membership version.
   if(!validAccountLinkTag(memberTag)){
     try{
       const previous=await readIndexed(env.CAPTAIN_BUCKET,sessionKey);
@@ -64,9 +65,13 @@ export async function saveConnectedAlliance(env,sessionKey,card){
         memberTag=previous.memberTag;
         memberObservedAt=previous.memberObservedAt;
         memberBindingVersion=2;
+        preserveExistingProof=true;
       }
     }catch{}
   }
+  // Rewriting the same R2 object would restart its lifecycle timer. Keep a
+  // still-valid proof in place without extending its seven-day retention.
+  if(preserveExistingProof)return true;
   const value={version:1,fingerprint,
     name:card.name.trim().slice(0,90),observedAt:new Date().toISOString(),
     ...(validAccountLinkTag(memberTag)?{

@@ -12,7 +12,7 @@ The planner's existing owner gate, captain cookie, encrypted grant, refresh coor
 - A different session can match a member row only through an `isSelf` observation from the existing captain-coverage route and a binding over the alliance ID, provider membership version, all current member IDs, and each roster-sharing bit. The same context is verified against the captured membership envelope and selected R2 row.
 - Member IDs and session keys are never written into the association fields or returned to the browser. HMAC values are not returned.
 - Old snapshots without a complete proof are not retroactively attributed. Missing, stale, revoked, inconsistent, or ambiguous proof fails closed.
-- Evidence is added only to existing R2 index/manifest objects; no new object family, history, OAuth identity, binding, or lifecycle is introduced. Existing seven-day retention bounds the evidence.
+- Evidence is added only to existing R2 index/manifest objects; no new object family, history, OAuth identity, binding, or lifecycle is introduced. A normal alliance-card refresh does not rewrite an index containing a still-current proof, so it cannot reset that object’s existing seven-day lifecycle timer. Expired or changed-version proofs are removed when the index is next updated.
 - Revocation removes the collector-session association using R2 ETag conditional writes, preserving a newer manifest if a collection publishes concurrently.
 
 ## Validation performed
