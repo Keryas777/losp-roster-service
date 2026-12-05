@@ -24,3 +24,16 @@ No live Scopely request or collection is performed by these tests.
 ## Production checkpoint
 
 Before this isolated change, Cloudflare reported active deployment `73ff7fae-41a0-463e-905a-9096349e3073` at 100% on version `f132ddee-08cd-4e96-9b6a-ea869bf9ea8d`. The existing R2, service, and Durable Object bindings were present. Existing owner gates are unchanged. The next ordinary scheduled collection is the first opportunity for this code to emit new provenance; no manual collection is authorized.
+
+## Checkpoint CI — 5 décembre 2026
+
+- Current `main`: `b0b573f09843ebd38b959b499c3c7dc9d8b2e3b4`.
+- Technical PR #236 is open in draft at head `46b7a44d84f3048ddfd335973d8c12b47b2bf4a6`; the branch contains only the 18 provenance, reader, test, workflow and documentation files listed in the PR.
+- Focused account-link/coverage/captain persistence/private batch/API/reader suites: 92/92 locally.
+- Event planner engine and Worker adapter: 120/120 on GitHub Actions run `47523877868`.
+- Mobile browser checks: Chromium and WebKit succeeded on run `47523877848`.
+- OAuth observation unit and Chromium/WebKit checks succeeded on run `47523877853`; trophy-history checks succeeded on run `47523877961`.
+- Worker OAuth suite: 922/941. A clean worktree of the exact `main` SHA above reproduced the same 19 failures at 910/929; the failing test names are in the late/invited roster scheduler, DD9/differential budgets, R2 explorer and R2 admin UI areas.
+- Invited-alliance admin suite: 169/172. Its three R2 admin UI failures are outside this diff and were already known on the current main line.
+- Cloudflare still reports deployment `73ff7fae-41a0-463e-905a-9096349e3073`, version `f132ddee-08cd-4e96-9b6a-ea869bf9ea8d`, at 100%. No deployment, personal Scopely request or manual collection was performed in this checkpoint.
+- PR #218 and PR #739 remain open drafts; this technical PR does not merge either one.
