@@ -3,7 +3,9 @@
 import {CAPTAIN_PREFIX,validCaptainKey} from "./captain-vault.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {projectPersonalRoster} from "./secure-guest-rosters.js";
-import {accountLinkTag,validAccountLinkTag} from "./account-link-provenance.js";
+import {
+  accountLinkTag,validAccountLinkTag,validMembershipVersion
+} from "./account-link-provenance.js";
 
 const INDEX_PREFIX="roster-batches/v1/connected-alliances/sessions/";
 const HEX=/^[a-f0-9]{64}$/;
@@ -45,11 +47,13 @@ export async function readEventPlannerRoster(env,sessionKey,now=Date.now()){
     "collector-session",sessionKey);}catch{}
   const memberObservedAt=Date.parse(link.memberObservedAt);
   const memberTag=link.memberBindingVersion===2&&
+    validMembershipVersion(link.membershipVersion)&&
     validAccountLinkTag(link.memberTag)&&
     Number.isFinite(memberObservedAt)&&memberObservedAt<=now&&
     memberObservedAt>=now-7*86400000?link.memberTag:null;
   const snapshot=await projectPersonalRoster(bucket,link.fingerprint,now,{
-    sessionTag,memberTag,secret:env.CAPTAIN_ENCRYPTION_KEY_HEX
+    sessionTag,memberTag,secret:env.CAPTAIN_ENCRYPTION_KEY_HEX,
+    membershipVersion:link.membershipVersion
   });
   if(snapshot.status!=="ok")return {status:"unavailable",stage:snapshot.status};
   return {...snapshot,allianceObservedAt:link.observedAt};

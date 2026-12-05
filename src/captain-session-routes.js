@@ -194,7 +194,8 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
     // raw member ID and composition are never returned or stored.
     try{await saveConnectedAlliance(env,await captainSessionKey(id),{
       ...card,selfMemberId:coverage._selfMemberId,
-      memberContextTag:coverage._memberContextTag
+      memberContextTag:coverage._memberContextTag,
+      _membershipVersion:card._membershipVersion
     });}catch{}
     const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>
       ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));

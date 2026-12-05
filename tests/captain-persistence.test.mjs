@@ -14,7 +14,7 @@ import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {createHash,createSign,generateKeyPairSync} from "node:crypto";
 import {
   CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances,
-  removeConnectedAlliance
+  removeConnectedAlliance,saveConnectedAlliance
 } from "../src/connected-alliance-index.js";
 import {
   accountLinkTag,memberBindingTag,memberContextTag,validAccountLinkTag
@@ -778,9 +778,43 @@ test("captain coverage page reads CURRENT alliance only and never exposes OAuth 
     {id:"secret-2",isSelf:false,card:{name:"Private player 2",rosterShare:true}}
   ]);
   assert.equal(index.memberBindingVersion,2);
+  assert.equal(index.membershipVersion,"v1");
   assert.equal(index.memberTag,await memberBindingTag(secret,context,"secret-self"));
   assert.equal(validAccountLinkTag(index.memberTag),true);
   assert.doesNotMatch(JSON.stringify(index),/secret-self|secret-1|secret-2/);
+});
+
+test("ordinary alliance refresh preserves member proof only for the same provider membership version",async()=>{
+  const {env,bucket}=setup();
+  const sessionKey=CAPTAIN_PREFIX+"d".repeat(64);
+  const members=[
+    {id:"private-self",isSelf:true,card:{rosterShare:true}},
+    {id:"private-other",isSelf:false,card:{rosterShare:true}}
+  ];
+  const context=await memberContextTag(secret,"same-alliance","v1",members);
+  const withVersion=(version,extra={})=>{
+    const card={ok:true,aid:"same-alliance",name:"Zeus",...extra};
+    Object.defineProperty(card,"_membershipVersion",{value:version});
+    return card;
+  };
+  await saveConnectedAlliance(env,sessionKey,withVersion("v1",{
+    selfMemberId:"private-self",memberContextTag:context
+  }));
+  const indexKey=CONNECTED_ALLIANCE_PREFIX+sessionKey.slice(CAPTAIN_PREFIX.length);
+  const original=JSON.parse(bucket.map.get(indexKey));
+  assert.equal(original.membershipVersion,"v1");
+  assert.equal(validAccountLinkTag(original.memberTag),true);
+
+  await saveConnectedAlliance(env,sessionKey,withVersion("v1"));
+  const sameVersion=JSON.parse(bucket.map.get(indexKey));
+  assert.equal(sameVersion.memberTag,original.memberTag);
+  assert.equal(sameVersion.memberObservedAt,original.memberObservedAt);
+
+  await saveConnectedAlliance(env,sessionKey,withVersion("v2"));
+  const changedVersion=JSON.parse(bucket.map.get(indexKey));
+  assert.equal(changedVersion.membershipVersion,undefined);
+  assert.equal(changedVersion.memberTag,undefined,
+    "an old member tag cannot survive a provider membership-version change");
 });
 
 test("captain coverage denies ambiguous membership without setting a new cookie",async()=>{

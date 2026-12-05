@@ -6,15 +6,13 @@ import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {discoverAlliance} from "./alliance-coverage.js";
 import {collectAllianceRosterSample,collectPersonalRoster} from "./roster-collector.js";
 import {
-  memberBindingTag,memberContextTag,validAccountLinkTag
+  memberBindingTag,memberContextTag,validAccountLinkTag,validMembershipVersion
 } from "./account-link-provenance.js";
 
 export const BATCH_PREFIX="roster-batches/v1/";
 export const BATCH_MAX_AGE_MS=7*86400000;
 const FP=/^[0-9a-f]{64}$/;
 const RUN=/^[0-9a-f-]{36}$/;
-const validMembershipVersion=value=>typeof value==="string"&&
-  /^[^:\s]{1,128}$/.test(value);
 const MAX_SNAPSHOT_BYTES=3_000_000;
 const BATCH_SIZE=2;
 // Large /player rosters can need up to 10 pages each. Keep each Cron

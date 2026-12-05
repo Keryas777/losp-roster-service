@@ -16,6 +16,10 @@ export function validAccountLinkTag(value){
   return typeof value==="string"&&HEX_TAG.test(value);
 }
 
+export function validMembershipVersion(value){
+  return typeof value==="string"&&/^[^:\s]{1,128}$/.test(value);
+}
+
 export async function accountLinkTagger(secret,purpose){
   if(typeof secret!=="string"||!HEX_SECRET.test(secret)||
      !PURPOSES.has(purpose))return null;
@@ -41,8 +45,7 @@ export async function accountLinkTag(secret,purpose,value){
 // every member ID, and every rosterShare bit so any relevant change invalidates it.
 export async function memberContextTag(secret,aid,membershipVersion,members){
   if(typeof aid!=="string"||!aid||aid.length>128||
-     typeof membershipVersion!=="string"||!membershipVersion||
-     membershipVersion.length>128||!Array.isArray(members)||
+     !validMembershipVersion(membershipVersion)||!Array.isArray(members)||
      members.length<1||members.length>100)return null;
   const ids=new Set();
   let selfCount=0;

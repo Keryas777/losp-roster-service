@@ -6,7 +6,7 @@ import {discoverAlliance,listCaptainSessionKeys} from "./alliance-coverage.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
 import {
-  accountLinkTag,memberBindingTag,validAccountLinkTag
+  accountLinkTag,memberBindingTag,validAccountLinkTag,validMembershipVersion
 } from "./account-link-provenance.js";
 
 // Under the existing seven-day R2 lifecycle; expired entries are rebuilt
@@ -24,7 +24,11 @@ function valid(item){
   return item?.version===1&&HEX.test(item.fingerprint)&&
     typeof item.name==="string"&&item.name.trim().length>0&&
     item.name.length<=90&&typeof item.observedAt==="string"&&
-    Number.isFinite(Date.parse(item.observedAt));
+    Number.isFinite(Date.parse(item.observedAt))&&
+    (item.memberBindingVersion===undefined||
+      item.memberBindingVersion===2&&validAccountLinkTag(item.memberTag)&&
+      validMembershipVersion(item.membershipVersion)&&
+      Number.isFinite(Date.parse(item.memberObservedAt)));
 }
 
 export async function saveConnectedAlliance(env,sessionKey,card){
@@ -37,8 +41,10 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   let memberTag=null;
   let memberObservedAt=null;
   let memberBindingVersion=null;
+  const membershipVersion=validMembershipVersion(card._membershipVersion)?
+    card._membershipVersion:null;
   if(typeof card.selfMemberId==="string"&&
-     validAccountLinkTag(card.memberContextTag)){
+     membershipVersion&&validAccountLinkTag(card.memberContextTag)){
     try{memberTag=await memberBindingTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
       card.memberContextTag,card.selfMemberId);}catch{}
     if(validAccountLinkTag(memberTag))memberObservedAt=new Date().toISOString();
@@ -50,6 +56,7 @@ export async function saveConnectedAlliance(env,sessionKey,card){
     try{
       const previous=await readIndexed(env.CAPTAIN_BUCKET,sessionKey);
       if(previous?.fingerprint===fingerprint&&previous.memberBindingVersion===2&&
+         membershipVersion&&previous.membershipVersion===membershipVersion&&
          validAccountLinkTag(previous.memberTag)&&
          Number.isFinite(Date.parse(previous.memberObservedAt))&&
          Date.parse(previous.memberObservedAt)<=Date.now()&&
@@ -63,7 +70,7 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   const value={version:1,fingerprint,
     name:card.name.trim().slice(0,90),observedAt:new Date().toISOString(),
     ...(validAccountLinkTag(memberTag)?{
-      memberTag,memberObservedAt,memberBindingVersion
+      memberTag,memberObservedAt,memberBindingVersion,membershipVersion
     }:{})};
   await env.CAPTAIN_BUCKET.put(keyFor(sessionKey),JSON.stringify(value),{
     httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}

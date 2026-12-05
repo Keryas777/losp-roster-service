@@ -78,7 +78,8 @@ test("planner rejects English personal reads outside the authorized French scope
 });
 
 async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingSelf=false,
-    ownerProof=true,memberTag=null,memberBindings=null,contextTag=null}={}){
+    ownerProof=true,memberTag=null,memberBindings=null,contextTag=null,
+    membershipVersion="v1",indexMembershipVersion=membershipVersion}={}){
   const fp=guest?"c".repeat(64):"b".repeat(64),key=await captainSessionKey(ID);
   const sessionTag=ownerProof?await accountLinkTag("a".repeat(64),"collector-session",key):null;
   const hash=key.slice("oauth-captains/v1/".length),runId="11111111-2222-4333-8444-555555555555";
@@ -89,6 +90,7 @@ async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingS
   f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
     fingerprint:fp,name:guest?"Synthetic guest":"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
     ...(memberTag?{memberTag,memberBindingVersion:2,
+      membershipVersion:indexMembershipVersion,
       memberObservedAt:new Date(now-30_000).toISOString()}:{})}));
   f.rosterValues.set(`roster-session-hint/v1/${fp}.json`,JSON.stringify({version:1,key:missingHint?await captainSessionKey("b".repeat(43)):key}));
   f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
@@ -96,6 +98,7 @@ async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingS
     coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,
     ...(sessionTag?{collectorSessionTag:sessionTag}:{}),
     ...(memberBindings?{memberBindingVersion:2,membershipContextTag:contextTag,
+      membershipVersion,
       memberBindings}:{})}));
   if(!missingSelf)f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,
     kind:"private-staged-personal-roster",allianceFingerprint:fp,runId,memberIndex:"self",
@@ -147,11 +150,12 @@ test("durable non-collector session resolves only the matching consented member 
   f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
   f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
     fingerprint:fp,name:"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
-    memberTag,memberBindingVersion:2,memberObservedAt:new Date(now-30_000).toISOString()}));
+    memberTag,memberBindingVersion:2,membershipVersion:"v1",
+    memberObservedAt:new Date(now-30_000).toISOString()}));
   f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
     membershipDigest:"d".repeat(64),total:2,coMembers:1,observedMembers:2,includesPersonal:true,
     coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,collectorSessionTag:collectorTag,
-    memberBindingVersion:2,membershipContextTag:contextTag,
+    memberBindingVersion:2,membershipContextTag:contextTag,membershipVersion:"v1",
     memberBindings:[{index:0,tag:memberTag},{index:"self",
       tag:await memberBindingTag(secret,contextTag,"collector-member-id")}]}));
   const chars=id=>[{id,power:123456,level:90,gearTier:19}];
@@ -211,6 +215,22 @@ test("another valid session can match the snapshot self row by the same verified
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
   assert.doesNotMatch(JSON.stringify(body),/fixture-member-id|memberTag/);
+  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+});
+
+test("member proof is rejected when the connected alliance version differs from the roster version",async()=>{
+  const f=setup(()=>{throw Error("a version mismatch must stay R2-only and fail closed");}),now=Date.now();
+  const secret="a".repeat(64);
+  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
+    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
+  ]);
+  const memberTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
+  await seedScheduledRoster(f,now,{ownerProof:false,memberTag,contextTag,
+    memberBindings:[{index:"self",tag:memberTag}],
+    membershipVersion:"v1",indexMembershipVersion:"v2"});
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
+  assert.equal(response.status,404);
+  assert.equal(f.r2Reads.some(key=>/member-(?:self|\d+)\.json$/.test(key)),false);
   assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
 });
 

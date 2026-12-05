@@ -3,7 +3,9 @@
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {headers,verifiedDiscord,selectApproved} from "./secure-guest-arena-history.js";
-import {memberBindingTag,validAccountLinkTag} from "./account-link-provenance.js";
+import {
+  memberBindingTag,validAccountLinkTag,validMembershipVersion
+} from "./account-link-provenance.js";
 
 const PREFIX="roster-batches/v1/";
 const KEY=/^[a-z][a-z0-9-]{1,63}$/;
@@ -26,6 +28,7 @@ function memberBindingsValid(manifest){
       manifest.membershipContextTag===undefined; // legacy snapshot
   if(manifest.memberBindingVersion!==2||
      !validAccountLinkTag(manifest.membershipContextTag)||
+     !validMembershipVersion(manifest.membershipVersion)||
      !Array.isArray(manifest.memberBindings)||
      manifest.memberBindings.length!==manifest.total||
      manifest.memberBindings.length>MAX_MEMBERS)return false;
@@ -61,7 +64,9 @@ function manifestValid(m,fp,now){
      date(m.capturedAt)>now||date(m.capturedAt)<now-7*DAY||
      !(date(m.expiresAt)>now)||date(m.expiresAt)<=date(m.capturedAt)||
      (m.collectorSessionTag!==undefined&&
-       !validAccountLinkTag(m.collectorSessionTag))||!memberBindingsValid(m))
+       !validAccountLinkTag(m.collectorSessionTag))||
+     (m.membershipVersion!==undefined&&
+       !validMembershipVersion(m.membershipVersion))||!memberBindingsValid(m))
     return false;
   const omitted=m.observedMembers-m.total;
   if(m.coverage===undefined)return omitted===0&&m.notSharedCount===undefined;
@@ -167,6 +172,9 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={})
   const directOwner=validAccountLinkTag(binding.sessionTag)&&
     manifestTag===binding.sessionTag;
   if(!directOwner){
+    if(!validMembershipVersion(binding.membershipVersion)||
+       binding.membershipVersion!==manifest.membershipVersion)
+      return {status:"account-link"};
     const memberTag=validAccountLinkTag(binding.memberTag)?binding.memberTag:null;
     if(!memberTag)return {status:"account-link"};
     // Older receipts do not bind row identity to the exact membership
