@@ -5,7 +5,9 @@ import {CAPTAIN_PREFIX,captainConfigReady,getCaptainRecord} from "./captain-vaul
 import {discoverAlliance,listCaptainSessionKeys} from "./alliance-coverage.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
-import {accountLinkTag,validAccountLinkTag} from "./account-link-provenance.js";
+import {
+  accountLinkTag,memberBindingTag,validAccountLinkTag
+} from "./account-link-provenance.js";
 
 // Under the existing seven-day R2 lifecycle; expired entries are rebuilt
 // from still-valid OAuth grants when Admin is opened.
@@ -22,10 +24,7 @@ function valid(item){
   return item?.version===1&&HEX.test(item.fingerprint)&&
     typeof item.name==="string"&&item.name.trim().length>0&&
     item.name.length<=90&&typeof item.observedAt==="string"&&
-    Number.isFinite(Date.parse(item.observedAt))&&
-    (item.memberTag===undefined||validAccountLinkTag(item.memberTag)&&
-      typeof item.memberObservedAt==="string"&&
-      Number.isFinite(Date.parse(item.memberObservedAt)));
+    Number.isFinite(Date.parse(item.observedAt));
 }
 
 export async function saveConnectedAlliance(env,sessionKey,card){
@@ -37,28 +36,35 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   const fingerprint=await sha(card.aid);
   let memberTag=null;
   let memberObservedAt=null;
-  if(typeof card.selfMemberId==="string"){
-    try{memberTag=await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
-      "member-id",card.selfMemberId);}catch{}
+  let memberBindingVersion=null;
+  if(typeof card.selfMemberId==="string"&&
+     validAccountLinkTag(card.memberContextTag)){
+    try{memberTag=await memberBindingTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
+      card.memberContextTag,card.selfMemberId);}catch{}
     if(validAccountLinkTag(memberTag))memberObservedAt=new Date().toISOString();
+    if(validAccountLinkTag(memberTag))memberBindingVersion=2;
   }
   // Ordinary alliance-card refreshes must not erase a valid identity tag
   // recorded by the existing captain coverage request for this same alliance.
   if(!validAccountLinkTag(memberTag)){
     try{
       const previous=await readIndexed(env.CAPTAIN_BUCKET,sessionKey);
-      if(previous?.fingerprint===fingerprint&&validAccountLinkTag(previous.memberTag)&&
+      if(previous?.fingerprint===fingerprint&&previous.memberBindingVersion===2&&
+         validAccountLinkTag(previous.memberTag)&&
          Number.isFinite(Date.parse(previous.memberObservedAt))&&
          Date.parse(previous.memberObservedAt)<=Date.now()&&
          Date.parse(previous.memberObservedAt)>=Date.now()-7*86400000){
         memberTag=previous.memberTag;
         memberObservedAt=previous.memberObservedAt;
+        memberBindingVersion=2;
       }
     }catch{}
   }
   const value={version:1,fingerprint,
     name:card.name.trim().slice(0,90),observedAt:new Date().toISOString(),
-    ...(validAccountLinkTag(memberTag)?{memberTag,memberObservedAt}:{})};
+    ...(validAccountLinkTag(memberTag)?{
+      memberTag,memberObservedAt,memberBindingVersion
+    }:{})};
   await env.CAPTAIN_BUCKET.put(keyFor(sessionKey),JSON.stringify(value),{
     httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
   });
@@ -82,25 +88,33 @@ export async function removeConnectedAlliance(env,sessionKey){
         const tag=await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
           "collector-session",sessionKey);
         const manifestKey="roster-batches/v1/"+previous.fingerprint+"/latest-complete.json";
-        const object=await env.CAPTAIN_BUCKET.get(manifestKey);
-        if(validAccountLinkTag(tag)&&object&&
-           (!Number.isSafeInteger(object.size)||object.size<=40000)){
-          const raw=await object.text();
-          if(raw.length<=40000){
-            const manifest=JSON.parse(raw);
-            if(manifest?.version===1&&manifest.fingerprint===previous.fingerprint&&
-               manifest.collectorSessionTag===tag){
-              delete manifest.collectorSessionTag;
-              await env.CAPTAIN_BUCKET.put(manifestKey,JSON.stringify(manifest),{
-                httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
-              });
-            }
-          }
-        }
+        if(validAccountLinkTag(tag))await removeCollectorProof(env.CAPTAIN_BUCKET,
+          manifestKey,previous.fingerprint,tag);
       }catch{/* Revocation must not depend on optional provenance cleanup. */}
     }
     await env.CAPTAIN_BUCKET.delete(keyFor(sessionKey));
   }catch{try{await env.CAPTAIN_BUCKET.delete(keyFor(sessionKey));}catch{}}
+}
+
+async function removeCollectorProof(bucket,manifestKey,fingerprint,tag){
+  // R2 conditional PUT is compare-and-swap. Never replace a manifest that a
+  // concurrent collection published after this revocation read.
+  for(let attempt=0;attempt<3;attempt++){
+    const object=await bucket.get(manifestKey);
+    if(!object||typeof object.etag!=="string"||
+       (Number.isSafeInteger(object.size)&&object.size>40000))return;
+    const raw=await object.text();
+    if(raw.length>40000)return;
+    const manifest=JSON.parse(raw);
+    if(manifest?.version!==1||manifest.fingerprint!==fingerprint||
+       manifest.collectorSessionTag!==tag)return;
+    delete manifest.collectorSessionTag;
+    const saved=await bucket.put(manifestKey,JSON.stringify(manifest),{
+      onlyIf:{etagMatches:object.etag},
+      httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
+    });
+    if(saved)return;
+  }
 }
 
 async function readIndexed(bucket,key){

@@ -3,7 +3,7 @@
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {headers,verifiedDiscord,selectApproved} from "./secure-guest-arena-history.js";
-import {accountLinkTagger,validAccountLinkTag} from "./account-link-provenance.js";
+import {memberBindingTag,validAccountLinkTag} from "./account-link-provenance.js";
 
 const PREFIX="roster-batches/v1/";
 const KEY=/^[a-z][a-z0-9-]{1,63}$/;
@@ -21,8 +21,12 @@ const cleanName=s=>String(s||"").replace(/<#[0-9a-fA-F]{6}>/g,"").trim();
 const reply=(req,value,status=200)=>Response.json(value,{status,headers:headers(req)});
 
 function memberBindingsValid(manifest){
-  if(manifest.memberBindings===undefined)return true; // legacy snapshot
-  if(!Array.isArray(manifest.memberBindings)||
+  if(manifest.memberBindings===undefined)
+    return manifest.memberBindingVersion===undefined&&
+      manifest.membershipContextTag===undefined; // legacy snapshot
+  if(manifest.memberBindingVersion!==2||
+     !validAccountLinkTag(manifest.membershipContextTag)||
+     !Array.isArray(manifest.memberBindings)||
      manifest.memberBindings.length!==manifest.total||
      manifest.memberBindings.length>MAX_MEMBERS)return false;
   const tags=new Set();
@@ -159,16 +163,12 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={})
   // roster during the same completed run. It is independent of the mutable
   // account-selection hint used by the collector.
   let selectedIndex="self";
-  let tagMember=null;
+  let secret=typeof binding.secret==="string"?binding.secret:"";
   const directOwner=validAccountLinkTag(binding.sessionTag)&&
     manifestTag===binding.sessionTag;
   if(!directOwner){
     const memberTag=validAccountLinkTag(binding.memberTag)?binding.memberTag:null;
-    const secret=typeof binding.secret==="string"?binding.secret:"";
     if(!memberTag)return {status:"account-link"};
-    try{tagMember=await accountLinkTagger(secret,"member-id");}
-    catch{return {status:"account-link"};}
-    if(!tagMember)return {status:"account-link"};
     // Older receipts do not bind row identity to the exact membership
     // snapshot. Do not scan/read their roster rows to retrofit provenance.
     if(!Array.isArray(manifest.memberBindings))return {status:"account-link"};
@@ -187,7 +187,8 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={})
   catch{return {status:"invalid-roster-snapshot"};}
   if(!directOwner){
     try{
-      if(await tagMember(selected.volatileMemberId)!==binding.memberTag)
+      if(await memberBindingTag(secret,manifest.membershipContextTag,
+          selected.volatileMemberId)!==binding.memberTag)
         return {status:"invalid-roster-snapshot"};
     }catch{return {status:"account-link"};}
   }

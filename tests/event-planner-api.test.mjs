@@ -7,7 +7,9 @@ import {captainSessionKey} from "../src/captain-vault.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {GUEST_APPROVAL_KEY} from "../src/guest-alliance-approvals.js";
 import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
-import {accountLinkTag} from "../src/account-link-provenance.js";
+import {
+  accountLinkTag,memberBindingTag,memberContextTag
+} from "../src/account-link-provenance.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER_JWT=await accessJwt(ACCESS_OWNER);
@@ -76,7 +78,7 @@ test("planner rejects English personal reads outside the authorized French scope
 });
 
 async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingSelf=false,
-    ownerProof=true,memberTag=null,memberBindings=null}={}){
+    ownerProof=true,memberTag=null,memberBindings=null,contextTag=null}={}){
   const fp=guest?"c".repeat(64):"b".repeat(64),key=await captainSessionKey(ID);
   const sessionTag=ownerProof?await accountLinkTag("a".repeat(64),"collector-session",key):null;
   const hash=key.slice("oauth-captains/v1/".length),runId="11111111-2222-4333-8444-555555555555";
@@ -86,13 +88,15 @@ async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingS
   f.rosterValues.set(GUEST_APPROVAL_KEY,JSON.stringify({version:1,alliances:guest?[{fingerprint:fp,allianceKey:"guest-test"}]:[]}));
   f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
     fingerprint:fp,name:guest?"Synthetic guest":"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
-    ...(memberTag?{memberTag,memberObservedAt:new Date(now-30_000).toISOString()}:{})}));
+    ...(memberTag?{memberTag,memberBindingVersion:2,
+      memberObservedAt:new Date(now-30_000).toISOString()}:{})}));
   f.rosterValues.set(`roster-session-hint/v1/${fp}.json`,JSON.stringify({version:1,key:missingHint?await captainSessionKey("b".repeat(43)):key}));
   f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
     membershipDigest:"d".repeat(64),total:1,coMembers:0,observedMembers:1,includesPersonal:true,
     coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,
     ...(sessionTag?{collectorSessionTag:sessionTag}:{}),
-    ...(memberBindings?{memberBindings}:{})}));
+    ...(memberBindings?{memberBindingVersion:2,membershipContextTag:contextTag,
+      memberBindings}:{})}));
   if(!missingSelf)f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,
     kind:"private-staged-personal-roster",allianceFingerprint:fp,runId,memberIndex:"self",
     name:"Synthetic Captain",volatileMemberId:"fixture-member-id",capturedAt:new Date(now-180_000).toISOString(),
@@ -131,19 +135,25 @@ test("collector session reads its provenance-bound self snapshot even when the m
 test("durable non-collector session resolves only the matching consented member snapshot",async()=>{
   const f=setup(()=>{throw Error("roster reads must stay R2-only");}),now=Date.now();
   const fp="b".repeat(64),key=await captainSessionKey(ID),hash=key.slice("oauth-captains/v1/".length);
-  const memberTag=await accountLinkTag("a".repeat(64),"member-id","current-member-id");
+  const secret="a".repeat(64);
+  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
+    {id:"current-member-id",isSelf:false,card:{rosterShare:true}},
+    {id:"collector-member-id",isSelf:true,card:{rosterShare:false}}
+  ]);
+  const memberTag=await memberBindingTag(secret,contextTag,"current-member-id");
   const collectorTag=await accountLinkTag("a".repeat(64),"collector-session",await captainSessionKey("b".repeat(43)));
   const runId="11111111-2222-4333-8444-555555555555",root=`roster-batches/v1/${fp}/`;
   const capturedAt=new Date(now-120_000).toISOString(),expiresAt=new Date(now+3_600_000).toISOString();
   f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
   f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
     fingerprint:fp,name:"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
-    memberTag,memberObservedAt:new Date(now-30_000).toISOString()}));
+    memberTag,memberBindingVersion:2,memberObservedAt:new Date(now-30_000).toISOString()}));
   f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
     membershipDigest:"d".repeat(64),total:2,coMembers:1,observedMembers:2,includesPersonal:true,
     coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,collectorSessionTag:collectorTag,
+    memberBindingVersion:2,membershipContextTag:contextTag,
     memberBindings:[{index:0,tag:memberTag},{index:"self",
-      tag:await accountLinkTag("a".repeat(64),"member-id","collector-member-id")}]}));
+      tag:await memberBindingTag(secret,contextTag,"collector-member-id")}]}));
   const chars=id=>[{id,power:123456,level:90,gearTier:19}];
   f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,
     kind:"private-staged-personal-roster",allianceFingerprint:fp,runId,memberIndex:"self",
@@ -165,25 +175,38 @@ test("durable non-collector session resolves only the matching consented member 
 });
 
 test("missing or mismatched member proof fails closed without falling back to the hint",async()=>{
-  for(const memberId of [null,"different-member-id"]){
+  const secret="a".repeat(64);
+  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
+    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
+  ]);
+  const snapshotTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
+  for(const memberTag of [null,await memberBindingTag(secret,
+      await memberContextTag(secret,"synthetic-alliance","v2",[
+        {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
+      ]),"fixture-member-id")]){
     const f=setup(()=>{throw Error("no provider call or fallback is permitted");}),now=Date.now();
-    const memberTag=memberId?await accountLinkTag("a".repeat(64),"member-id",memberId):null;
-    await seedScheduledRoster(f,now,{ownerProof:false,memberTag});
+    await seedScheduledRoster(f,now,{ownerProof:false,memberTag,contextTag,
+      memberBindings:[{index:"self",tag:snapshotTag}]});
     const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
     assert.equal(response.status,404);assert.equal((await response.json()).error,"roster-unavailable");
     assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
   }
   const f=setup(()=>{throw Error("missing snapshots must not be fetched");}),now=Date.now();
-  await seedScheduledRoster(f,now,{ownerProof:false,missingSelf:true,memberTag:await accountLinkTag("a".repeat(64),"member-id","fixture-member-id")});
+  await seedScheduledRoster(f,now,{ownerProof:false,missingSelf:true,
+    memberTag:snapshotTag,contextTag,memberBindings:[{index:"self",tag:snapshotTag}]});
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
   assert.equal(response.status,404);assert.equal(f.calls.length,0);
 });
 
 test("another valid session can match the snapshot self row by the same verified member proof",async()=>{
   const f=setup(()=>{throw Error("no provider call or collection is permitted");}),now=Date.now();
-  const memberTag=await accountLinkTag("a".repeat(64),"member-id","fixture-member-id");
+  const secret="a".repeat(64);
+  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
+    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
+  ]);
+  const memberTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
   await seedScheduledRoster(f,now,{ownerProof:false,memberTag,
-    memberBindings:[{index:"self",tag:memberTag}]});
+    contextTag,memberBindings:[{index:"self",tag:memberTag}]});
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
@@ -193,7 +216,10 @@ test("another valid session can match the snapshot self row by the same verified
 
 test("legacy snapshots without exact member bindings are not scanned for another session",async()=>{
   const f=setup(()=>{throw Error("legacy rows must not be read for account discovery");}),now=Date.now();
-  const memberTag=await accountLinkTag("a".repeat(64),"member-id","fixture-member-id");
+  const contextTag=await memberContextTag("a".repeat(64),"synthetic-alliance","v1",[
+    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
+  ]);
+  const memberTag=await memberBindingTag("a".repeat(64),contextTag,"fixture-member-id");
   await seedScheduledRoster(f,now,{ownerProof:false,memberTag});
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
   assert.equal(response.status,404);
@@ -222,7 +248,9 @@ test("admin diagnostics consume signed OAuth observation metadata without exposi
   const cookie=signed.headers.getSetCookie().find(value=>value.startsWith("__Host-losp_oidc_observation="))
     .split(";",1)[0];
   const response=await handleEventPlannerApi(f.request(
-    "/admin/api/event-planner?resource=diagnostics",ORIGIN,COOKIE+"; "+cookie),f.env,accessFetcher,now);
+    "/admin/api/event-planner?resource=diagnostics",ORIGIN,
+    COOKIE+"; __Host-losp_oidc_observation_session="+ID+"; "+cookie),
+    f.env,accessFetcher,now);
   const body=await response.json(),serialized=JSON.stringify(body);
   assert.equal(body.oauthObservation.idTokenReceived,"yes");
   assert.equal(body.oauthObservation.identityAvailable,"claims-present-unverified");

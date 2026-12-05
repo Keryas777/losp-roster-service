@@ -26,8 +26,9 @@ const request=(fp=fingerprint,extra={})=>
     headers:{Origin:origin,"Content-Type":"application/json"},
     body:JSON.stringify({fingerprint:fp,...extra})});
 const statusRequest=fp=>new Request(origin+"/admin/api/roster-batch-status?fingerprint="+fp);
-function fixture({noOptout=false,members=users,optOutCount=1}={}){
- const store=new Map(),logs=[],storage=new Map(),counters={calls:0,revision:0,reorder:false,changedRosters:false,conditionalHits:0};
+function fixture({noOptout=false,members=users,optOutCount=1,sessionSwitch=false}={}){
+ const store=new Map(),logs=[],storage=new Map(),counters={calls:0,revision:0,reorder:false,changedRosters:false,conditionalHits:0,
+   membershipVersion:"version1",selfMember:"self"};
  store.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[
    {name:"Zeus",fingerprint},
    {name:"Kronos",fingerprint:otherFinger}
@@ -63,14 +64,19 @@ function fixture({noOptout=false,members=users,optOutCount=1}={}){
    const token=opts.headers.Authorization.split(" ")[1];
    const aid=token==="TOKEN_K"?"aid-kronos":"aid-zeus";
    if(url.endsWith("/alliance/card"))
-     return Response.json({data:{id:aid+":version1",name:aid,
+     return Response.json({data:{id:aid+":"+counters.membershipVersion,name:aid,
        futureField:{unknownKey:"preserved",nested:{enabled:true}}},
        meta:{serverSchema:"opaque",version:77}});
-   if(url.endsWith("/alliance/members"))return Response.json({data:[
-     mkMember("self",true),...(counters.reorder?[...members].reverse():members).map((x,i)=>mkMember(
-       counters.revision&&i===2?x+"-changed":x)),...(noOptout?[]:Array.from({length:optOutCount},(_,i)=>
-         mkMember(i===0?"private":"private"+i,false,false)))
-   ],meta:{arbitraryProviderField:{deep:"kept"}}});
+   if(url.endsWith("/alliance/members")){
+     const ordered=counters.reorder?[...members].reverse():members;
+     const shared=sessionSwitch?["self",...ordered].map((id,i)=>mkMember(
+       counters.revision&&i===2?id+"-changed":id,id===counters.selfMember)):
+       [mkMember("self",true),...ordered.map((x,i)=>mkMember(
+         counters.revision&&i===2?x+"-changed":x))];
+     return Response.json({data:[...shared,...(noOptout?[]:Array.from({length:optOutCount},(_,i)=>
+       mkMember(i===0?"private":"private"+i,false,false)))],
+       meta:{arbitraryProviderField:{deep:"kept"}}});
+   }
    if(new URL(url).pathname==="/player/v1/roster"){
      const u=new URL(url),since=u.searchParams.get("since");
      if(since==="2026-10-18")return new Response(null,{status:344});
@@ -268,6 +274,54 @@ test("a change in roster membership blocks resume and preserves old progress",as
  assert.equal(f.store.get(BATCH_PREFIX+fingerprint+"/progress.json"),progressBefore);
  assert.equal([...f.store.keys()].filter(k=>k.includes("/member-")).length,2);
 });
+test("an automatic run restarts when the selected collector account changes between passes",async()=>{
+ const f=fixture({members:["A","B","C"],noOptout:true,sessionSwitch:true});
+ const stateKey=BATCH_PREFIX+fingerprint+"/progress.json";
+ const campaign="2026-10-25-pm";
+ const run=minute=>{
+   const stamp="2026-10-25T14:"+String(minute).padStart(2,"0")+"Z";
+   return handleRosterMicrobatch(request(),f.env,f.api,Date.parse(stamp),{
+     campaign,tick:stamp
+   });
+ };
+ assert.equal((await run(0)).status,200);
+ const first=JSON.parse(f.store.get(stateKey));
+ assert.equal(first.completed,1);
+ f.counters.selfMember="A";
+ const changed=await run(2);
+ assert.equal((await changed.json()).status,"membership-restart-scheduled");
+ const pending=JSON.parse(f.store.get(stateKey));
+ assert.equal(pending.runId,first.runId);
+ assert.equal(pending.autoRestartPending,true);
+ const fresh=await run(4);
+ assert.equal(fresh.status,200);
+ const next=JSON.parse(f.store.get(stateKey));
+ assert.notEqual(next.runId,first.runId);
+ assert.equal(next.membershipVersion,"version1");
+ assert.equal(next.completed,1);
+});
+test("an unchanged member list with a new provider membership version restarts safely",async()=>{
+ const f=fixture({members:["A","B","C"],noOptout:true});
+ const stateKey=BATCH_PREFIX+fingerprint+"/progress.json";
+ const campaign="2026-10-25-pm";
+ const run=minute=>{
+   const stamp="2026-10-25T14:"+String(minute).padStart(2,"0")+"Z";
+   return handleRosterMicrobatch(request(),f.env,f.api,Date.parse(stamp),{
+     campaign,tick:stamp
+   });
+ };
+ assert.equal((await run(0)).status,200);
+ const first=JSON.parse(f.store.get(stateKey));
+ f.counters.membershipVersion="version2";
+ const changed=await run(2);
+ assert.equal((await changed.json()).status,"membership-restart-scheduled");
+ assert.equal(JSON.parse(f.store.get(stateKey)).runId,first.runId);
+ const fresh=await run(4);
+ assert.equal(fresh.status,200);
+ const next=JSON.parse(f.store.get(stateKey));
+ assert.notEqual(next.runId,first.runId);
+ assert.equal(next.membershipVersion,"version2");
+});
 test("automatic PM campaign restarts cleanly on changed membership and keeps old receipts",async()=>{
  const f=fixture({members:["A","B","C"],noOptout:true});
  const stateKey=BATCH_PREFIX+fingerprint+"/progress.json";
@@ -375,6 +429,26 @@ test("automatic membership restart is capped and a third revision fails closed",
  assert.equal(state.autoRestartPending,undefined);
  assert.equal(state.completed,1);
  assert.equal(f.store.has(campaignCompleteKey(fingerprint,campaign)),false);
+});
+test("pre-v2 completed rosters are not reused as a provenance-bound baseline",async()=>{
+ const f=fixture({members:["A","B"],noOptout:true});
+ f.env.ROSTER_FULL_COLLECTION_ENABLED="true";
+ const run=day=>handleRosterMicrobatch(request(),f.env,f.api,
+   Date.parse("2026-10-"+day+"T02:00:00Z"),{
+     campaign:"2026-10-"+day+"-am",tick:"2026-10-"+day+"T02:00:00Z"
+   });
+ assert.equal((await run("25")).status,200);
+ const manifestKey=BATCH_PREFIX+fingerprint+"/latest-complete.json";
+ const legacy=JSON.parse(f.store.get(manifestKey));
+ delete legacy.membershipVersion;
+ delete legacy.memberBindingVersion;
+ delete legacy.membershipContextTag;
+ delete legacy.memberBindings;
+ f.store.set(manifestKey,JSON.stringify(legacy));
+ f.counters.conditionalHits=0;
+ assert.equal((await run("26")).status,200);
+ assert.equal(f.counters.conditionalHits,0,
+   "a baseline without the exact account-link context must be fetched anew");
 });
 test("explicit restart after a membership revision creates an isolated run",async()=>{
  const f=fixture();

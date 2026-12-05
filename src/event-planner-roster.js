@@ -44,7 +44,8 @@ export async function readEventPlannerRoster(env,sessionKey,now=Date.now()){
   try{sessionTag=await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
     "collector-session",sessionKey);}catch{}
   const memberObservedAt=Date.parse(link.memberObservedAt);
-  const memberTag=validAccountLinkTag(link.memberTag)&&
+  const memberTag=link.memberBindingVersion===2&&
+    validAccountLinkTag(link.memberTag)&&
     Number.isFinite(memberObservedAt)&&memberObservedAt<=now&&
     memberObservedAt>=now-7*86400000?link.memberTag:null;
   const snapshot=await projectPersonalRoster(bucket,link.fingerprint,now,{

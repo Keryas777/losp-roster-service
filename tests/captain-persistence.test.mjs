@@ -12,7 +12,13 @@ import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js
 import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {createHash,createSign,generateKeyPairSync} from "node:crypto";
-import {CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
+import {
+  CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances,
+  removeConnectedAlliance
+} from "../src/connected-alliance-index.js";
+import {
+  accountLinkTag,memberBindingTag,memberContextTag,validAccountLinkTag
+} from "../src/account-link-provenance.js";
 import {
   saveCaptainConsent, handleCaptainSession, handleCaptainLogout,
   handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants
@@ -25,8 +31,18 @@ const token=(access,refresh)=>({access_token:access,refresh_token:refresh,
   expires_in:3600,scope:scopes,token_type:"Bearer"});
 class Bucket {
   constructor(){this.map=new Map();}
-  async get(key){const text=this.map.get(key);return text===undefined?null:{text:async()=>text};}
-  async put(key,data){this.map.set(key,data);}
+  etag(value){return createHash("md5").update(String(value)).digest("hex");}
+  async get(key){const text=this.map.get(key);return text===undefined?null:{
+    etag:this.etag(text),size:String(text).length,text:async()=>text
+  };}
+  async put(key,data,options={}){
+    if(options.onlyIf?.etagMatches!==undefined){
+      const current=this.map.get(key);
+      if(current===undefined||this.etag(current)!==options.onlyIf.etagMatches)return null;
+    }
+    this.map.set(key,data);
+    return {etag:this.etag(data)};
+  }
   async delete(key){this.map.delete(key);}
   async list({prefix}){return {objects:[...this.map.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key})),truncated:false};}
 }
@@ -724,7 +740,7 @@ test("no browser cookie after a long absence cannot be recovered merely from an 
 });
 
 test("captain coverage page reads CURRENT alliance only and never exposes OAuth or player IDs",async()=>{
-  const {env}=setup();
+  const {env,bucket}=setup();
   const id=newCaptainSessionId();
   await store(env,id);
   const requests=[];
@@ -753,6 +769,18 @@ test("captain coverage page reads CURRENT alliance only and never exposes OAuth 
     "https://api.marvelstrikeforce.com/player/v1/alliance/card",
     "https://api.marvelstrikeforce.com/player/v1/alliance/members"
   ]);
+  const key=await captainSessionKey(id);
+  const indexKey=CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length);
+  const index=JSON.parse(bucket.map.get(indexKey));
+  const context=await memberContextTag(secret,"aid","v1",[
+    {id:"secret-self",isSelf:true,card:{name:"Captain",rosterShare:true}},
+    {id:"secret-1",isSelf:false,card:{name:"Private player",rosterShare:false}},
+    {id:"secret-2",isSelf:false,card:{name:"Private player 2",rosterShare:true}}
+  ]);
+  assert.equal(index.memberBindingVersion,2);
+  assert.equal(index.memberTag,await memberBindingTag(secret,context,"secret-self"));
+  assert.equal(validAccountLinkTag(index.memberTag),true);
+  assert.doesNotMatch(JSON.stringify(index),/secret-self|secret-1|secret-2/);
 });
 
 test("captain coverage denies ambiguous membership without setting a new cookie",async()=>{
@@ -870,4 +898,40 @@ test("captain coordinator records creation and explicit deletion without exposin
   assert.ok(events.some(e=>e.event==="deleted"&&e.reason==="logout"));
   assert.ok(events.some(e=>e.event==="failed"&&e.reason==="revoke-error"));
   assert.ok(events.every(e=>!JSON.stringify(e).includes("PRIVATE_REFRESH")));
+});
+
+test("revocation compare-and-swap never overwrites a newer roster manifest",async()=>{
+  const {env,bucket}=setup();
+  const key=await captainSessionKey(newCaptainSessionId());
+  const fingerprint="b".repeat(64),indexKey=CONNECTED_ALLIANCE_PREFIX+
+    key.slice(CAPTAIN_PREFIX.length);
+  const manifestKey="roster-batches/v1/"+fingerprint+"/latest-complete.json";
+  const collectorTag=await accountLinkTag(secret,"collector-session",key);
+  const newerCollectorKey=await captainSessionKey(newCaptainSessionId());
+  const newerTag=await accountLinkTag(secret,"collector-session",newerCollectorKey);
+  const base={version:1,fingerprint,runId:"11111111-2222-4333-8444-555555555555",
+    membershipDigest:"d".repeat(64),total:1,coMembers:0,observedMembers:1,
+    includesPersonal:true,coverage:"all-members",notSharedCount:0,
+    capturedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()};
+  const oldManifest={...base,collectorSessionTag:collectorTag};
+  const newerManifest={...base,runId:"22222222-3333-4444-8555-666666666666",
+    collectorSessionTag:newerTag};
+  await bucket.put(indexKey,JSON.stringify({version:1,fingerprint,name:"Synthetic",
+    observedAt:new Date().toISOString()}));
+  await bucket.put(manifestKey,JSON.stringify(oldManifest));
+
+  const originalGet=bucket.get.bind(bucket);
+  let raced=false;
+  bucket.get=async objectKey=>{
+    const observed=await originalGet(objectKey);
+    if(objectKey===manifestKey&&!raced){
+      raced=true;
+      await bucket.put(manifestKey,JSON.stringify(newerManifest));
+    }
+    return observed;
+  };
+  await removeConnectedAlliance(env,key);
+  assert.equal(raced,true);
+  assert.deepEqual(JSON.parse(bucket.map.get(manifestKey)),newerManifest);
+  assert.equal(bucket.map.has(indexKey),false);
 });

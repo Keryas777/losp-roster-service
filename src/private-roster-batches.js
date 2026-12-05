@@ -5,12 +5,16 @@ import {chooseAccount,approvedFingerprint} from "./private-roster-pilot.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {discoverAlliance} from "./alliance-coverage.js";
 import {collectAllianceRosterSample,collectPersonalRoster} from "./roster-collector.js";
-import {accountLinkTagger,validAccountLinkTag} from "./account-link-provenance.js";
+import {
+  memberBindingTag,memberContextTag,validAccountLinkTag
+} from "./account-link-provenance.js";
 
 export const BATCH_PREFIX="roster-batches/v1/";
 export const BATCH_MAX_AGE_MS=7*86400000;
 const FP=/^[0-9a-f]{64}$/;
 const RUN=/^[0-9a-f-]{36}$/;
+const validMembershipVersion=value=>typeof value==="string"&&
+  /^[^:\s]{1,128}$/.test(value);
 const MAX_SNAPSHOT_BYTES=3_000_000;
 const BATCH_SIZE=2;
 // Large /player rosters can need up to 10 pages each. Keep each Cron
@@ -109,12 +113,13 @@ async function storeEarlyTrophyCard(env,fp,campaign,source,now){
 }
 
 const selfKey=(fp,id)=>BATCH_PREFIX+fp+"/"+id+"/member-self.json";
-async function buildMemberBindings(secret,report,coMembers){
+async function buildMemberBindings(secret,report,coMembers,aid,membershipVersion){
   try{
     const members=report.sourceMembershipAfter?.data;
     if(!Array.isArray(members)||members.length<1||members.length>100)return null;
-    const tagMember=await accountLinkTagger(secret,"member-id");
-    if(!tagMember)return null;
+    const contextTag=await memberContextTag(secret,aid,membershipVersion,members);
+    if(!validAccountLinkTag(contextTag)||
+       report._membershipContextTag!==contextTag)return null;
     const ids=new Set();
     for(const member of members){
       if(!member||typeof member.id!=="string"||!member.id||member.id.length>256||
@@ -128,15 +133,15 @@ async function buildMemberBindings(secret,report,coMembers){
       return null;
     const bindings=[];
     for(let index=0;index<shared.length;index++){
-      const tag=await tagMember(shared[index].id);
+      const tag=await memberBindingTag(secret,contextTag,shared[index].id);
       if(!validAccountLinkTag(tag))return null;
       bindings.push({index,tag});
     }
-    const selfTag=await tagMember(self[0].id);
+    const selfTag=await memberBindingTag(secret,contextTag,self[0].id);
     if(!validAccountLinkTag(selfTag))return null;
     bindings.push({index:"self",tag:selfTag});
     if(new Set(bindings.map(item=>item.tag)).size!==bindings.length)return null;
-    return bindings;
+    return {contextTag,bindings};
   }catch{return null;}
 }
 async function lock(env,fp,action,holder){
@@ -164,6 +169,7 @@ async function readState(env,fp){
      !Number.isFinite(Date.parse(s.expiresAt))||
      !Number.isFinite(Date.parse(s.startedAt))||
      Date.parse(s.expiresAt)-Date.parse(s.startedAt)!==BATCH_MAX_AGE_MS||
+     (s.membershipVersion!==undefined&&!validMembershipVersion(s.membershipVersion))||
      (s.campaign!==undefined&&typeof s.campaign!=="string")||
      (s.selfCompleted!==undefined&&typeof s.selfCompleted!=="boolean")||
      (s.observedMembers!==undefined&&(!Number.isInteger(s.observedMembers)||
@@ -175,6 +181,14 @@ async function readState(env,fp){
      (s.autoRestartPending===true&&!(s.autoRestartCount>0))||
      (s.baseline!==undefined&&(!s.baseline||!RUN.test(s.baseline.runId)||
         !/^[0-9a-f]{64}$/.test(s.baseline.membershipDigest)||
+        (s.baseline.membershipContextKind!==undefined&&
+          s.baseline.membershipContextKind!=="same-run-v1")||
+        (s.baseline.membershipVersion!==undefined&&
+          !validMembershipVersion(s.baseline.membershipVersion))||
+        (s.baseline.memberBindingVersion!==undefined&&
+          s.baseline.memberBindingVersion!==2)||
+        (s.baseline.membershipContextTag!==undefined&&
+          !validAccountLinkTag(s.baseline.membershipContextTag))||
         !Number.isFinite(Date.parse(s.baseline.expiresAt)))))
     throw Error("invalid progress");
   return s;
@@ -214,6 +228,8 @@ async function latestComplete(env,fp,now){
     const value=JSON.parse(raw);
     return value.version===1&&value.fingerprint===fp&&RUN.test(value.runId)&&
       /^[0-9a-f]{64}$/.test(value.membershipDigest)&&
+      (value.membershipVersion===undefined||
+        validMembershipVersion(value.membershipVersion))&&
       Number.isInteger(value.total)&&value.total>=1&&value.total<=100&&
       Number.isFinite(Date.parse(value.expiresAt))&&
       Date.parse(value.expiresAt)>now?value:null;
@@ -250,7 +266,12 @@ async function scheduleAutomaticRestart(env,fp,previous,campaign,status){
   return answer({status:"membership-restart-scheduled"},200);
 }
 async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
-  const old=await oldSelf(env,fp,baseline,now);
+  const baselineProof=baseline?.membershipBindingVersion===2&&
+    validAccountLinkTag(baseline.membershipContextTag)&&
+    baseline.membershipVersion===selected.membershipVersion;
+  // Legacy snapshots have no exact membership-context proof. Do not reuse
+  // their cached self roster to create a new provenance-bound manifest.
+  const old=baselineProof?await oldSelf(env,fp,baseline,now):null;
   // Only reuse the old personal roster when Scopely confirms the same
   // membership snapshot; collectPersonalRoster validates isSelf both times.
   const remaining=typeof fetchImpl.remainingRequests==="function"?fetchImpl.remainingRequests():null;
@@ -262,6 +283,10 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
     expectedMembershipDigest:previous.membershipDigest,
     cached:old&&baseline?.membershipDigest===previous.membershipDigest?
       {asOf:old.asOf,chars:old.chars}:null,
+    membershipContext:{secret:env.CAPTAIN_ENCRYPTION_KEY_HEX,
+      aid:selected.aid,membershipVersion:selected.membershipVersion},
+    ...(baselineProof?{expectedMembershipContextTag:
+      baseline.membershipContextTag}:{}),
     includeSourcePayload:true
   });
   if(report.status!=="complete")return answer({status:report.status},409);
@@ -270,13 +295,18 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
   const after=await discoverAlliance(selected.token,fetchImpl,{includeSourcePayload:true});
   if(!after.ok||after.aid!==selected.aid)
     return answer({status:"alliance-changed-during-read"},409);
+  if(after._membershipVersion!==selected.membershipVersion)
+    return await scheduleAutomaticRestart(env,fp,previous,previous.campaign,
+      "membership-changed-restart-required")||
+      answer({status:"membership-changed-restart-required"},409);
   if(!approvedFingerprint(await readCollectibleApprovals(env),fp))
     return answer({status:"approval-withdrawn"},409);
   // Bind the receipt to the exact, digest-validated membership envelope that
   // was used to collect these consented rows. This is auxiliary metadata only:
   // if tagging fails, the normal collection still completes without the map.
-  const memberBindings=await buildMemberBindings(
-    env.CAPTAIN_ENCRYPTION_KEY_HEX,report,previous.totalEligible);
+  const memberProof=await buildMemberBindings(
+    env.CAPTAIN_ENCRYPTION_KEY_HEX,report,previous.totalEligible,
+    selected.aid,selected.membershipVersion);
   await storeAllianceSource(env,fp,previous.runId,now,{
     card:after.sourcePayload,
     before:report.sourceMembershipBefore,after:report.sourceMembershipAfter,
@@ -306,27 +336,46 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
   const notSharedCount=previous.observedMembers-authorizedTotal;
   const complete={version:1,fingerprint:fp,runId:previous.runId,
     membershipDigest:previous.membershipDigest,total:authorizedTotal,
+    membershipVersion:selected.membershipVersion,
     observedMembers:previous.observedMembers,
     coMembers:previous.totalEligible,includesPersonal:true,
     coverage:notSharedCount?"authorized-only":"all-members",notSharedCount,
     capturedAt:new Date(now).toISOString(),expiresAt:previous.expiresAt,
     ...(collectorTag?{collectorSessionTag:collectorTag}:{}),
-    ...(memberBindings?{memberBindings}:{})};
+    ...(memberProof?{
+      memberBindingVersion:2,membershipContextTag:memberProof.contextTag,
+      memberBindings:memberProof.bindings
+    }:{})};
   // All member snapshots and the owner roster exist before this receipt.
   // A later campaign may overwrite both mutable progress.json and
   // latest-complete.json; never overwrite the receipt for ANOTHER campaign.
-  const completedState={...previous,selfCompleted:true,lastAutoTick:tick};
+  const completedState={...previous,selfCompleted:true,lastAutoTick:tick,
+    ...(memberProof?{memberBindingVersion:2,
+      membershipContextTag:memberProof.contextTag}:{})};
   const storageOptions={
     httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
   };
   if(previous.campaign){
     const campaignManifest={...complete};
     delete campaignManifest.collectorSessionTag;
+    delete campaignManifest.memberBindingVersion;
+    delete campaignManifest.membershipVersion;
+    delete campaignManifest.membershipContextTag;
     delete campaignManifest.memberBindings;
+    const campaignProgress={...completedState};
+    delete campaignProgress.membershipVersion;
+    delete campaignProgress.memberBindingVersion;
+    delete campaignProgress.membershipContextTag;
+    if(campaignProgress.baseline){
+      campaignProgress.baseline={...campaignProgress.baseline};
+      delete campaignProgress.baseline.membershipVersion;
+      delete campaignProgress.baseline.memberBindingVersion;
+      delete campaignProgress.baseline.membershipContextTag;
+    }
     await env.CAPTAIN_BUCKET.put(campaignCompleteKey(fp,previous.campaign),
       JSON.stringify({version:1,campaign:previous.campaign,
         ...(previous.manualRecovery===true?{manualRecovery:true}:{}),
-        progress:completedState,manifest:campaignManifest}),storageOptions);
+        progress:campaignProgress,manifest:campaignManifest}),storageOptions);
   }
   // Preserve existing live pointers and roster scheduler behavior unchanged.
   await env.CAPTAIN_BUCKET.put(completeKey(fp),JSON.stringify(complete),
@@ -399,12 +448,38 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
     const pointer=campaign&&!restarting?await latestComplete(env,fp,now):null;
     let baseline=campaign?(previous?.baseline||
       (pointer?{runId:pointer.runId,membershipDigest:pointer.membershipDigest,
-        expiresAt:pointer.expiresAt}:null)):
+        expiresAt:pointer.expiresAt,
+        ...(pointer.membershipVersion!==undefined?{
+          membershipVersion:pointer.membershipVersion}:{}),
+        ...(pointer.memberBindingVersion===2&&
+          validAccountLinkTag(pointer.membershipContextTag)?{
+            memberBindingVersion:2,
+            membershipContextTag:pointer.membershipContextTag}:{} )}:null)):
       refresh?{runId:previous.runId,membershipDigest:previous.membershipDigest,
-        expiresAt:previous.expiresAt}:previous?.baseline;
+        expiresAt:previous.expiresAt,
+        membershipContextKind:"same-run-v1",
+        ...(previous.membershipVersion!==undefined?{
+          membershipVersion:previous.membershipVersion}:{}),
+        ...(previous.memberBindingVersion===2&&
+          validAccountLinkTag(previous.membershipContextTag)?{
+            memberBindingVersion:2,
+            membershipContextTag:previous.membershipContextTag}:{} )}:previous?.baseline;
     if(refresh)previous=null;
     const selected=await chooseAccount(env,fp,fetchImpl);
     if(selected.status!=="ok")return answer({status:selected.status},409);
+    if(previous&&previous.membershipVersion!==selected.membershipVersion){
+      const stale=await scheduleAutomaticRestart(env,fp,previous,campaign,
+        "membership-changed-restart-required");
+      return stale||answer({status:"membership-changed-restart-required"},409);
+    }
+    // A pre-v2 or different-version baseline cannot safely authorize reuse of
+    // cached rows. A normal scheduled run starts fresh from current membership.
+    const baselineContextProven=baseline&&
+      baseline.membershipVersion===selected.membershipVersion&&
+      (baseline.membershipContextKind==="same-run-v1"||
+       baseline.memberBindingVersion===2&&
+       validAccountLinkTag(baseline.membershipContextTag));
+    if(baseline&&!baselineContextProven)baseline=null;
     // This is independent of roster pages and survives their later failures.
     // Failure of this auxiliary archive must not compromise roster collection.
     try{await storeEarlyTrophyCard(env,fp,internal.campaign||campaign,
@@ -423,7 +498,8 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
     }
     const startIndex=previous?.completed||0;
     const cachedForMember=async(member,index)=>{
-      if(!baseline||Date.parse(baseline.expiresAt)<=now)return null;
+      if(!baseline||!baselineContextProven||
+         Date.parse(baseline.expiresAt)<=now)return null;
       try{
         const obj=await env.CAPTAIN_BUCKET.get(playerKey(fp,baseline.runId,index));
         if(!obj)return null;
@@ -491,6 +567,7 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
       const selfOnly={
         version:1,fingerprint:fp,runId:crypto.randomUUID(),
         membershipDigest:result.membershipDigest,
+        membershipVersion:selected.membershipVersion,
         startedAt:new Date(now).toISOString(),
         expiresAt:new Date(now+BATCH_MAX_AGE_MS).toISOString(),
         totalEligible:0,completed:0,observedMembers:result.memberCount,
@@ -506,6 +583,10 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
     const stillCurrent=await discoverAlliance(selected.token,fetchImpl,{includeSourcePayload:true});
     if(!stillCurrent.ok||stillCurrent.aid!==selected.aid)
       return answer({status:"alliance-changed-during-read"},409);
+    if(stillCurrent._membershipVersion!==selected.membershipVersion)
+      return await scheduleAutomaticRestart(env,fp,previous,campaign,
+        "membership-changed-restart-required")||
+        answer({status:"membership-changed-restart-required"},409);
     if(!approvedFingerprint(await readCollectibleApprovals(env),fp))
       return answer({status:"approval-withdrawn"},409);
     // The lock ensures only one writer updates the alliance's current progress.
@@ -540,6 +621,7 @@ export async function handleRosterMicrobatch(request,env,fetchImpl=fetch,now=Dat
     // Progress advances only after EVERY member of this microbatch is stored.
     const updated={
       version:1,fingerprint:fp,runId,membershipDigest:result.membershipDigest,
+      membershipVersion:selected.membershipVersion,
       startedAt,expiresAt,totalEligible:result.sharedCount,
       completed:startIndex+result.selectedCount,
       observedMembers:result.memberCount,
