@@ -2,6 +2,7 @@
 // Never export raw member IDs, player names, tokens, or data to GitHub Pages.
 import { API_KEY } from "./player-card.js";
 import { CAPTAIN_PREFIX, validCaptainKey, captainConfigReady } from "./captain-vault.js";
+import {memberContextTag} from "./account-link-provenance.js";
 
 const ROOT="https://api.marvelstrikeforce.com";
 export const COVERAGE_KEY="oauth-coverage/v1/latest.json";
@@ -32,11 +33,15 @@ const validName=(v)=>typeof v==="string"&&v.trim().length>0&&v.length<=140;
 const validMemberId=(v)=>typeof v==="string"&&v.length>0&&v.length<=256;
 
 // Scopely's AllianceId is documented as "{aid}:{member_version}".
-// Only the left-hand aid persists across changes of alliance membership.
-export function stableAllianceId(value){
+// The first component identifies the alliance; the second scopes member IDs
+// to the current composition and must never be treated as a player identity.
+function allianceIdentity(value){
   if(typeof value!=="string")return null;
   const m=/^([^:\s]{1,128}):([^:\s]{1,128})$/.exec(value);
-  return m?m[1]:null;
+  return m?{aid:m[1],membershipVersion:m[2]}:null;
+}
+export function stableAllianceId(value){
+  return allianceIdentity(value)?.aid||null;
 }
 async function jsonGet(path,token,fetchImpl){
   try{
@@ -60,9 +65,9 @@ export async function discoverAlliance(token,fetchImpl=fetch,options={}){
   if(typeof token!=="string"||!token)return fail("missing-token");
   const card=await jsonGet("/player/v1/alliance/card",token,fetchImpl);
   if(!card.ok)return card;
-  const data=card.data, aid=stableAllianceId(data?.id);
-  if(!aid||!validName(data?.name))return fail("invalid-alliance-card");
-  return {ok:true,aid,name:data.name.trim().slice(0,90),
+  const data=card.data, identity=allianceIdentity(data?.id);
+  if(!identity||!validName(data?.name))return fail("invalid-alliance-card");
+  const result={ok:true,aid:identity.aid,name:data.name.trim().slice(0,90),
     warRank:safeInteger(data.warRank),raidRank:safeInteger(data.raidRank),
     warTrophies:safeInteger(data.warTrophies),
     warLeague:data.warLeague&&typeof data.warLeague==="object"&&
@@ -73,15 +78,19 @@ export async function discoverAlliance(token,fetchImpl=fetch,options={}){
     // Optional: preserve the COMPLETE upstream envelope, including unknown
     // fields and meta, only for storage by the private validated batch path.
     ...(options.includeSourcePayload===true?{sourcePayload:card.payload}:{})};
+  Object.defineProperty(result,"_membershipVersion",{
+    value:identity.membershipVersion,enumerable:false
+  });
+  return result;
 }
-export async function readAllianceCoverage(token,fetchImpl=fetch){
+export async function readAllianceCoverage(token,fetchImpl=fetch,options={}){
   if(typeof token!=="string"||!token)return fail("missing-token");
   const memberResponse=await jsonGet("/player/v1/alliance/members",token,fetchImpl);
   if(!memberResponse.ok)return memberResponse;
   const members=memberResponse.data;
   if(!Array.isArray(members)||members.length>100||members.length===0)
     return fail("invalid-members");
-  let self=0,shared=0,otherShared=0;const ids=new Set();
+  let self=0,shared=0,otherShared=0,selfMemberId=null;const ids=new Set();
   for(const member of members){
     if(!member||!validMemberId(member.id)||ids.has(member.id)||
        !member.card||typeof member.card!=="object"||Array.isArray(member.card))
@@ -89,15 +98,29 @@ export async function readAllianceCoverage(token,fetchImpl=fetch){
     ids.add(member.id);
     if(member.isSelf!==true&&typeof member.card.rosterShare!=="boolean")
       return fail("sharing-consent-unverified");
-    if(member.isSelf===true)self++;
+    if(member.isSelf===true){self++;selfMemberId=member.id;}
     if(member.card.rosterShare===true){
       shared++;
       if(member.isSelf!==true)otherShared++;
     }
   }
   if(self!==1)return fail("current-membership-unverified");
-  return {ok:true,members:members.length,shared,otherShared,
+  const result={ok:true,members:members.length,shared,otherShared,
     notShared:members.length-shared};
+  // Internal-only handoff to the existing session-index writer. Keep this
+  // volatile provider ID non-enumerable so JSON/spread responses cannot leak it.
+  Object.defineProperty(result,"_selfMemberId",{value:selfMemberId,enumerable:false});
+  if(typeof options.secret==="string"&&typeof options.aid==="string"&&
+     typeof options.membershipVersion==="string"){
+    try{
+      const context=await memberContextTag(options.secret,options.aid,
+        options.membershipVersion,members);
+      if(context)Object.defineProperty(result,"_memberContextTag",{
+        value:context,enumerable:false
+      });
+    }catch{/* Identity mapping is optional and fails closed. */}
+  }
+  return result;
 }
 const sha=async(v)=>Array.from(new Uint8Array(
   await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))
