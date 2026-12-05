@@ -11,6 +11,7 @@ import {CAPTAIN_PREFIX} from "../src/captain-vault.js";
 import {BATCH_PREFIX,campaignCompleteKey,handleRosterMicrobatch,getRosterBatchStatus} from "../src/private-roster-batches.js";
 import {collectAllianceRosterSample} from "../src/roster-collector.js";
 import {handleRosterR2Coverage} from "../src/roster-r2-coverage.js";
+import {validAccountLinkTag} from "../src/account-link-provenance.js";
 
 const origin="https://losp-roster-service.deliriousfan7.workers.dev";
 const hash=s=>createHash("sha256").update(s).digest("hex");
@@ -463,6 +464,8 @@ test("automatic campaign finalizes only after the captain personal roster and al
  assert.equal(manifest.coMembers,5);
  assert.equal(manifest.includesPersonal,true);
  const selfRecord=JSON.parse(f.store.get(BATCH_PREFIX+fingerprint+"/"+manifest.runId+"/member-self.json"));
+ assert.equal(validAccountLinkTag(manifest.collectorSessionTag),true);
+ assert.equal(Object.hasOwn(selfRecord,"collectorSessionTag"),false);
  assert.equal(selfRecord.characters.length,207);
  assert.equal(selfRecord.volatileMemberId,"self");
  const selfRawKey=[...f.store.keys()].find(key=>key.endsWith("/roster-self-page-0.json"));
@@ -595,8 +598,11 @@ test("each completed AM/PM campaign keeps its own receipt after newer mutable po
  const second=JSON.parse(f.store.get(campaignCompleteKey(fingerprint,"2026-10-27-am")));
  assert.equal(second.progress.campaign,"2026-10-27-am");
  assert.notEqual(second.progress.runId,first.progress.runId);
- assert.deepEqual(JSON.parse(f.store.get(BATCH_PREFIX+fingerprint+"/latest-complete.json")),
-   second.manifest);
+ const latest=JSON.parse(f.store.get(BATCH_PREFIX+fingerprint+"/latest-complete.json"));
+ assert.equal(latest.runId,second.manifest.runId);
+ assert.equal(latest.membershipDigest,second.manifest.membershipDigest);
+ assert.equal(second.manifest.collectorSessionTag,undefined);
+ assert.equal(second.manifest.memberBindings,undefined);
  assert.equal(JSON.parse(f.store.get(BATCH_PREFIX+fingerprint+"/progress.json")).campaign,
    "2026-10-27-am");
  assert.ok(f.store.has(BATCH_PREFIX+fingerprint+"/"+first.manifest.runId+"/member-0.json"));

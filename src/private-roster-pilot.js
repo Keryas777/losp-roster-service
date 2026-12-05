@@ -4,6 +4,7 @@ import {CAPTAIN_PREFIX,validCaptainKey,captainConfigReady} from "./captain-vault
 import {discoverAlliance,listCaptainSessionKeys} from "./alliance-coverage.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {collectAllianceRosterSample} from "./roster-collector.js";
+import {accountLinkTag} from "./account-link-provenance.js";
 
 export const ROSTER_PILOT_PREFIX="roster-pilot/v1/latest/";
 export const ROSTER_PILOT_MAX_AGE_MS=7*24*60*60*1000;
@@ -34,6 +35,10 @@ async function accessToken(env,key){
 export function approvedFingerprint(approval,fp){
   return approval.status==="configured"&&approval.alliances.some(a=>a.fingerprint===fp);
 }
+async function collectorSessionTag(env,key){
+  try{return await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
+    "collector-session",key);}catch{return null;}
+}
 // The hint contains only an opaque hashed R2 session key, never an OAuth token.
 // We always recheck Scopely membership before trusting a cached account hint.
 export async function chooseAccount(env,requested,fetchImpl){
@@ -50,7 +55,8 @@ export async function chooseAccount(env,requested,fetchImpl){
       const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});probes++;
       if(current.ok&&await fingerprint(current.aid)===requested)
         return {status:"ok",token,aid:current.aid,name:current.name,
-          sourcePayload:current.sourcePayload,discoveryRequests:probes};
+          sourcePayload:current.sourcePayload,discoveryRequests:probes,
+          collectorSessionTag:await collectorSessionTag(env,hint)};
     }
     try{await env.CAPTAIN_BUCKET.delete(hintKey);}catch{}
   }
@@ -67,7 +73,8 @@ export async function chooseAccount(env,requested,fetchImpl){
           httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
         });}catch{}
       return {status:"ok",token,aid:current.aid,name:current.name,
-        sourcePayload:current.sourcePayload,discoveryRequests:probes};
+        sourcePayload:current.sourcePayload,discoveryRequests:probes,
+        collectorSessionTag:await collectorSessionTag(env,key)};
     }
   }
   return {status:"approved-alliance-unavailable"};

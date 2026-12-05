@@ -81,7 +81,7 @@ export async function readAllianceCoverage(token,fetchImpl=fetch){
   const members=memberResponse.data;
   if(!Array.isArray(members)||members.length>100||members.length===0)
     return fail("invalid-members");
-  let self=0,shared=0,otherShared=0;const ids=new Set();
+  let self=0,shared=0,otherShared=0,selfMemberId=null;const ids=new Set();
   for(const member of members){
     if(!member||!validMemberId(member.id)||ids.has(member.id)||
        !member.card||typeof member.card!=="object"||Array.isArray(member.card))
@@ -89,15 +89,19 @@ export async function readAllianceCoverage(token,fetchImpl=fetch){
     ids.add(member.id);
     if(member.isSelf!==true&&typeof member.card.rosterShare!=="boolean")
       return fail("sharing-consent-unverified");
-    if(member.isSelf===true)self++;
+    if(member.isSelf===true){self++;selfMemberId=member.id;}
     if(member.card.rosterShare===true){
       shared++;
       if(member.isSelf!==true)otherShared++;
     }
   }
   if(self!==1)return fail("current-membership-unverified");
-  return {ok:true,members:members.length,shared,otherShared,
+  const result={ok:true,members:members.length,shared,otherShared,
     notShared:members.length-shared};
+  // Internal-only handoff to the existing session-index writer. Keep this
+  // volatile provider ID non-enumerable so JSON/spread responses cannot leak it.
+  Object.defineProperty(result,"_selfMemberId",{value:selfMemberId,enumerable:false});
+  return result;
 }
 const sha=async(v)=>Array.from(new Uint8Array(
   await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v))

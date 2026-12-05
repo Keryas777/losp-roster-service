@@ -245,11 +245,13 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
 
   const seenMembers = new Set();
   const candidates = [];
+  const selfMembers=[];
   for (const member of members) {
     if (!validId(member.id) || seenMembers.has(member.id)) {
       return { status: "invalid-members", requests: budget.used };
     }
     seenMembers.add(member.id);
+    if(member.isSelf===true)selfMembers.push(member);
     if(member.isSelf!==true){
       // An absent / malformed flag is NOT evidence of a player refusing
       // sharing. Previously this silently counted as "not shared" and could
@@ -264,8 +266,7 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
   // Persistent captain sessions are account-bound, not alliance-bound.
   // Fail closed if Scopely cannot unambiguously identify the authorized
   // player in the CURRENT members list. Legacy one-shot probes are unchanged.
-  if(options.requireCurrentMembership === true &&
-     members.filter(member=>member.isSelf===true).length !== 1){
+  if(options.requireCurrentMembership === true && selfMembers.length !== 1){
     return {status:"current-membership-unverified",requests:budget.used};
   }
   // Resume indexes must be stable even when Scopely reorders the same members.
@@ -361,7 +362,7 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
        await membershipDigest(current)!==initialDigest)
       return {status:"changed-during-read",requests:budget.used};
   }
-  return { status: "complete", ...summary, requests: budget.used, rosters,
+  const result={ status: "complete", ...summary, requests: budget.used, rosters,
     budgetDeferred:accepted<selected.length,
     ...(options.includeMembershipDigest===true?{membershipDigest:initialDigest}:{}),
     ...(options.startIndex!==undefined?{startIndex}:{} ),
@@ -371,6 +372,9 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
       sourceMembershipBefore:response.payload,
       sourceMembershipAfter
     }:{}) };
+  if(selfMembers.length===1)
+    Object.defineProperty(result,"_selfMemberId",{value:selfMembers[0].id,enumerable:false});
+  return result;
 }
 
 /**

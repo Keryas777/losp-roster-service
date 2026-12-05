@@ -3,9 +3,9 @@
 import {CAPTAIN_PREFIX,validCaptainKey} from "./captain-vault.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {projectPersonalRoster} from "./secure-guest-rosters.js";
+import {accountLinkTag,validAccountLinkTag} from "./account-link-provenance.js";
 
 const INDEX_PREFIX="roster-batches/v1/connected-alliances/sessions/";
-const HINT_PREFIX="roster-session-hint/v1/";
 const HEX=/^[a-f0-9]{64}$/;
 const MAX_LINK_BYTES=1024;
 
@@ -40,16 +40,16 @@ export async function readEventPlannerRoster(env,sessionKey,now=Date.now()){
   if(!approvals.alliances.some(item=>item.fingerprint===link.fingerprint))
     return {status:"unavailable",stage:"alliance-not-approved"};
 
-  let hint;
-  try{hint=await readJson(bucket,HINT_PREFIX+link.fingerprint+".json");}
-  catch{return {status:"unavailable",stage:"account-link"};}
-  // The scheduled collector's hint identifies the exact captain key whose
-  // OAuth grant supplied member-self.json. Never infer identity from a name,
-  // alliance membership, or another member's volatile Scopely ID.
-  if(hint?.version!==1||hint.key!==sessionKey)
-    return {status:"unavailable",stage:"account-link"};
-
-  const snapshot=await projectPersonalRoster(bucket,link.fingerprint,now);
+  let sessionTag=null;
+  try{sessionTag=await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
+    "collector-session",sessionKey);}catch{}
+  const memberObservedAt=Date.parse(link.memberObservedAt);
+  const memberTag=validAccountLinkTag(link.memberTag)&&
+    Number.isFinite(memberObservedAt)&&memberObservedAt<=now&&
+    memberObservedAt>=now-7*86400000?link.memberTag:null;
+  const snapshot=await projectPersonalRoster(bucket,link.fingerprint,now,{
+    sessionTag,memberTag,secret:env.CAPTAIN_ENCRYPTION_KEY_HEX
+  });
   if(snapshot.status!=="ok")return {status:"unavailable",stage:snapshot.status};
   return {...snapshot,allianceObservedAt:link.observedAt};
 }

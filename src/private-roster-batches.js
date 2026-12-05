@@ -5,6 +5,7 @@ import {chooseAccount,approvedFingerprint} from "./private-roster-pilot.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
 import {discoverAlliance} from "./alliance-coverage.js";
 import {collectAllianceRosterSample,collectPersonalRoster} from "./roster-collector.js";
+import {accountLinkTagger,validAccountLinkTag} from "./account-link-provenance.js";
 
 export const BATCH_PREFIX="roster-batches/v1/";
 export const BATCH_MAX_AGE_MS=7*86400000;
@@ -108,6 +109,36 @@ async function storeEarlyTrophyCard(env,fp,campaign,source,now){
 }
 
 const selfKey=(fp,id)=>BATCH_PREFIX+fp+"/"+id+"/member-self.json";
+async function buildMemberBindings(secret,report,coMembers){
+  try{
+    const members=report.sourceMembershipAfter?.data;
+    if(!Array.isArray(members)||members.length<1||members.length>100)return null;
+    const tagMember=await accountLinkTagger(secret,"member-id");
+    if(!tagMember)return null;
+    const ids=new Set();
+    for(const member of members){
+      if(!member||typeof member.id!=="string"||!member.id||member.id.length>256||
+         ids.has(member.id))return null;
+      ids.add(member.id);
+    }
+    const self=members.filter(member=>member.isSelf===true);
+    const shared=members.filter(member=>member.isSelf!==true&&
+      member.card?.rosterShare===true).sort((a,b)=>a.id.localeCompare(b.id));
+    if(self.length!==1||self[0].id!==report.memberId||shared.length!==coMembers)
+      return null;
+    const bindings=[];
+    for(let index=0;index<shared.length;index++){
+      const tag=await tagMember(shared[index].id);
+      if(!validAccountLinkTag(tag))return null;
+      bindings.push({index,tag});
+    }
+    const selfTag=await tagMember(self[0].id);
+    if(!validAccountLinkTag(selfTag))return null;
+    bindings.push({index:"self",tag:selfTag});
+    if(new Set(bindings.map(item=>item.tag)).size!==bindings.length)return null;
+    return bindings;
+  }catch{return null;}
+}
 async function lock(env,fp,action,holder){
   const binding=env?.ROSTER_BATCH_LOCK;
   if(!binding?.idFromName||!binding?.get)return "not-configured";
@@ -236,11 +267,18 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
     return answer({status:"alliance-changed-during-read"},409);
   if(!approvedFingerprint(await readCollectibleApprovals(env),fp))
     return answer({status:"approval-withdrawn"},409);
+  // Bind the receipt to the exact, digest-validated membership envelope that
+  // was used to collect these consented rows. This is auxiliary metadata only:
+  // if tagging fails, the normal collection still completes without the map.
+  const memberBindings=await buildMemberBindings(
+    env.CAPTAIN_ENCRYPTION_KEY_HEX,report,previous.totalEligible);
   await storeAllianceSource(env,fp,previous.runId,now,{
     card:after.sourcePayload,
     before:report.sourceMembershipBefore,after:report.sourceMembershipAfter,
     rosters:[{role:"self",pages:report.sourceResponses}]
   });
+  const collectorTag=validAccountLinkTag(selected.collectorSessionTag)?
+    selected.collectorSessionTag:null;
   const record={version:1,kind:"private-staged-personal-roster",
     allianceFingerprint:fp,runId:previous.runId,memberIndex:"self",
     name:report.name,volatileMemberId:report.memberId,
@@ -266,7 +304,9 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
     observedMembers:previous.observedMembers,
     coMembers:previous.totalEligible,includesPersonal:true,
     coverage:notSharedCount?"authorized-only":"all-members",notSharedCount,
-    capturedAt:new Date(now).toISOString(),expiresAt:previous.expiresAt};
+    capturedAt:new Date(now).toISOString(),expiresAt:previous.expiresAt,
+    ...(collectorTag?{collectorSessionTag:collectorTag}:{}),
+    ...(memberBindings?{memberBindings}:{})};
   // All member snapshots and the owner roster exist before this receipt.
   // A later campaign may overwrite both mutable progress.json and
   // latest-complete.json; never overwrite the receipt for ANOTHER campaign.
@@ -275,10 +315,13 @@ async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
     httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
   };
   if(previous.campaign){
+    const campaignManifest={...complete};
+    delete campaignManifest.collectorSessionTag;
+    delete campaignManifest.memberBindings;
     await env.CAPTAIN_BUCKET.put(campaignCompleteKey(fp,previous.campaign),
       JSON.stringify({version:1,campaign:previous.campaign,
         ...(previous.manualRecovery===true?{manualRecovery:true}:{}),
-        progress:completedState,manifest:complete}),storageOptions);
+        progress:completedState,manifest:campaignManifest}),storageOptions);
   }
   // Preserve existing live pointers and roster scheduler behavior unchanged.
   await env.CAPTAIN_BUCKET.put(completeKey(fp),JSON.stringify(complete),

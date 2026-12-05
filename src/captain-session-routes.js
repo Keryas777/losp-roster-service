@@ -190,7 +190,10 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
     if(!card.ok || !coverage.ok)
       return response({status:"alliance-unavailable"},503);
     // Refresh directory entry when a player has changed alliances.
-    try{await saveConnectedAlliance(env,await captainSessionKey(id),card);}catch{}
+    // The existing /alliance/members request already proves exactly one
+    // isSelf row. Persist only its keyed tag in the current session index.
+    try{await saveConnectedAlliance(env,await captainSessionKey(id),
+      {...card,selfMemberId:coverage._selfMemberId});}catch{}
     const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>
       ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     const html='<!doctype html><html lang="fr"><head><meta charset="utf-8">'+

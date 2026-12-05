@@ -12,8 +12,9 @@ import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js
 import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {createHash} from "node:crypto";
-import {CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
+import {CONNECTED_ALLIANCE_PREFIX,saveConnectedAlliance,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
 import {readOAuthObservationCookie} from "../src/oauth-identity-observation.js";
+import {accountLinkTag} from "../src/account-link-provenance.js";
 import {
   saveCaptainConsent, handleCaptainSession, handleCaptainLogout,
   handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants
@@ -467,13 +468,25 @@ test("logout removes visible alliance session without modifying other approved a
     new Request(origin+"/oauth/callback"),
     async()=>Response.json({data:{id:"hades:v1",name:"Hadès"}}));
   const id=login.headers.getSetCookie()[0].match(/__Host-losp_captain_session=([^;]+)/)[1];
+  const key=await captainSessionKey(id);
   const before=await listConnectedAlliances(env);
   assert.equal(before.alliances[0].name,"Hadès");
+  const indexKey=CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length);
+  const index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(indexKey)).text());
+  const sessionTag=await accountLinkTag(secret,"collector-session",key);
+  const manifestKey="roster-batches/v1/"+index.fingerprint+"/latest-complete.json";
+  await env.CAPTAIN_BUCKET.put(manifestKey,JSON.stringify({version:1,
+    fingerprint:index.fingerprint,runId:"11111111-2222-4333-8444-555555555555",
+    collectorSessionTag:sessionTag,other:"preserved"}));
   const logout=await handleCaptainLogout(new Request(origin+"/logout",{
     method:"POST",headers:{Cookie:"__Host-losp_captain_session="+id,
       Origin:origin}
   }),env);
   assert.equal(logout.status,200);
+  assert.equal(await env.CAPTAIN_BUCKET.get(indexKey),null);
+  const remaining=JSON.parse(await (await env.CAPTAIN_BUCKET.get(manifestKey)).text());
+  assert.equal(Object.hasOwn(remaining,"collectorSessionTag"),false);
+  assert.equal(remaining.other,"preserved");
   const after=await listConnectedAlliances(env);
   assert.equal(after.alliances.length,0);
   assert.equal(after.connectedSessions,0);
@@ -562,6 +575,8 @@ test("current alliance is resolved again after every move; never read a previous
   const {env}=setup();
   const id=newCaptainSessionId();
   await store(env,id);
+  const key=await captainSessionKey(id);
+  await saveConnectedAlliance(env,key,{ok:true,aid:"aid-current",name:"Current alliance"});
   let members=[
     {id:"self-old",isSelf:true,card:{name:"Captain",rosterShare:true}},
     {id:"old-member",isSelf:false,card:{name:"Former ally",rosterShare:true}}
@@ -595,6 +610,13 @@ test("current alliance is resolved again after every move; never read a previous
   assert.doesNotMatch(newHtml,/Former ally|old-member/);
   assert.deepEqual(calls.filter(x=>x.includes("/roster/member/")).map(x=>x.split("/roster/member/")[1].split("?")[0]),["new-member"]);
   assert.match(response.headers.get("cache-control"),/no-store/);
+  const index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(
+    CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length))).text());
+  // This route only reads membership; it does not refresh the associated
+  // alliance fingerprint. Do not bind a new member ID to a possibly stale
+  // alliance index. /captain/coverage refreshes both together.
+  assert.equal(index.memberTag,undefined);
+  assert.doesNotMatch(JSON.stringify(index),/self-old|self-new|old-member|new-member/);
 });
 
 test("persistent roster access denies unknown or ambiguous CURRENT alliance membership",async()=>{
@@ -654,6 +676,10 @@ test("captain coverage page reads CURRENT alliance only and never exposes OAuth 
   assert.match(html,/Rosters partagés : <strong>2<\/strong>/);
   assert.match(html,/Partage non activé : <strong>1<\/strong>/);
   assert.doesNotMatch(html,/secret-self|secret-1|secret-2|PRIVATE_ACCESS|Private player/);
+  const key=await captainSessionKey(id),index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(
+    CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length))).text());
+  assert.equal(index.memberTag,await accountLinkTag(secret,"member-id","secret-self"));
+  assert.doesNotMatch(JSON.stringify(index),/secret-self|secret-1|secret-2|PRIVATE_ACCESS/);
   assert.deepEqual(requests,[
     "https://api.marvelstrikeforce.com/player/v1/alliance/card",
     "https://api.marvelstrikeforce.com/player/v1/alliance/members"

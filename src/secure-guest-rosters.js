@@ -3,6 +3,7 @@
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {headers,verifiedDiscord,selectApproved} from "./secure-guest-arena-history.js";
+import {accountLinkTagger,validAccountLinkTag} from "./account-link-provenance.js";
 
 const PREFIX="roster-batches/v1/";
 const KEY=/^[a-z][a-z0-9-]{1,63}$/;
@@ -18,6 +19,23 @@ const key=s=>String(s||"").trim().normalize("NFD")
   .replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const cleanName=s=>String(s||"").replace(/<#[0-9a-fA-F]{6}>/g,"").trim();
 const reply=(req,value,status=200)=>Response.json(value,{status,headers:headers(req)});
+
+function memberBindingsValid(manifest){
+  if(manifest.memberBindings===undefined)return true; // legacy snapshot
+  if(!Array.isArray(manifest.memberBindings)||
+     manifest.memberBindings.length!==manifest.total||
+     manifest.memberBindings.length>MAX_MEMBERS)return false;
+  const tags=new Set();
+  for(let index=0;index<manifest.coMembers;index++){
+    const binding=manifest.memberBindings[index];
+    if(!obj(binding)||binding.index!==index||!validAccountLinkTag(binding.tag)||
+       tags.has(binding.tag))return false;
+    tags.add(binding.tag);
+  }
+  const self=manifest.memberBindings[manifest.coMembers];
+  return obj(self)&&self.index==="self"&&validAccountLinkTag(self.tag)&&
+    !tags.has(self.tag);
+}
 
 async function read(bucket,path,limit){
   const found=await bucket.get(path);
@@ -37,7 +55,9 @@ function manifestValid(m,fp,now){
      m.observedMembers<m.total||m.observedMembers>100||
      !Number.isFinite(date(m.capturedAt))||
      date(m.capturedAt)>now||date(m.capturedAt)<now-7*DAY||
-     !(date(m.expiresAt)>now)||date(m.expiresAt)<=date(m.capturedAt))
+     !(date(m.expiresAt)>now)||date(m.expiresAt)<=date(m.capturedAt)||
+     (m.collectorSessionTag!==undefined&&
+       !validAccountLinkTag(m.collectorSessionTag))||!memberBindingsValid(m))
     return false;
   const omitted=m.observedMembers-m.total;
   if(m.coverage===undefined)return omitted===0&&m.notSharedCount===undefined;
@@ -125,8 +145,9 @@ function projectMember(row,fp,manifest,index,now){
 // Owner-only planner projection. It reads exactly the scheduler's self record,
 // validates it with the same rules as the alliance projection, and never reads
 // another member's roster.
-export async function projectPersonalRoster(bucket,fp,now=Date.now()){
+export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={}){
   if(!bucket?.get||!FP.test(fp||""))return {status:"unavailable"};
+  if(!obj(binding))binding={};
   const root=PREFIX+fp+"/";
   let manifest;
   try{manifest=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);}
@@ -139,6 +160,64 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now()){
   if(!row)return {status:"self-roster-missing"};
   try{projectMember(row,fp,manifest,"self",now);}
   catch{return {status:"invalid-self-roster"};}
+  const manifestTag=manifest.collectorSessionTag||null;
+
+  // Preferred proof: this exact durable OAuth session supplied the self
+  // roster during the same completed run. It is independent of the mutable
+  // account-selection hint used by the collector.
+  let selected=row;
+  const directOwner=validAccountLinkTag(binding.sessionTag)&&
+    manifestTag===binding.sessionTag;
+  if(!directOwner){
+    const memberTag=validAccountLinkTag(binding.memberTag)?binding.memberTag:null;
+    const secret=typeof binding.secret==="string"?binding.secret:"";
+    if(!memberTag)return {status:"account-link"};
+    let tagMember;
+    try{tagMember=await accountLinkTagger(secret,"member-id");}
+    catch{return {status:"account-link"};}
+    if(!tagMember)return {status:"account-link"};
+    if(manifest.memberBindings){
+      const matches=manifest.memberBindings.filter(item=>item.tag===memberTag);
+      if(matches.length>1)return {status:"account-link-ambiguous"};
+      if(matches.length!==1)return {status:"account-link"};
+      const index=matches[0].index;
+      if(index==="self")selected=row;
+      else{
+        try{
+          selected=await read(bucket,root+manifest.runId+"/member-"+index+".json",MAX_OBJECT);
+          if(!selected)return {status:"invalid-roster-snapshot"};
+          projectMember(selected,fp,manifest,index,now);
+        }catch{return {status:"invalid-roster-snapshot"};}
+      }
+      try{
+        if(await tagMember(selected.volatileMemberId)!==memberTag)
+          return {status:"invalid-roster-snapshot"};
+      }catch{return {status:"account-link"};}
+    }else{
+      // Legacy complete snapshots have no bounded index. Search only their
+      // already-consented rows, then fail closed on missing/corrupt or ambiguous data.
+      const matches=[];
+      try{
+        if(await tagMember(row.volatileMemberId)===memberTag)
+          matches.push(row);
+      }catch{}
+      for(let index=0;index<manifest.coMembers;index++){
+        let candidate;
+        try{
+          candidate=await read(bucket,root+manifest.runId+"/member-"+index+".json",MAX_OBJECT);
+          if(!candidate)throw Error("missing-member");
+          projectMember(candidate,fp,manifest,index,now);
+        }catch{return {status:"invalid-roster-snapshot"};}
+        try{
+          const candidateTag=await tagMember(candidate.volatileMemberId);
+          if(candidateTag===memberTag)matches.push(candidate);
+        }catch{return {status:"account-link"};}
+      }
+      if(matches.length>1)return {status:"account-link-ambiguous"};
+      if(matches.length!==1)return {status:"account-link"};
+      selected=matches[0];
+    }
+  }
   let current;
   try{current=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);}
   catch{return {status:"snapshot-changed"};}
@@ -146,11 +225,11 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now()){
      current.membershipDigest!==manifest.membershipDigest||
      current.capturedAt!==manifest.capturedAt)
     return {status:"snapshot-changed"};
-  return {status:"ok",capturedAt:row.capturedAt,expiresAt:row.expiresAt,
-    asOf:typeof row.asOf==="string"?row.asOf:null,
-    // The scheduler stores the authenticated player's own Scopely roster.
-    // Keep only fields consumed by the planner and preserve the provider ID.
-    characters:row.characters.map(raw=>{
+  return {status:"ok",capturedAt:selected.capturedAt,expiresAt:selected.expiresAt,
+    asOf:typeof selected.asOf==="string"?selected.asOf:null,
+    // Keep only fields consumed by the planner. Neither member IDs, HMACs,
+    // names nor collector-session tags cross the Worker boundary.
+    characters:selected.characters.map(raw=>{
       const character={id:raw.id,power:raw.power};
       for(const [target,candidate] of [["level",raw.level],
         ["gearTier",raw.gearTier??raw.gear],
