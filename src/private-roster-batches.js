@@ -264,7 +264,7 @@ async function scheduleAutomaticRestart(env,fp,previous,campaign,status){
   return answer({status:"membership-restart-scheduled"},200);
 }
 async function finishSelf(env,fp,previous,selected,baseline,now,fetchImpl,tick){
-  const baselineProof=baseline?.membershipBindingVersion===2&&
+  const baselineProof=baseline?.memberBindingVersion===2&&
     validAccountLinkTag(baseline.membershipContextTag)&&
     baseline.membershipVersion===selected.membershipVersion;
   // Legacy snapshots have no exact membership-context proof. Do not reuse
