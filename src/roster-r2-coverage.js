@@ -171,7 +171,13 @@ export async function handleRosterR2Coverage(request,env,now=Date.now()){
         {...item,name:guestNames.get(item.fingerprint)}:
         guestKeys.has(item.fingerprint)?
           {...item,name:guestKeys.get(item.fingerprint)}:item;
-      alliances.push(await allianceState(bucket,display,now,full));
+      const state=await allianceState(bucket,display,now,full);
+      const egr={
+        "endgame-revolution-orange":{label:"Orange",color:"#F6952C"},
+        "endgame-revolution-red":{label:"Rouge",color:"#ED3946"},
+        "endgame-revolution-violet":{label:"Violet",color:"#C084FC"}
+      }[guestKeys.get(item.fingerprint)];
+      alliances.push(egr?{...state,displayColor:egr.color,displaySuffix:egr.label}:state);
     }
     return respond({status:"ok",source:"private-r2-only",scope:full?"full":"summary",
       checkedAt:new Date(now).toISOString(),registryStatus:registry.status,

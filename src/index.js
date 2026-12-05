@@ -1,4 +1,5 @@
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
+import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
 import { getAllianceScopeProbe, allianceScopeRequest } from "./alliance-scope-probes.js";
 import { CAPTAIN_SCOPES } from "./captain-scopes.js";
 import { captainConfigReady } from "./captain-vault.js";
@@ -13,6 +14,7 @@ import { prunePrivateRosterPilots } from "./private-roster-pilot.js";
 import { ROSTER_CRON, runRosterAutoTick } from "./automatic-roster-scheduler.js";
 import {runRosterRecoveryTick} from "./roster-auto-recovery.js";
 import {runGuestInitialSyncTick} from "./guest-initial-sync.js";
+import {dispatchInfoPublication} from "./infos-github-dispatch.js";
 import {runMemberInfoAutoTick} from "./member-info-scheduler.js";
 import {runRewardInfoAutoTick} from "./member-info-reward.js";
 import {publicArenaHistory,publicArenaSnapshot,archiveArenaHistory,archiveArenaHistoryWhenReady} from "./public-arena-history.js";
@@ -23,6 +25,7 @@ import {secureGuestRosters} from "./secure-guest-rosters.js";
 import {handleSelfPlayerLinks} from "./player-identity-links.js";
 import {secureGuestEvolution,archiveGuestEvolutionTick} from "./secure-guest-evolution.js";
 import {securePermanentGuestEvolution,archivePermanentGuestEvolutionTick} from "./permanent-guest-evolution.js";
+import {publicCollectableAlliances} from "./connected-alliance-index.js";
 import {publicTrophyHistory,archiveTrophyHistory,recoverPreviousSaturdayGuestTrophies} from "./public-trophy-history.js";
 import {publicGuestSeasonRanks} from "./public-guest-season-ranks.js";
 import {GAME_ARCHIVE_CRON,runGameArchiveTick} from "./game-catalog-archive.js";
@@ -43,6 +46,7 @@ import {handlePersonalEventLab} from "./personal-event-lab.js";
 import {handleEventPlannerApi} from "./event-planner-api.js";
 import {handleEventPlannerPage} from "./event-planner-page.js";
 import {eventPlannerAccessStatus} from "./event-planner-auth.js";
+import {adminReady,diagnoseAdminAuth} from "./admin-auth.js";
 
 const SCOPELY_AUTH_URL = "https://hydra-public.prod.m3.scopelypv.com/oauth2/auth";
 const APP_ORIGIN = "https://losp-roster-service.deliriousfan7.workers.dev";
@@ -80,8 +84,16 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   }
 
   const plannerLogin=url.pathname==="/admin/login/captain";
+  const oauthObservationLogin=url.pathname==="/admin/login/oauth-observation";
   if(plannerLogin&&url.searchParams.get("returnTo")!=="events-planner")
     return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});
+  if(oauthObservationLogin){
+    if(!adminReady(env))return new Response("Administration désactivée",{
+      status:503,headers:{"Cache-Control":"no-store"}});
+    if(await diagnoseAdminAuth(request,env,fetchImpl)!=="ok")
+      return new Response("Accès administrateur refusé",{
+        status:403,headers:{"Cache-Control":"no-store"}});
+  }
   const plannerReturn=plannerLogin||url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="events-planner";
   if(plannerReturn){
     const access=await eventPlannerAccessStatus(request,env,fetchImpl);
@@ -181,6 +193,10 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   if (rosterViewerMode) headers.append("Set-Cookie", "__Host-losp_oauth_roster_viewer=" + state + "; " + attributes);
   if (captainMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain=" + state + "; " + attributes);
   if (plannerReturn) headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + state + "; " + attributes);
+  if (oauthObservationLogin) {
+    headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + state + "; " + attributes);
+    headers.append("Set-Cookie", "__Host-losp_oidc_observation_session=" + randomBase64Url() + "; " + attributes);
+  }
   if (scopeProbe) headers.append("Set-Cookie", scopeProbe.cookie + "=" + state + "; " + attributes);
   if (inventoryProbe) headers.append("Set-Cookie", "__Host-losp_oauth_inventory_test=" + state + "; " + attributes);
   if (profilesProbe) headers.append("Set-Cookie", "__Host-losp_oauth_profiles_test=" + state + "; " + attributes);
@@ -211,6 +227,11 @@ export default {
           ...(reward.members?{members:reward.members}:{})
         }));
       const scheduled=controller.scheduledTime;
+      if(info.status==="outside-window"&&reward.status==="outside-window"){
+        const publication=await dispatchInfoPublication(env,scheduled);
+        if(["dispatched","retry-pending"].includes(publication.status))
+          console.info("infos-github-dispatch",JSON.stringify(publication));
+      }
       const slot=new Date(scheduled);
       const parts=Object.fromEntries(new Intl.DateTimeFormat("en-GB",{
         timeZone:"Europe/Paris",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
@@ -498,10 +519,30 @@ export default {
     // No player or roster information is fetched or logged.
     try {
       const result=await renewCaptainGrants(env);
-      // Scheduled refresh responses are not retained as OAuth observations.
-      const report={version:1,checkedAt:new Date().toISOString(),
+      // Global counts only: never log token values, player names, IDs or grants.
+      const checkedAt=new Date().toISOString();
+      let oauthObservation=result.oauthObservation&&{
+        version:1,...result.oauthObservation,observedAt:checkedAt,
+        expiresAt:new Date(Date.parse(checkedAt)+24*60*60*1000).toISOString()
+      };
+      if(result.status!=="disabled"&&oauthObservation?.status==="unavailable"&&
+        oauthObservation.reason==="no-natural-renewals"){
+        try{
+          const previous=await env?.CAPTAIN_BUCKET?.get?.(
+            "oauth-monitoring/v1/last-refresh-check.json");
+          if(previous){
+            const priorReport=JSON.parse(await previous.text());
+            const retained=preserveFreshOAuthRefreshObservation(
+              priorReport?.oauthObservation,Date.parse(checkedAt));
+            if(retained)oauthObservation=retained;
+          }
+        }catch{
+          // A stale or unreadable prior report must not affect the refresh cron.
+        }
+      }
+      const report={version:1,checkedAt,
         status:result.status,checked:result.checked,failed:result.failed||0,
-        rotated:result.rotated||0};
+        rotated:result.rotated||0,...(oauthObservation?{oauthObservation}:{})};
       console.info("captain-refresh-cron",JSON.stringify(report));
       if(result.status!=="disabled" && env?.CAPTAIN_BUCKET?.put){
         // One private aggregate record, overwritten on every scheduled check.
@@ -574,12 +615,15 @@ export default {
       return env?.GUEST_EVOLUTION_LONG_TERM_AUTHORIZED==="true"?
         securePermanentGuestEvolution(request,env):
         secureGuestEvolution(request,env);
+    if(url.pathname==="/api/public/collectable-alliances")
+      return publicCollectableAlliances(request,env);
     if(url.pathname==="/api/public/trophy-history")
       return publicTrophyHistory(request,env);
     if(url.pathname==="/api/public/guest-season-ranks")
       return publicGuestSeasonRanks(request,env);
 
-    if(url.pathname==="/admin/login/captain")return startLogin(request,env,url);
+    if(url.pathname==="/admin/login/captain"||url.pathname==="/admin/login/oauth-observation")
+      return startLogin(request,env,url);
 
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
       return handleAdmin(request, env);
@@ -592,6 +636,7 @@ export default {
         url.pathname === "/login/alliance-collection-test" ||
         url.pathname === "/login/rosters" ||
         url.pathname === "/login/captain" || url.pathname === "/admin/login/captain" ||
+        url.pathname === "/admin/login/oauth-observation" ||
         url.pathname === "/login/inventory-test" ||
         url.pathname === "/login/profiles-test" ||
         url.pathname === "/login/coverage-test" ||

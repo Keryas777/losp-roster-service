@@ -5,6 +5,7 @@ import {adminReady,authenticateAdmin} from "../src/admin-auth.js";
 import {adminCatalog,adminSessionList,adminResource,adminCoverage,adminRefreshCron,adminMemberCard,API_RESOURCES} from "../src/admin-data-api.js";
 import {handleAdmin} from "../src/admin-routes.js";
 import worker from "../src/index.js";
+import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
 
 const origin="https://losp-roster-service.deliriousfan7.workers.dev";
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
@@ -125,6 +126,86 @@ test("valid admin sees a no-store page, access to unknown paths is denied",async
   assert.equal((await handleAdmin(adminRequest("/admin/api/forbidden",assertion()),envAccess,certs)).status,404);
 });
 
+test("OAuth observation is read once through the existing authenticated admin routes",async()=>{
+  const env={...envAccess,CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64)};
+  const binding="c".repeat(43);
+  const value=await attachOAuthObservationCookie(new Response(null),
+    observeIdToken("eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJwcml2YXRlIiwic3ViIjoicHJpdmF0ZSJ9.signature"),env,binding);
+  const cookie=value.headers.getSetCookie().find(row=>row.startsWith("__Host-losp_oidc_observation="))
+    .split(";",1)[0];
+  const request=adminRequest("/admin/api/oauth-observation",assertion());
+  const headers=new Headers(request.headers);
+  headers.set("Cookie",cookie+"; __Host-losp_oidc_observation_session="+binding);
+  const previousFetch=globalThis.fetch;
+  let result;
+  try{
+    globalThis.fetch=certs;
+    result=await worker.fetch(new Request(request.url,{headers}),env);
+  }finally{globalThis.fetch=previousFetch;}
+  const payload=await result.json();
+  assert.equal(result.status,200);
+  assert.equal(payload.status,"observed");
+  assert.equal(payload.oauthObservation.subjectPresent,true);
+  assert.equal(payload.oauthObservation.cryptographicallyVerified,false);
+  assert.doesNotMatch(JSON.stringify(payload),/private/);
+  assert.match(result.headers.get("cache-control"),/no-store/);
+  assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation=; Max-Age=0/.test(row)));
+  assert.ok(result.headers.getSetCookie().some(row=>/__Host-losp_oidc_observation_session=; Max-Age=0/.test(row)));
+  const denied=await worker.fetch(new Request(request.url,{headers:{Cookie:cookie+
+    "; __Host-losp_oidc_observation_session="+binding}}),env);
+  assert.equal(denied.status,403);
+});
+
+test("the key-source probe runs through the Worker router only for an authenticated admin",async()=>{
+  const sourceDomain="hydra-public.prod.m3.scopelypv.com";
+  const discoveryUrl="https://"+sourceDomain+"/.well-known/openid-configuration";
+  const jwksUrl="https://"+sourceDomain+"/.well-known/jwks.json";
+  const sourceJwk={...jwk,kid:"source-key",alg:"RS256",use:"sig",key_ops:["verify"],ext:true};
+  const previousFetch=globalThis.fetch;const requested=[];
+  globalThis.fetch=async(input,init={})=>{
+    const url=String(input);requested.push(url);
+    if(url.includes("/cdn-cgi/access/certs"))return certs();
+    if(url===discoveryUrl)return Response.json({issuer:"https://"+sourceDomain+"/",
+      authorization_endpoint:"https://"+sourceDomain+"/oauth2/auth",
+      token_endpoint:"https://"+sourceDomain+"/oauth2/token",jwks_uri:jwksUrl,
+      response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]});
+    if(url===jwksUrl)return Response.json({keys:[sourceJwk]});
+    throw Error("unexpected outbound request");
+  };
+  try{
+    const denied=await worker.fetch(new Request(origin+"/admin/api/oauth-observation/key-sources"),envAccess);
+    assert.equal(denied.status,403);
+    assert.deepEqual(requested,[]);
+    const result=await worker.fetch(adminRequest("/admin/api/oauth-observation/key-sources",assertion()),envAccess);
+    const payload=await result.json();
+    assert.equal(result.status,200);assert.equal(payload.status,"available");
+    assert.equal(payload.sourceProbe.discovery.status,"compatible");
+    assert.equal(payload.sourceProbe.jwks.status,"valid");
+    assert.deepEqual(new Set(requested.filter(url=>url.includes(sourceDomain))),
+      new Set([discoveryUrl,jwksUrl]));
+    assert.match(result.headers.get("cache-control"),/no-store/);
+    assert.doesNotMatch(JSON.stringify(payload),/source-key|"n"|"e"|hydra-public|private/);
+  }finally{globalThis.fetch=previousFetch;}
+});
+
+test("OAuth observation entry requires admin Access and requests only existing login scopes",async()=>{
+  const env={...envAccess,SCOPELY_CLIENT_ID:"client-id"};
+  const path="/admin/login/oauth-observation";
+  const denied=await worker.fetch(adminRequest(path,null),env);
+  assert.equal(denied.status,403);
+  const previousFetch=globalThis.fetch;globalThis.fetch=certs;
+  let started;
+  try{started=await worker.fetch(adminRequest(path,assertion()),env);}
+  finally{globalThis.fetch=previousFetch;}
+  assert.equal(started.status,302);
+  const authorize=new URL(started.headers.get("location"));
+  assert.equal(authorize.searchParams.get("scope"),"openid m3p.f.pr.pro");
+  const cookies=started.headers.getSetCookie();
+  assert.ok(cookies.some(value=>value.startsWith("__Host-losp_oauth_observation_return=")));
+  assert.ok(cookies.some(value=>value.startsWith("__Host-losp_oidc_observation_session=")));
+  assert.equal(cookies.some(value=>value.startsWith("__Host-losp_captain_session=")),false);
+});
+
 test("read-only resource list exposes official routes, not custom arbitrary requests",async()=>{
   const r=await adminCatalog();
   const c=await r.json();
@@ -238,10 +319,16 @@ test("admin coverage cannot be accessed with a captain cookie or forged Access h
 test("admin health endpoint reveals only safe hourly aggregate after signed Access authentication",async()=>{
   const env=apiEnv();
   const stamp=new Date().toISOString();
+  const expiry=new Date(Date.now()+3600000).toISOString();
   env.CAPTAIN_BUCKET.get=async(key)=>{
     assert.equal(key,"oauth-monitoring/v1/last-refresh-check.json");
     return {text:async()=>JSON.stringify({version:1,checkedAt:stamp,status:"ok",
-      checked:8,rotated:3,failed:0,
+      checked:8,rotated:3,failed:0,oauthObservation:{version:1,status:"available",
+        observedAt:stamp,expiresAt:expiry,successfulRefreshes:2,
+        idTokenPresent:1,idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,
+        unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+        signatureVerified:1,identityValidated:1,validationFailed:0,validationUnavailable:0,
+        algorithms:{RS256:1,PS256:0,ES256:0}},
       accessToken:"PRIVATE_ACCESS_TOKEN",refreshToken:"PRIVATE_REFRESH_TOKEN",
       playerName:"Captain Alpha"})};
   };
@@ -250,7 +337,14 @@ test("admin health endpoint reveals only safe hourly aggregate after signed Acce
   assert.equal(ok.status,200);
   assert.match(ok.headers.get("cache-control"),/no-store/);
   const parsed=await ok.json();
-  assert.deepEqual(parsed,{status:"ok",checkedAt:stamp,checked:8,failed:0,rotated:3});
+  assert.deepEqual(parsed,{status:"ok",checkedAt:stamp,checked:8,failed:0,rotated:3,
+    oauthObservation:{status:"available",observedAt:stamp,
+      expiresAt:expiry,successfulRefreshes:2,idTokenPresent:1,
+      idTokenAbsent:1,jwtReadable:1,issPresent:1,subPresent:1,unknownFormats:0,
+      unknownAlgorithms:0,observationUnavailable:0,
+      cryptographicValidation:{status:"available",signatureVerified:1,
+        identityValidated:1,validationFailed:0,validationUnavailable:0},
+      algorithms:{RS256:1,PS256:0,ES256:0}}});
   assert.doesNotMatch(JSON.stringify(parsed),/PRIVATE_|Captain Alpha/);
   const denied=await handleAdmin(adminRequest(endpoint),env,certs);
   assert.equal(denied.status,403);
@@ -264,6 +358,20 @@ test("admin health monitoring does not fabricate historical rotations",async()=>
   env.CAPTAIN_BUCKET.get=async()=>({text:async()=>JSON.stringify({version:1,
     checkedAt:new Date().toISOString(),status:"ok",checked:1,rotated:2,failed:0})});
   assert.equal((await adminRefreshCron(env)).status,503);
+});
+
+test("expired aggregate OAuth observations are unavailable without exposing stale counts",async()=>{
+  const env=apiEnv();
+  const observedAt=new Date(Date.now()-25*60*60*1000).toISOString();
+  env.CAPTAIN_BUCKET.get=async()=>({text:async()=>JSON.stringify({version:1,
+    checkedAt:observedAt,status:"ok",checked:1,failed:0,rotated:1,
+    oauthObservation:{version:1,status:"available",observedAt,
+      expiresAt:new Date(Date.parse(observedAt)+24*60*60*1000).toISOString(),successfulRefreshes:1,
+      idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
+      unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+      algorithms:{RS256:1,PS256:0,ES256:0}}})});
+  const report=await (await adminRefreshCron(env)).json();
+  assert.deepEqual(report.oauthObservation,{status:"unavailable",reason:"expired"});
 });
 
 test("admin session list exposes refresh dates and counts but no token",async()=>{

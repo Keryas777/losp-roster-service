@@ -8,7 +8,7 @@ import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {GUEST_APPROVAL_KEY} from "../src/guest-alliance-approvals.js";
 import {CONNECTED_ALLIANCE_PREFIX} from "../src/connected-alliance-index.js";
 import {BATCH_PREFIX,BATCH_MAX_AGE_MS} from "../src/private-roster-batches.js";
-import {rosterAttemptKey,rosterCooldownKey,rosterAttemptRecord}
+import {rosterAttemptKey,rosterCooldownKey,rosterAttemptRecord,verifiedRosterAttempt}
   from "../src/roster-auto-diagnostics.js";
 
 const origin="https://losp-roster-service.deliriousfan7.workers.dev";
@@ -474,4 +474,15 @@ test("admin R2 controls use clean guest names in buttons and statuses",async()=>
   assert.equal(js.split("plainAllianceName(alliance.name)").length-1,4,
     "Manual action, auto recovery and their statuses must share the formatter");
   assert.doesNotMatch(js,/String\(alliance\.name\)\.replace\(/);
+});
+
+
+test("full roster mode diagnostics retain 44 and 300 request attempts",()=>{
+ const slot={campaign:"2026-10-21-am",stamp:"2026-10-21T03:00Z"};
+ for(const count of [24,44,300]){
+  const record=rosterAttemptRecord(slot,"request-budget",409,count);
+  assert.equal(verifiedRosterAttempt(record,now).requests,count);
+ }
+ assert.throws(()=>rosterAttemptRecord(slot,"complete",200,301));
+ assert.equal(verifiedRosterAttempt({...rosterAttemptRecord(slot,"complete",200,300),requests:301},now),null);
 });

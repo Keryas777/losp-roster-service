@@ -7,7 +7,6 @@ import { renderLiveRosterViewer } from "./roster-viewer.js";
 import { discoverAlliance, readAllianceCoverage } from "./alliance-coverage.js";
 import {registerConnectedAlliance,saveConnectedAlliance,removeConnectedAlliance} from "./connected-alliance-index.js";
 import {captureConnectedPersonalRoster} from "./connected-personal-rosters.js";
-import {attachOAuthObservationCookie} from "./oauth-identity-observation.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const COOKIE="__Host-losp_captain_session";
@@ -78,9 +77,8 @@ export async function handleCaptainSession(request,env){
   if(!id)return response({status:"disconnected"});
   try{
     const s=await coordinate(env,await captainSessionKey(id),"status");
-    let result=response({status:s.status==="active"?"connected":
+    const result=response({status:s.status==="active"?"connected":
       ["absent","revoked","reconnect-required"].includes(s.status)?"disconnected":"temporarily-unavailable"});
-    if(s.oauthObservation)result=await attachOAuthObservationCookie(result,s.oauthObservation,env,id);
     return s.status==="active"?renewBrowserCookie(result,id):result;
   }catch{return response({status:"temporarily-unavailable"},503);}
 }
@@ -190,10 +188,7 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
     if(!card.ok || !coverage.ok)
       return response({status:"alliance-unavailable"},503);
     // Refresh directory entry when a player has changed alliances.
-    // The existing /alliance/members request already proves exactly one
-    // isSelf row. Persist only its keyed tag in the current session index.
-    try{await saveConnectedAlliance(env,await captainSessionKey(id),
-      {...card,selfMemberId:coverage._selfMemberId});}catch{}
+    try{await saveConnectedAlliance(env,await captainSessionKey(id),card);}catch{}
     const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>
       ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     const html='<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
@@ -222,6 +217,11 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
 export async function renewCaptainGrants(env){
   if(!captainConfigReady(env))return {status:"disabled",checked:0};
   let cursor,checked=0,failed=0,rotated=0,more=true;
+  const oauthObservation={status:"unavailable",reason:"no-natural-renewals",
+    successfulRefreshes:0,idTokenPresent:0,idTokenAbsent:0,jwtReadable:0,
+    issPresent:0,subPresent:0,unknownFormats:0,unknownAlgorithms:0,
+    signatureVerified:0,identityValidated:0,validationFailed:0,validationUnavailable:0,
+    algorithms:{RS256:0,PS256:0,ES256:0},observationUnavailable:0};
   // Capped per run; refresh only the encrypted token material, never rosters.
   for(let page=0;page<8 && more;page++){
     const batch=await env.CAPTAIN_BUCKET.list({
@@ -234,12 +234,31 @@ export async function renewCaptainGrants(env){
         const s=await coordinate(env,item.key,"refresh");
         if(s.status==="retry-later")failed++;
         if(s.rotated===true && s.status==="active"){
-          rotated++;
+          rotated++;oauthObservation.successfulRefreshes++;
+          const observed=s.oauthObservation;
+          if(observed?.available!==true)oauthObservation.observationUnavailable++;
+          else if(observed.present===false)oauthObservation.idTokenAbsent++;
+          else if(observed.present===true){
+            oauthObservation.idTokenPresent++;
+            if(observed.cryptographicallyVerified===true)oauthObservation.signatureVerified++;
+            if(observed.verificationStatus==="verified")oauthObservation.identityValidated++;
+            else if(observed.verificationStatus==="invalid")oauthObservation.validationFailed++;
+            else oauthObservation.validationUnavailable++;
+            if(observed.format==="jwt"){
+              oauthObservation.jwtReadable++;
+              if(observed.iss)oauthObservation.issPresent++;
+              if(observed.sub)oauthObservation.subPresent++;
+              if(observed.algorithm&&Object.hasOwn(oauthObservation.algorithms,observed.algorithm))
+                oauthObservation.algorithms[observed.algorithm]++;
+              if(observed.algorithmUnknown===true)oauthObservation.unknownAlgorithms++;
+            }else oauthObservation.unknownFormats++;
+          }else oauthObservation.observationUnavailable++;
         }
       }catch{failed++;}
     }
     more=!!batch.truncated && !!batch.cursor;
     cursor=batch.cursor;
   }
-  return {status:failed?"partial":"ok",checked,failed,rotated};
+  if(oauthObservation.successfulRefreshes>0){oauthObservation.status="available";delete oauthObservation.reason;}
+  return {status:failed?"partial":"ok",checked,failed,rotated,oauthObservation};
 }

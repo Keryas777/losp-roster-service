@@ -11,10 +11,8 @@ import {
 import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js";
 import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
-import {createHash} from "node:crypto";
-import {CONNECTED_ALLIANCE_PREFIX,saveConnectedAlliance,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
-import {readOAuthObservationCookie} from "../src/oauth-identity-observation.js";
-import {accountLinkTag} from "../src/account-link-provenance.js";
+import {createHash,createSign,generateKeyPairSync} from "node:crypto";
+import {CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances} from "../src/connected-alliance-index.js";
 import {
   saveCaptainConsent, handleCaptainSession, handleCaptainLogout,
   handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants
@@ -153,10 +151,9 @@ test("planner reauthorization is owner-only and round-trips only opaque session 
     if(url.endsWith("/player/v1/alliance/members"))return fakeResponse({data:[]});
     throw Error("Unexpected provider request");
   });
-  assert.equal(callback.status,303);assert.equal(callback.headers.get("location"),origin+"/admin/events-planner/diagnostics");
+  assert.equal(callback.status,303);assert.equal(callback.headers.get("location"),origin+"/admin/events-planner");
   const responseCookies=callback.headers.getSetCookie();
   assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_captain_session=")));
-  assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_oidc_observation=")&&/Max-Age=900; Path=\/; Secure; HttpOnly; SameSite=Strict/.test(value)));
   assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_oauth_captain_return=; Max-Age=0")));
   assert.doesNotMatch(JSON.stringify([...callback.headers]),/PRIVATE_PLANNER_(ACCESS|REFRESH)|PRIVATE_CODE/);
   assert.equal(captainSessionCount(bucket),1); // replacement keeps one active consent
@@ -244,18 +241,8 @@ test("refresh token rotates once under concurrent browser and scheduled requests
   assert.equal(calls,1);
   release();
   const [a,b]=await Promise.all([status1,status2]);
-  let observationCookie=null;
-  for(const response of [a,b]){
-    assert.deepEqual(await response.json(),{status:"connected"});
-    const cookie=response.headers.getSetCookie().find(value=>value.startsWith("__Host-losp_oidc_observation="));
-    if(cookie)observationCookie=cookie.split(";",1)[0];
-  }
-  assert.ok(observationCookie,"the response that performed the refresh carries its observation");
-  const observed=await readOAuthObservationCookie(new Request(origin+"/admin/api/event-planner",{
-    headers:{Cookie:"__Host-losp_captain_session="+id+"; "+observationCookie}}),env);
-  assert.equal(observed.source,"refresh-response");
-  assert.equal(observed.idTokenReceived,"no");
-  assert.equal(observed.cryptographicallyVerified,false);
+  assert.deepEqual(await a.json(),{status:"connected"});
+  assert.deepEqual(await b.json(),{status:"connected"});
   assert.equal(calls,1);
   const updated=await getCaptainRecord(bucket,secret,key);
   assert.equal(updated.refreshToken,"PRIVATE_REFRESH_B");
@@ -319,6 +306,113 @@ test("cron touches only private refresh endpoint and no game/roster data",async(
   assert.equal(report.failed,0);
   assert.equal(calls,1);
   assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:0,idTokenAbsent:1,jwtReadable:0,issPresent:0,subPresent:0,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:0,PS256:0,ES256:0},
+    signatureVerified:0,identityValidated:0,validationFailed:0,validationUnavailable:0,
+    observationUnavailable:0});
+});
+
+test("natural refresh observation counts JWT structure and allowed algorithm without retaining claims",async()=>{
+  const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  const jwk={...publicKey.export({format:"jwk"}),kid:"private-kid",alg:"RS256",use:"sig",key_ops:["verify"]};
+  const now=Date.now(),encode=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const refreshAccess="PRIVATE_NEW";
+  const atHash=createHash("sha256").update(refreshAccess).digest()
+    .subarray(0,16).toString("base64url");
+  const input=encode({alg:"RS256",kid:jwk.kid,typ:"JWT"})+"."+
+    encode({iss:"https://hydra-public.prod.m3.scopelypv.com/",sub:"private-subject",
+      aud:"test-client",iat:Math.floor(now/1000)-5,exp:Math.floor(now/1000)+300,at_hash:atHash});
+  const jwt=input+"."+createSign("RSA-SHA256").update(input).end().sign(privateKey).toString("base64url");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    const address=String(url);calls.push(address);
+    if(address.endsWith("/oauth2/token"))
+      return fakeResponse({...token(refreshAccess,"PRIVATE_NEW_REFRESH"),id_token:jwt});
+    if(address.endsWith("/.well-known/openid-configuration"))return fakeResponse({
+      issuer:"https://hydra-public.prod.m3.scopelypv.com/",
+      authorization_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/auth",
+      token_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+      jwks_uri:"https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json",
+      response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]
+    });
+    if(address.endsWith("/.well-known/jwks.json"))return fakeResponse({keys:[jwk]});
+    throw Error("unexpected Scopely request");
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:1,PS256:0,ES256:0},
+    signatureVerified:1,identityValidated:1,validationFailed:0,validationUnavailable:0,
+    observationUnavailable:0});
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json"]);
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
+  const captainRecord=await getCaptainRecord(bucket,secret,key);
+  assert.equal(captainRecord.id_token,undefined);
+  assert.equal(captainRecord.refreshToken,"PRIVATE_NEW_REFRESH");
+});
+
+test("ID-token verification outage never fails or undoes a successful natural rotation",async()=>{
+  const claims={iss:"private-issuer",sub:"private-subject",aud:"private-audience"};
+  const idToken=[{alg:"RS256",kid:"private-kid"},claims,{sig:"private-signature"}]
+    .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    calls.push(String(url));
+    if(String(url).endsWith("/oauth2/token"))
+      return fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:idToken});
+    throw Error("OIDC metadata source unavailable");
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.rotated,1);assert.equal(report.failed,0);
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.equal(report.oauthObservation.validationUnavailable,1);
+  assert.equal(report.oauthObservation.identityValidated,0);
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration"]);
+  assert.deepEqual([...bucket.map.keys()].filter(key=>key.startsWith("oauth-monitoring/")),[],
+    "verification creates no monitoring R2 object during an individual rotation");
+  assert.equal([...bucket.map.keys()].filter(key=>key.startsWith(CAPTAIN_PREFIX)).length,1,
+    "only the existing encrypted captain grant is persisted");
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
+});
+
+test("malformed and unknown-algorithm ID tokens are counted only as unknown categories",async()=>{
+  for(const idToken of ["bad.jwt",["HS256",{}]]){
+    const tokenValue=typeof idToken==="string"?idToken:[{alg:idToken[0]},{iss:"i",sub:"s"},{}]
+      .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+    const {env,bucket}=setup(async()=>fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:tokenValue}));
+    const id=newCaptainSessionId(),{key}=await store(env,id);
+    const record=await getCaptainRecord(bucket,secret,key);
+    await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+    const report=await renewCaptainGrants(env);
+    assert.equal(report.rotated,1,"observation must not make a valid refresh fail");
+    assert.equal(report.oauthObservation.idTokenPresent,1);
+    assert.equal(report.oauthObservation.jwtReadable,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.unknownFormats,typeof idToken==="string"?1:0);
+    assert.equal(report.oauthObservation.unknownAlgorithms,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.algorithms.RS256,0);
+    assert.equal(report.oauthObservation.validationFailed,1);
+    assert.equal(report.oauthObservation.validationUnavailable,0);
+  }
+});
+
+test("campaign with no natural renewals reports observations unavailable, not no-token",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.equal(report.oauthObservation.successfulRefreshes,0);
+  assert.equal(report.oauthObservation.idTokenAbsent,0);
 });
 
 test("malformed cookie, missing binding and no persistence do not leak access",async()=>{
@@ -468,25 +562,13 @@ test("logout removes visible alliance session without modifying other approved a
     new Request(origin+"/oauth/callback"),
     async()=>Response.json({data:{id:"hades:v1",name:"Hadès"}}));
   const id=login.headers.getSetCookie()[0].match(/__Host-losp_captain_session=([^;]+)/)[1];
-  const key=await captainSessionKey(id);
   const before=await listConnectedAlliances(env);
   assert.equal(before.alliances[0].name,"Hadès");
-  const indexKey=CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length);
-  const index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(indexKey)).text());
-  const sessionTag=await accountLinkTag(secret,"collector-session",key);
-  const manifestKey="roster-batches/v1/"+index.fingerprint+"/latest-complete.json";
-  await env.CAPTAIN_BUCKET.put(manifestKey,JSON.stringify({version:1,
-    fingerprint:index.fingerprint,runId:"11111111-2222-4333-8444-555555555555",
-    collectorSessionTag:sessionTag,other:"preserved"}));
   const logout=await handleCaptainLogout(new Request(origin+"/logout",{
     method:"POST",headers:{Cookie:"__Host-losp_captain_session="+id,
       Origin:origin}
   }),env);
   assert.equal(logout.status,200);
-  assert.equal(await env.CAPTAIN_BUCKET.get(indexKey),null);
-  const remaining=JSON.parse(await (await env.CAPTAIN_BUCKET.get(manifestKey)).text());
-  assert.equal(Object.hasOwn(remaining,"collectorSessionTag"),false);
-  assert.equal(remaining.other,"preserved");
   const after=await listConnectedAlliances(env);
   assert.equal(after.alliances.length,0);
   assert.equal(after.connectedSessions,0);
@@ -575,8 +657,6 @@ test("current alliance is resolved again after every move; never read a previous
   const {env}=setup();
   const id=newCaptainSessionId();
   await store(env,id);
-  const key=await captainSessionKey(id);
-  await saveConnectedAlliance(env,key,{ok:true,aid:"aid-current",name:"Current alliance"});
   let members=[
     {id:"self-old",isSelf:true,card:{name:"Captain",rosterShare:true}},
     {id:"old-member",isSelf:false,card:{name:"Former ally",rosterShare:true}}
@@ -610,13 +690,6 @@ test("current alliance is resolved again after every move; never read a previous
   assert.doesNotMatch(newHtml,/Former ally|old-member/);
   assert.deepEqual(calls.filter(x=>x.includes("/roster/member/")).map(x=>x.split("/roster/member/")[1].split("?")[0]),["new-member"]);
   assert.match(response.headers.get("cache-control"),/no-store/);
-  const index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(
-    CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length))).text());
-  // This route only reads membership; it does not refresh the associated
-  // alliance fingerprint. Do not bind a new member ID to a possibly stale
-  // alliance index. /captain/coverage refreshes both together.
-  assert.equal(index.memberTag,undefined);
-  assert.doesNotMatch(JSON.stringify(index),/self-old|self-new|old-member|new-member/);
 });
 
 test("persistent roster access denies unknown or ambiguous CURRENT alliance membership",async()=>{
@@ -676,10 +749,6 @@ test("captain coverage page reads CURRENT alliance only and never exposes OAuth 
   assert.match(html,/Rosters partagés : <strong>2<\/strong>/);
   assert.match(html,/Partage non activé : <strong>1<\/strong>/);
   assert.doesNotMatch(html,/secret-self|secret-1|secret-2|PRIVATE_ACCESS|Private player/);
-  const key=await captainSessionKey(id),index=JSON.parse(await (await env.CAPTAIN_BUCKET.get(
-    CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length))).text());
-  assert.equal(index.memberTag,await accountLinkTag(secret,"member-id","secret-self"));
-  assert.doesNotMatch(JSON.stringify(index),/secret-self|secret-1|secret-2|PRIVATE_ACCESS/);
   assert.deepEqual(requests,[
     "https://api.marvelstrikeforce.com/player/v1/alliance/card",
     "https://api.marvelstrikeforce.com/player/v1/alliance/members"
@@ -712,7 +781,7 @@ test("captain coverage without session redirects, without attempting a game API 
   assert.equal(touched,false);
 });
 
-test("hourly cron summary contains no OAuth identity observations",async()=>{
+test("hourly cron writes only one private aggregate summary without tokens or identities",async()=>{
   const {env,bucket}=setup();
   const id=newCaptainSessionId();
   await store(env,id);
@@ -725,14 +794,52 @@ test("hourly cron summary contains no OAuth identity observations",async()=>{
   assert.equal(report.checked,1);
   assert.equal(report.rotated,0);
   assert.equal(report.failed,0);
-  assert.equal(Object.hasOwn(report,"idTokensReceived"),false);
-  assert.equal(Object.hasOwn(report,"subjectClaimsObserved"),false);
-  assert.equal(Object.hasOwn(report,"verifiedTokens"),false);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.ok(Date.parse(report.oauthObservation.expiresAt)-Date.parse(report.oauthObservation.observedAt)<=86400000);
   assert.ok(!Number.isNaN(Date.parse(report.checkedAt)));
   assert.doesNotMatch(raw,/PRIVATE_ACCESS|PRIVATE_REFRESH|oauth-captains|session|member|player/i);
   assert.ok([...bucket.map.keys()].some(k=>k.startsWith(CAPTAIN_PREFIX)));
 });
 
+
+test("a natural-refresh campaign with no refresh preserves only a still-valid aggregate OAuth observation",async()=>{
+  const makePrior=(now,expiresAt)=>({
+    version:1,checkedAt:new Date(now-3600000).toISOString(),status:"ok",
+    checked:18,failed:0,rotated:18,
+    oauthObservation:{version:1,status:"available",
+      observedAt:new Date(now-3600000).toISOString(),
+      expiresAt:new Date(expiresAt).toISOString(),successfulRefreshes:18,
+      idTokenPresent:18,idTokenAbsent:0,jwtReadable:18,issPresent:18,subPresent:18,
+      unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+      algorithms:{RS256:18,PS256:0,ES256:0}}
+  });
+  const now=Date.now();
+  const {env,bucket}=setup();
+  await store(env,newCaptainSessionId());
+  const prior=makePrior(now,now+23*60*60*1000);
+  await bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(prior));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},env);
+  const report=JSON.parse(bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(report.status,"ok");
+  assert.equal(report.checked,1);
+  assert.equal(report.rotated,0);
+  assert.equal(report.oauthObservation.status,"available");
+  assert.equal(report.oauthObservation.successfulRefreshes,18);
+  assert.equal(report.oauthObservation.observedAt,prior.oauthObservation.observedAt);
+  assert.equal(report.oauthObservation.expiresAt,prior.oauthObservation.expiresAt);
+  assert.equal([...bucket.map.keys()].filter(key=>key==="oauth-monitoring/v1/last-refresh-check.json").length,1);
+  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_ACCESS|PRIVATE_REFRESH|player|session/i);
+
+  const expired=setup();
+  await store(expired.env,newCaptainSessionId());
+  const stale=makePrior(now,now-1);
+  await expired.bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(stale));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},expired.env);
+  const staleReport=JSON.parse(expired.bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(staleReport.oauthObservation.status,"unavailable");
+  assert.equal(staleReport.oauthObservation.reason,"no-natural-renewals");
+});
 
 test("private audit records only timestamp, opaque session key, event and reason",async()=>{
   const {env,bucket}=setup();

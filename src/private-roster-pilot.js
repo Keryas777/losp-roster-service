@@ -3,8 +3,8 @@
 import {CAPTAIN_PREFIX,validCaptainKey,captainConfigReady} from "./captain-vault.js";
 import {discoverAlliance,listCaptainSessionKeys} from "./alliance-coverage.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
+import {CONNECTED_ALLIANCE_PREFIX,saveConnectedAlliance} from "./connected-alliance-index.js";
 import {collectAllianceRosterSample} from "./roster-collector.js";
-import {accountLinkTag} from "./account-link-provenance.js";
 
 export const ROSTER_PILOT_PREFIX="roster-pilot/v1/latest/";
 export const ROSTER_PILOT_MAX_AGE_MS=7*24*60*60*1000;
@@ -35,10 +35,6 @@ async function accessToken(env,key){
 export function approvedFingerprint(approval,fp){
   return approval.status==="configured"&&approval.alliances.some(a=>a.fingerprint===fp);
 }
-async function collectorSessionTag(env,key){
-  try{return await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
-    "collector-session",key);}catch{return null;}
-}
 // The hint contains only an opaque hashed R2 session key, never an OAuth token.
 // We always recheck Scopely membership before trusting a cached account hint.
 export async function chooseAccount(env,requested,fetchImpl){
@@ -49,35 +45,65 @@ export async function chooseAccount(env,requested,fetchImpl){
     if(obj){const value=JSON.parse(await obj.text());
       if(validCaptainKey(value?.key))hint=value.key;}
   }catch{}
-  if(hint){
-    const token=await accessToken(env,hint).catch(()=>null);
-    if(token){
-      const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});probes++;
-      if(current.ok&&await fingerprint(current.aid)===requested)
-        return {status:"ok",token,aid:current.aid,name:current.name,
-          sourcePayload:current.sourcePayload,discoveryRequests:probes,
-          collectorSessionTag:await collectorSessionTag(env,hint)};
+  const tried=new Set();
+  let transient=null;
+  async function probe(key){
+    if(tried.has(key))return null;
+    tried.add(key);
+    const token=await accessToken(env,key).catch(()=>null);
+    if(!token){transient??="session-unavailable";return null;}
+    if(typeof fetchImpl.remainingRequests==="function"&&fetchImpl.remainingRequests()<=0){
+      transient="request-budget";return null;
     }
-    try{await env.CAPTAIN_BUCKET.delete(hintKey);}catch{}
+    const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});
+    probes++;
+    if(!current.ok){
+      transient=current.status==="rate-limited"?"rate-limited":transient||current.status;
+      return null;
+    }
+    try{await saveConnectedAlliance(env,key,current);}catch{}
+    if(await fingerprint(current.aid)!==requested){
+      // Only a successful membership check can invalidate the hint.
+      if(key===hint)try{await env.CAPTAIN_BUCKET.delete(hintKey);}catch{}
+      return null;
+    }
+    try{await env.CAPTAIN_BUCKET.put(hintKey,JSON.stringify({version:1,key}),{
+      httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
+    });}catch{}
+    return {status:"ok",token,aid:current.aid,name:current.name,
+      sourcePayload:current.sourcePayload,discoveryRequests:probes};
+  }
+  if(hint){
+    const result=await probe(hint);
+    if(result)return result;
+    if(transient==="rate-limited")return {status:transient};
   }
   const keys=await listCaptainSessionKeys(env.CAPTAIN_BUCKET);
+  const indexed=[];
+  // Directory entries are only ordering hints, never authorization.
   for(const key of keys){
-    if(key===hint)continue;
-    const token=await accessToken(env,key).catch(()=>null);
-    if(!token)continue;
-    const current=await discoverAlliance(token,fetchImpl,{includeSourcePayload:true});probes++;
-    if(!current.ok)continue;
-    if(await fingerprint(current.aid)===requested){
-      try{await env.CAPTAIN_BUCKET.put(hintKey,
-        JSON.stringify({version:1,key}),{
-          httpMetadata:{contentType:"application/json",cacheControl:"no-store"}
-        });}catch{}
-      return {status:"ok",token,aid:current.aid,name:current.name,
-        sourcePayload:current.sourcePayload,discoveryRequests:probes,
-        collectorSessionTag:await collectorSessionTag(env,key)};
-    }
+    if(tried.has(key))continue;
+    try{
+      const object=await env.CAPTAIN_BUCKET.get(CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length));
+      if(!object||object.size>1024)continue;
+      const raw=await object.text();
+      if(raw.length>1024)continue;
+      const item=JSON.parse(raw),observed=Date.parse(item.observedAt),now=Date.now();
+      if(item.version===1&&item.fingerprint===requested&&
+         Number.isFinite(observed)&&observed<=now&&observed>=now-7*86400000)
+        indexed.push({key,observed});
+    }catch{}
   }
-  return {status:"approved-alliance-unavailable"};
+  indexed.sort((a,b)=>b.observed-a.observed);
+  for(const key of [...indexed.map(item=>item.key),...keys]){
+    if(tried.has(key))continue;
+    if(typeof fetchImpl.remainingRequests==="function"&&fetchImpl.remainingRequests()<=0)
+      return {status:"request-budget"};
+    const result=await probe(key);
+    if(result)return result;
+    if(transient==="rate-limited")return {status:transient};
+  }
+  return {status:transient||"approved-alliance-unavailable"};
 }
 async function collectPilot(env,selected,fp,fetchImpl,now){
   // Each pilot gathers exactly one already-shared OTHER member.

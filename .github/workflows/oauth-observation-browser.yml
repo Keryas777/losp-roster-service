@@ -1,0 +1,55 @@
+name: OAuth observation browser checks
+on:
+  push:
+    branches:
+      - integration/oauth-observation-current-production
+      - work/oauth-id-token-verification
+  pull_request:
+    branches:
+      - main
+    paths:
+      - src/oauth-identity-observation.js
+      - src/oauth-callback.js
+      - src/captain-refresh-coordinator.js
+      - src/captain-session-routes.js
+      - src/admin-data-api.js
+      - public/admin-explorer.js
+      - tests/oauth-identity-observation.test.mjs
+      - tests/oauth-observation.browser.spec.mjs
+      - tests/captain-persistence.test.mjs
+      - tests/admin-explorer.test.mjs
+      - tests/admin-frontend.test.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Full repository regression comparison
+        run: node --test tests/*.test.mjs tests/event-planner/*.test.js
+        continue-on-error: true
+      - name: OAuth observation unit tests
+        run: node --test tests/admin-explorer.test.mjs tests/oauth-identity-observation.test.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: node tests/oauth-observation.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}

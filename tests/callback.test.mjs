@@ -19,8 +19,12 @@ function checkRedirect(res, result) {
   assert.equal(res.headers.get("location"), origin + "/oauth/status?result=" + result);
   assert.equal(res.headers.get("referrer-policy"), "no-referrer");
   assert.equal(res.headers.get("cache-control"), "no-store");
-  assert.equal(res.headers.getSetCookie().length, 2);
-  for (const entry of res.headers.getSetCookie()) {
+  const cookies=res.headers.getSetCookie();
+  assert.equal(cookies.filter(entry=>
+    /^(?:__Host-losp_oauth_state|__Host-losp_oauth_verifier)=;/.test(entry)).length,2);
+  assert.ok(cookies.every(entry=>
+    /^(?:__Host-losp_oauth_state|__Host-losp_oauth_verifier|__Host-losp_oauth_observation_return|__Host-losp_oidc_observation)=/.test(entry)));
+  for (const entry of cookies) {
     assert.match(entry, /Max-Age=0; Path=\/; Secure; HttpOnly; SameSite=Lax/);
   }
 }
@@ -107,6 +111,42 @@ test("OAuth refusal with matching state performs no token exchange", async () =>
     client,
     async () => { throw Error("must not exchange"); }
   ), "denied");
+});
+
+test("observation flow reports only whitelisted provider error categories", async () => {
+  const observationCookie="; __Host-losp_oauth_observation_return="+state;
+  for (const [providerError, expected] of [
+    ["access_denied","access_denied"], ["invalid_scope","invalid_scope"],
+    ["invalid_request","invalid_request"], ["unauthorized_client","unauthorized_client"],
+    ["unsupported_response_type","unsupported_response_type"], ["server_error","server_error"],
+    ["temporarily_unavailable","temporarily_unavailable"],
+    ["login_required","login_required"], ["consent_required","consent_required"],
+    ["interaction_required","interaction_required"],
+    ["account_selection_required","account_selection_required"],
+    ["invalid_request_object","invalid_request_object"], ["invalid_request_uri","invalid_request_uri"],
+    ["request_not_supported","request_not_supported"],
+    ["request_uri_not_supported","request_uri_not_supported"],
+    ["registration_not_supported","registration_not_supported"],
+    ["request_forbidden","request_forbidden"], ["PRIVATE_ERROR","other"]
+  ]) {
+    const response=await handleCallback(cb("state="+state+"&error="+providerError+
+      "&error_description=PRIVATE_DESCRIPTION",{headers:{Cookie:cookie+observationCookie}}),
+      client,async()=>{throw Error("must not exchange");});
+    checkRedirect(response,"observation-provider-"+expected);
+    assert.doesNotMatch(response.headers.get("location"),/PRIVATE|error_description/);
+  }
+});
+
+test("observation flow identifies transaction and missing-code failures", async () => {
+  const observationCookie="; __Host-losp_oauth_observation_return="+state;
+  const invalidState=await handleCallback(cb("state="+"z".repeat(43)+"&code=private-code",{
+    headers:{Cookie:cookie+observationCookie}
+  }),client,async()=>{throw Error("must not exchange");});
+  checkRedirect(invalidState,"observation-state-invalid");
+  const missingCode=await handleCallback(cb("state="+state,{
+    headers:{Cookie:cookie+observationCookie}
+  }),client,async()=>{throw Error("must not exchange");});
+  checkRedirect(missingCode,"observation-code-missing");
 });
 
 test("missing code or oversized code are rejected without exchange", async () => {

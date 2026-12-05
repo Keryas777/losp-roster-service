@@ -241,3 +241,39 @@ export async function handleConnectedAlliances(request,env,fetchImpl=fetch){
     return response(data,data.status==="ok"?200:503);
   }catch{return response({status:"unavailable"},503);}
 }
+
+// Public scope contains only already-public alliance labels / bound keys.
+// No provider calls, token refresh, session identifiers or fingerprints.
+export async function publicCollectableAlliances(request,env,now=Date.now()){
+  const headers={"Access-Control-Allow-Origin":"*","Cache-Control":"no-store",
+    "X-Content-Type-Options":"nosniff"};
+  const reply=(body,status=200)=>Response.json(body,{status,headers});
+  if(request.method!=="GET")return reply({status:"method-not-allowed"},405);
+  if(new URL(request.url).search)return reply({status:"invalid-query"},400);
+  try{
+    if(!captainConfigReady(env))throw Error("unavailable");
+    const bucket=env.CAPTAIN_BUCKET;
+    const [keys,losp,guests]=await Promise.all([
+      listCaptainSessionKeys(bucket),readApproval(env),readGuestApprovals(env)]);
+    if(losp.status==="invalid-registry"||guests.status==="invalid-registry")
+      throw Error("invalid-registry");
+    const approved=new Map(losp.alliances.map(a=>[a.fingerprint,{name:a.name}]));
+    for(const a of guests.alliances)
+      if(a.allianceKey&&!approved.has(a.fingerprint))
+        approved.set(a.fingerprint,{allianceKey:a.allianceKey});
+    const found=new Map();
+    for(let i=0;i<keys.length;i+=5){
+      await Promise.all(keys.slice(i,i+5).map(async key=>{
+        const active=await getCaptainRecord(bucket,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,now);
+        if(!active)return;
+        const item=await readIndexed(bucket,key);
+        if(!item||Date.parse(item.observedAt)>now||
+           Date.parse(item.observedAt)<now-7*86400000)
+          throw Error("unresolved-active-session");
+        if(approved.has(item.fingerprint))
+          found.set(item.fingerprint,approved.get(item.fingerprint));
+      }));
+    }
+    return reply({status:"ok",version:1,alliances:[...found.values()]});
+  }catch{return reply({status:"unavailable"},503);}
+}

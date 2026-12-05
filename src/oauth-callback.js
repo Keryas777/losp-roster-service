@@ -14,7 +14,7 @@ import { discoverAlliance } from "./alliance-coverage.js";
 import { readApproval } from "./roster-sync-preflight.js";
 import { ALLIANCE_SCOPE_PROBES, auditAllianceScopeProbe, renderAllianceScopeProbe } from "./alliance-scope-probes.js";
 import { getPlayerCard, showEphemeralPlayerCard } from "./player-card.js";
-import { observeIdToken, attachOAuthObservationCookie } from "./oauth-identity-observation.js";
+import { verifyIdToken, observeProviderAuthorizationError, attachOAuthObservationCookie } from "./oauth-identity-observation.js";
 
 // First OAuth callback validation: tokens are deliberately not persisted.
 // This allows an end-to-end authorization test without a token database.
@@ -40,11 +40,17 @@ function equalStates(left, right) {
   return diff === 0;
 }
 
-function clearOAuthCookies(headers, plannerReturn = false) {
+function clearOAuthCookies(headers, plannerReturn = false,
+  observationFlow = false, keepObservationBinding = false) {
   const attributes = "; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   headers.append("Set-Cookie", COOKIE_STATE + "=" + attributes);
   headers.append("Set-Cookie", COOKIE_VERIFIER + "=" + attributes);
   if(plannerReturn)headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + attributes);
+  if(observationFlow){
+    headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + attributes);
+    if(!keepObservationBinding)
+      headers.append("Set-Cookie", "__Host-losp_oidc_observation_session=" + attributes);
+  }
 }
 
 function backToStatus(result, status = 303) {
@@ -64,6 +70,14 @@ const SAFE_PROVIDER_ERRORS = new Set([
   "invalid_client", "invalid_grant", "invalid_request", "unauthorized_client",
   "unsupported_grant_type", "invalid_scope", "server_error",
   "temporarily_unavailable"
+]);
+const OBSERVATION_PROVIDER_ERRORS = new Set([
+  "access_denied","invalid_scope","invalid_request","unauthorized_client",
+  "unsupported_response_type","server_error","temporarily_unavailable",
+  "login_required","consent_required","interaction_required",
+  "account_selection_required","invalid_request_object","invalid_request_uri",
+  "request_not_supported","request_uri_not_supported","registration_not_supported",
+  "request_forbidden"
 ]);
 
 async function classifyTokenFailure(response) {
@@ -88,6 +102,23 @@ function toBasicAuth(clientId, clientSecret) {
   return "Basic " + btoa(String.fromCharCode(...raw));
 }
 
+async function observationProviderErrorResponse(request,url,env,cookies,error){
+  const observation=observeProviderAuthorizationError(error,
+    url.searchParams.get("error_description"),url.searchParams.get("error_hint"));
+  const category=OBSERVATION_PROVIDER_ERRORS.has(error)?error:"other";
+  const response=backToStatus("observation-provider-"+category);
+  const headers=new Headers(response.headers);
+  headers.append("Set-Cookie","__Host-losp_oauth_observation_return=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax");
+  const cleaned=new Response(response.body,{status:response.status,
+    statusText:response.statusText,headers});
+  try{
+    return await attachOAuthObservationCookie(cleaned,observation,env,
+      readCookie(cookies,"__Host-losp_oidc_observation_session"));
+  }catch{
+    return cleaned;
+  }
+}
+
 export async function handleCallback(request, env, fetchImpl = fetch) {
   if (request.method !== "GET") {
     return new Response("Method Not Allowed", {
@@ -102,6 +133,8 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
   const cookies = request.headers.get("Cookie") || "";
   const expectedState = readCookie(cookies, COOKIE_STATE);
   const verifier = readCookie(cookies, COOKIE_VERIFIER);
+  const observationState = readCookie(cookies, "__Host-losp_oauth_observation_return");
+  const observationAttempt = observationState !== null;
   const suppliedState = url.searchParams.get("state");
   const allianceMode = equalStates(
     readCookie(cookies, "__Host-losp_oauth_alliance_test"), expectedState);
@@ -117,6 +150,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     readCookie(cookies, "__Host-losp_oauth_captain"), expectedState);
   const eventPlannerReturn = captainMode && equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain_return"), expectedState);
+  const oauthObservationReturn = equalStates(observationState, expectedState);
   const scopeProbe = ALLIANCE_SCOPE_PROBES.find(probe =>
     equalStates(readCookie(cookies, probe.cookie), expectedState)) || null;
   const inventoryMode = equalStates(
@@ -134,7 +168,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
 
   // Check CSRF even when Scopely returned a denied-consent error.
   if (!equalStates(expectedState, suppliedState) || !verifier) {
-    return backToStatus("invalid");
+    return backToStatus(observationAttempt ? "observation-state-invalid" : "invalid");
   }
 
   if (url.searchParams.has("error")) {
@@ -146,11 +180,16 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       });
     }
 
+    if(oauthObservationReturn){
+      const error=url.searchParams.get("error");
+      return observationProviderErrorResponse(request,url,env,cookies,error);
+    }
     return backToStatus("denied");
   }
 
   const code = url.searchParams.get("code");
-  if (!code || code.length > 8192) return backToStatus("invalid");
+  if (!code || code.length > 8192)
+    return backToStatus(observationAttempt ? "observation-code-missing" : "invalid");
 
   const clientId = env?.SCOPELY_CLIENT_ID;
   const clientSecret = env?.SCOPELY_CLIENT_SECRET;
@@ -232,6 +271,34 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       return backToStatus("exchange-unexpected-response");
     }
 
+    // This isolated admin flow observes only the normal OAuth token response.
+    // It returns before consent persistence or any Scopely player-data request.
+    if (oauthObservationReturn) {
+      // The one-use observation cookie is SameSite=Strict. End the external
+      // OAuth redirect chain here and let the administrator explicitly open
+      // the same-origin diagnostic, so WebKit can send that cookie safely.
+      const continuation=new Response(`<!doctype html><html lang="fr"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Observation OAuth LoSP</title><p>Authentification terminée.</p>
+        <a href="/admin/api/oauth-observation">Afficher le diagnostic</a></html>`,{status:200,headers:{
+        "Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",
+        "Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex",
+        "Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      }});
+      let observed=continuation;
+      try{
+        const observation=await verifyIdToken(result.id_token,clientId,{fetchImpl,
+          accessToken:result.access_token,code});
+        observed=await attachOAuthObservationCookie(continuation,observation,env,
+          readCookie(cookies,"__Host-losp_oidc_observation_session"));
+      }catch{
+        // Optional observation must never turn a valid OAuth exchange into failure.
+      }
+      const headers=new Headers(observed.headers);
+      clearOAuthCookies(headers,false,true,true);
+      return new Response(observed.body,{status:observed.status,headers});
+    }
+
     // Experimental read-scope authorization test: do not fetch any player or alliance data.
     if (scopeProbe) {
       return renderAllianceScopeProbe(scopeProbe,
@@ -241,7 +308,6 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     // Full captain consent. Persist only after R2 + serialized refresh are
     // explicitly enabled. All old ephemeral diagnostics remain unchanged.
     if (captainMode) {
-      const oauthObservation=observeIdToken(result.id_token);
       const scopeAudit = auditCaptainScopes(result.scope);
       const rosterAllowed = scopeAudit.scopes.find(row =>
         row.scope === "m3p.f.ar.ros")?.granted === true;
@@ -263,16 +329,12 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       }
       if(eventPlannerReturn&&saveToken){
         try{
-          const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner/diagnostics",
+          const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner",
             "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
           const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl);
-          const sessionCookie=saved.headers.getSetCookie().find(value=>
-            value.startsWith("__Host-losp_captain_session="));
-          const sessionId=sessionCookie?.split(";",1)[0].slice("__Host-losp_captain_session=".length);
-          const observed=await attachOAuthObservationCookie(saved,oauthObservation,env,sessionId);
-          const headers=new Headers(observed.headers);
+          const headers=new Headers(saved.headers);
           clearOAuthCookies(headers,true);
-          return new Response(null,{status:observed.status,headers});
+          return new Response(null,{status:saved.status,headers});
         }catch{
           return backToStatus("captain-session-unavailable");
         }
@@ -445,6 +507,32 @@ export function handleOAuthStatus(request) {
       "Autorisation refusée ou annulée",
       "Aucune connexion n'a été enregistrée."
     ],
+    "observation-state-invalid": [
+      "Transaction OAuth invalide",
+      "L’état ou le cookie de transaction ne correspond pas à cette authentification."
+    ],
+    "observation-code-missing": [
+      "Code d’autorisation absent",
+      "Le retour OAuth ne contenait pas de code exploitable."
+    ],
+    "observation-provider-access_denied": ["Erreur OAuth Scopely : access_denied", "Scopely a refusé la demande ou l’accès. Aucun détail brut n’est affiché."],
+    "observation-provider-invalid_scope": ["Erreur OAuth Scopely : invalid_scope", "Scopely a rejeté un scope demandé. Aucun détail brut n’est affiché."],
+    "observation-provider-invalid_request": ["Erreur OAuth Scopely : invalid_request", "Scopely a rejeté la requête d’autorisation. Aucun détail brut n’est affiché."],
+    "observation-provider-unauthorized_client": ["Erreur OAuth Scopely : unauthorized_client", "Scopely n’autorise pas ce client pour la requête."],
+    "observation-provider-unsupported_response_type": ["Erreur OAuth Scopely : unsupported_response_type", "Scopely ne prend pas en charge le type de réponse demandé."],
+    "observation-provider-server_error": ["Erreur OAuth Scopely : server_error", "Scopely a signalé une erreur serveur."],
+    "observation-provider-temporarily_unavailable": ["Erreur OAuth Scopely : temporarily_unavailable", "Scopely indique une indisponibilité temporaire."],
+    "observation-provider-login_required": ["Connexion Scopely requise", "Scopely demande une nouvelle authentification avant de poursuivre."],
+    "observation-provider-consent_required": ["Consentement Scopely requis", "Scopely demande un consentement pour cette requête."],
+    "observation-provider-interaction_required": ["Interaction Scopely requise", "Scopely demande une interaction supplémentaire dans son parcours d’authentification."],
+    "observation-provider-account_selection_required": ["Compte Scopely à sélectionner", "Scopely demande de sélectionner un compte."],
+    "observation-provider-invalid_request_object": ["Requête d’autorisation refusée", "Scopely a refusé la structure de la requête d’autorisation."],
+    "observation-provider-invalid_request_uri": ["Requête d’autorisation refusée", "Scopely a refusé la référence de requête d’autorisation."],
+    "observation-provider-request_not_supported": ["Requête d’autorisation non prise en charge", "Scopely ne prend pas en charge ce mode de requête."],
+    "observation-provider-request_uri_not_supported": ["Référence de requête non prise en charge", "Scopely ne prend pas en charge ce mode de référence."],
+    "observation-provider-registration_not_supported": ["Enregistrement dynamique non pris en charge", "Scopely ne prend pas en charge cette méthode d’enregistrement."],
+    "observation-provider-request_forbidden": ["Requête d’autorisation refusée par Scopely", "Scopely a refusé la demande avant l’émission d’un code. Cela ne permet pas de conclure à une annulation volontaire."],
+    "observation-provider-other": ["Erreur OAuth Scopely (autre)", "Scopely a renvoyé une catégorie non reconnue. Sa valeur n’est pas affichée."],
     invalid: [
       "Vérification de sécurité non valide",
       "La demande a expiré ou ne correspond plus à la session de départ. Recommencez depuis /login."
@@ -539,7 +627,11 @@ export function handleOAuthStatus(request) {
     ]
   };
   const [title, message] = messages[url.searchParams.get("result")] || messages.invalid;
-  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LoSP Roster Service — OAuth</title><style>body{font:16px/1.6 system-ui,-apple-system,sans-serif;background:#0b1220;color:#f0f5ff;margin:0}main{max-width:600px;margin:12vh auto;padding:24px}a{color:#83c5ff}p{color:#b8c5d9}</style></head><body><main><h1>${title}</h1><p>${message}</p><p><a href="/">Retour à l'accueil</a></p></main></body></html>`;
+  const resultCode=url.searchParams.get("result")||"";
+  const diagnosticLink=resultCode.startsWith("observation-provider-")
+    ?'<p><a href="/admin/api/oauth-observation">Consulter le diagnostic administrateur à usage unique</a></p>'
+    :"";
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LoSP Roster Service — OAuth</title><style>body{font:16px/1.6 system-ui,-apple-system,sans-serif;background:#0b1220;color:#f0f5ff;margin:0}main{max-width:600px;margin:12vh auto;padding:24px}a{color:#83c5ff}p{color:#b8c5d9}</style></head><body><main><h1>${title}</h1><p>${message}</p>${diagnosticLink}<p><a href="/">Retour à l'accueil</a></p></main></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {

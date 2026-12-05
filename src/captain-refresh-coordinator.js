@@ -1,5 +1,5 @@
 import {auditCaptainEvent} from "./captain-audit.js";
-import {observeIdToken,safeOAuthObservation} from "./oauth-identity-observation.js";
+import {observeRefreshIdToken} from "./oauth-identity-observation.js";
 import {
   CAPTAIN_MAX_AGE, validCaptainKey, getCaptainRecord, putCaptainRecord,
   deleteCaptainRecord
@@ -121,9 +121,6 @@ export class CaptainRefreshCoordinator {
         await auditCaptainEvent(this.env,payload.key,"failed","provider-error");
         return safeResponse({status:"retry-later"},503);
       }
-      const oauthObservation=safeOAuthObservation({
-        ...observeIdToken(data?.id_token),source:"refresh-response"
-      });
       if(!isToken(data?.access_token) || !isToken(data?.refresh_token) ||
         !validExpiry(data?.expires_in) || String(data?.token_type).toLowerCase()!=="bearer"){
         // Provider might have rotated away the prior single-use token.
@@ -131,7 +128,7 @@ export class CaptainRefreshCoordinator {
         await auditCaptainEvent(this.env,payload.key,"failed","invalid-response");
         await deleteCaptainRecord(bucket,payload.key);
         await auditCaptainEvent(this.env,payload.key,"deleted","invalid-response");
-        return safeResponse({status:"reconnect-required",oauthObservation});
+        return safeResponse({status:"reconnect-required"});
       }
       const issuedScope=typeof data.scope==="string" ? data.scope : record.scope;
       const scopes=new Set(issuedScope.trim().split(/\s+/));
@@ -139,7 +136,7 @@ export class CaptainRefreshCoordinator {
         await auditCaptainEvent(this.env,payload.key,"failed","missing-scope");
         await deleteCaptainRecord(bucket,payload.key);
         await auditCaptainEvent(this.env,payload.key,"deleted","missing-scope");
-        return safeResponse({status:"reconnect-required",oauthObservation});
+        return safeResponse({status:"reconnect-required"});
       }
       await putCaptainRecord(bucket,key,payload.key,{
         version:2,createdAt:now,expiresAt:now+CAPTAIN_MAX_AGE,
@@ -149,10 +146,18 @@ export class CaptainRefreshCoordinator {
           ?record.observedRotations:0)+1),lastRotatedAt:now
       });
       await auditCaptainEvent(this.env,payload.key,"renewed","refresh");
+      let oauthObservation;
+      if(payload.action==="refresh"){
+        // Optional OIDC validation is diagnostic only. It runs after the
+        // rotated grant is safely stored and can never change refresh success.
+        try{oauthObservation=await observeRefreshIdToken(data.id_token,
+          this.env.SCOPELY_CLIENT_ID,fetchImpl,Date.now(),data.access_token);}
+        catch{oauthObservation={available:false};}
+      }
       return safeResponse({status:"active",accessExpiresAt:now+data.expires_in*1000,scope:issuedScope,
         observedRotations:Math.min(1000000000,(Number.isSafeInteger(record.observedRotations)
           ?record.observedRotations:0)+1),lastRotatedAt:now,rotated:true,
-        oauthObservation,
+        ...(payload.action==="refresh"?{oauthObservation}:{}),
         ...(payload.action==="access"?{accessToken:data.access_token}:{})});
     }catch{
       await auditCaptainEvent(this.env,payload.key,"failed","storage-error");

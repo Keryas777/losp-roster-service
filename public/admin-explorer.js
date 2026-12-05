@@ -247,6 +247,30 @@ function renderRefreshSessions(){
   }
   if(!sessions.length)node("p","Aucune session disponible.",area);
 }
+function oauthObservationSummary(observation){
+  if(observation?.status!=="available"){
+    return observation?.reason==="no-natural-renewals"
+      ?"Aucun renouvellement naturel observé : aucune conclusion sur les ID tokens."
+      :"Indicateurs OAuth indisponibles.";
+  }
+  const count=value=>Number.isSafeInteger(value)&&value>=0?String(value):"indisponible";
+  const validation=observation.cryptographicValidation;
+  const checks=validation?.status==="available"
+    ?"signatures vérifiées "+count(validation.signatureVerified)+
+      ", ID tokens entièrement validés "+count(validation.identityValidated)+
+      ", rejetés "+count(validation.validationFailed)+
+      ", vérification indisponible "+count(validation.validationUnavailable)
+    :"validation cryptographique non observée";
+  return "ID token présent "+count(observation.idTokenPresent)+
+    ", absent "+count(observation.idTokenAbsent)+
+    ", observation indisponible "+count(observation.observationUnavailable)+
+    "; JWT lisibles "+count(observation.jwtReadable)+
+    "; iss présent "+count(observation.issPresent)+
+    ", sub présent "+count(observation.subPresent)+
+    "; RS256 "+count(observation.algorithms?.RS256)+
+    ", algorithme inconnu "+count(observation.unknownAlgorithms)+
+    "; "+checks+".";
+}
 async function loadRefreshInfo(){
   const button=el("check-refresh"),message=el("refresh-status");
   button.disabled=true;
@@ -264,7 +288,8 @@ async function loadRefreshInfo(){
       "Dernier contrôle : "+localTime(cron.checkedAt)+
       " — sessions contrôlées : "+cron.checked+
       ", renouvellements confirmés : "+cron.rotated+
-      ", erreurs temporaires : "+cron.failed+".";
+      ", erreurs temporaires : "+cron.failed+". "+
+      oauthObservationSummary(cron.oauthObservation);
   }catch(error){message.textContent="Suivi des renouvellements indisponible : "+error.message;}
   finally{button.disabled=false;}
 }
