@@ -157,6 +157,8 @@ test("durable non-collector session resolves only the matching consented member 
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.data[0].id,"OwnCharacter");
   assert.ok(f.r2Reads.includes(root+runId+"/member-0.json"));
+  assert.equal(f.r2Reads.includes(root+runId+"/member-self.json"),false,
+    "a non-collector must not read the collector's private self roster");
   assert.equal(f.r2Reads.some(key=>/member-(?:1|2)\.json$/.test(key)),false);
   assert.doesNotMatch(JSON.stringify(body),/current-member-id|collector-member-id|memberTag|collectorSessionTag/);
   assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
@@ -186,6 +188,16 @@ test("another valid session can match the snapshot self row by the same verified
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
   assert.doesNotMatch(JSON.stringify(body),/fixture-member-id|memberTag/);
+  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+});
+
+test("legacy snapshots without exact member bindings are not scanned for another session",async()=>{
+  const f=setup(()=>{throw Error("legacy rows must not be read for account discovery");}),now=Date.now();
+  const memberTag=await accountLinkTag("a".repeat(64),"member-id","fixture-member-id");
+  await seedScheduledRoster(f,now,{ownerProof:false,memberTag});
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
+  assert.equal(response.status,404);
+  assert.equal(f.r2Reads.some(key=>/member-(?:self|\d+)\.json$/.test(key)),false);
   assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
 });
 

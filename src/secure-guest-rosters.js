@@ -142,9 +142,8 @@ function projectMember(row,fp,manifest,index,now){
     _privateId:row.volatileMemberId};
 }
 
-// Owner-only planner projection. It reads exactly the scheduler's self record,
-// validates it with the same rules as the alliance projection, and never reads
-// another member's roster.
+// Planner projection. Select the proven owner row before reading any roster
+// object, then validate it with the same rules as the alliance projection.
 export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={}){
   if(!bucket?.get||!FP.test(fp||""))return {status:"unavailable"};
   if(!obj(binding))binding={};
@@ -154,69 +153,43 @@ export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={})
   catch{return {status:"invalid-manifest"};}
   if(!manifest)return {status:"not-collected"};
   if(!manifestValid(manifest,fp,now))return {status:"no-valid-snapshot"};
-  let row;
-  try{row=await read(bucket,root+manifest.runId+"/member-self.json",MAX_OBJECT);}
-  catch{return {status:"invalid-self-roster"};}
-  if(!row)return {status:"self-roster-missing"};
-  try{projectMember(row,fp,manifest,"self",now);}
-  catch{return {status:"invalid-self-roster"};}
   const manifestTag=manifest.collectorSessionTag||null;
 
   // Preferred proof: this exact durable OAuth session supplied the self
   // roster during the same completed run. It is independent of the mutable
   // account-selection hint used by the collector.
-  let selected=row;
+  let selectedIndex="self";
+  let tagMember=null;
   const directOwner=validAccountLinkTag(binding.sessionTag)&&
     manifestTag===binding.sessionTag;
   if(!directOwner){
     const memberTag=validAccountLinkTag(binding.memberTag)?binding.memberTag:null;
     const secret=typeof binding.secret==="string"?binding.secret:"";
     if(!memberTag)return {status:"account-link"};
-    let tagMember;
     try{tagMember=await accountLinkTagger(secret,"member-id");}
     catch{return {status:"account-link"};}
     if(!tagMember)return {status:"account-link"};
-    if(manifest.memberBindings){
-      const matches=manifest.memberBindings.filter(item=>item.tag===memberTag);
-      if(matches.length>1)return {status:"account-link-ambiguous"};
-      if(matches.length!==1)return {status:"account-link"};
-      const index=matches[0].index;
-      if(index==="self")selected=row;
-      else{
-        try{
-          selected=await read(bucket,root+manifest.runId+"/member-"+index+".json",MAX_OBJECT);
-          if(!selected)return {status:"invalid-roster-snapshot"};
-          projectMember(selected,fp,manifest,index,now);
-        }catch{return {status:"invalid-roster-snapshot"};}
-      }
-      try{
-        if(await tagMember(selected.volatileMemberId)!==memberTag)
-          return {status:"invalid-roster-snapshot"};
-      }catch{return {status:"account-link"};}
-    }else{
-      // Legacy complete snapshots have no bounded index. Search only their
-      // already-consented rows, then fail closed on missing/corrupt or ambiguous data.
-      const matches=[];
-      try{
-        if(await tagMember(row.volatileMemberId)===memberTag)
-          matches.push(row);
-      }catch{}
-      for(let index=0;index<manifest.coMembers;index++){
-        let candidate;
-        try{
-          candidate=await read(bucket,root+manifest.runId+"/member-"+index+".json",MAX_OBJECT);
-          if(!candidate)throw Error("missing-member");
-          projectMember(candidate,fp,manifest,index,now);
-        }catch{return {status:"invalid-roster-snapshot"};}
-        try{
-          const candidateTag=await tagMember(candidate.volatileMemberId);
-          if(candidateTag===memberTag)matches.push(candidate);
-        }catch{return {status:"account-link"};}
-      }
-      if(matches.length>1)return {status:"account-link-ambiguous"};
-      if(matches.length!==1)return {status:"account-link"};
-      selected=matches[0];
-    }
+    // Older receipts do not bind row identity to the exact membership
+    // snapshot. Do not scan/read their roster rows to retrofit provenance.
+    if(!Array.isArray(manifest.memberBindings))return {status:"account-link"};
+    const matches=manifest.memberBindings.filter(item=>item.tag===memberTag);
+    if(matches.length>1)return {status:"account-link-ambiguous"};
+    if(matches.length!==1)return {status:"account-link"};
+    selectedIndex=matches[0].index;
+  }
+  let selected;
+  const selectedKey=selectedIndex==="self"?"member-self.json":
+    "member-"+selectedIndex+".json";
+  try{selected=await read(bucket,root+manifest.runId+"/"+selectedKey,MAX_OBJECT);}
+  catch{return {status:"invalid-roster-snapshot"};}
+  if(!selected)return {status:selectedIndex==="self"?"self-roster-missing":"invalid-roster-snapshot"};
+  try{projectMember(selected,fp,manifest,selectedIndex,now);}
+  catch{return {status:"invalid-roster-snapshot"};}
+  if(!directOwner){
+    try{
+      if(await tagMember(selected.volatileMemberId)!==binding.memberTag)
+        return {status:"invalid-roster-snapshot"};
+    }catch{return {status:"account-link"};}
   }
   let current;
   try{current=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);}
