@@ -81,6 +81,8 @@ test("coverage counts shared and not-shared; self must be identified exactly onc
   ];
   const info=await readAllianceCoverage("SECRET",async()=>json(list));
   assert.deepEqual(info,{ok:true,members:4,shared:2,otherShared:2,notShared:2});
+  assert.equal(info._selfMemberId,"me");
+  assert.doesNotMatch(JSON.stringify(info),/"me"/);
   assert.deepEqual(await readAllianceCoverage("SECRET",async()=>json(list.slice(1))),
     {ok:false,status:"current-membership-unverified"});
   assert.deepEqual(await readAllianceCoverage("SECRET",async()=>json([

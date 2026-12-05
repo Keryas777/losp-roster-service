@@ -183,12 +183,20 @@ export async function handleCaptainCoverage(request,env,fetchImpl=fetch){
     }
     const card=await discoverAlliance(access.accessToken,fetchImpl);
     const coverage=card.ok
-      ? await readAllianceCoverage(access.accessToken,fetchImpl)
+      ? await readAllianceCoverage(access.accessToken,fetchImpl,{
+        secret:env.CAPTAIN_ENCRYPTION_KEY_HEX,aid:card.aid,
+        membershipVersion:card._membershipVersion
+      })
       : {ok:false,status:"alliance-unavailable"};
     if(!card.ok || !coverage.ok)
       return response({status:"alliance-unavailable"},503);
-    // Refresh directory entry when a player has changed alliances.
-    try{await saveConnectedAlliance(env,await captainSessionKey(id),card);}catch{}
+    // The existing members read supplies a snapshot-scoped self proof. The
+    // raw member ID and composition are never returned or stored.
+    try{await saveConnectedAlliance(env,await captainSessionKey(id),{
+      ...card,selfMemberId:coverage._selfMemberId,
+      memberContextTag:coverage._memberContextTag,
+      _membershipVersion:card._membershipVersion
+    });}catch{}
     const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>
       ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
     const html='<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
