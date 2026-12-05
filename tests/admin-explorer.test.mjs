@@ -156,6 +156,38 @@ test("OAuth observation is read once through the existing authenticated admin ro
   assert.equal(denied.status,403);
 });
 
+test("the key-source probe runs through the Worker router only for an authenticated admin",async()=>{
+  const sourceDomain="hydra-public.prod.m3.scopelypv.com";
+  const discoveryUrl="https://"+sourceDomain+"/.well-known/openid-configuration";
+  const jwksUrl="https://"+sourceDomain+"/.well-known/jwks.json";
+  const sourceJwk={...jwk,kid:"source-key",alg:"RS256",use:"sig",key_ops:["verify"],ext:true};
+  const previousFetch=globalThis.fetch;const requested=[];
+  globalThis.fetch=async(input,init={})=>{
+    const url=String(input);requested.push(url);
+    if(url.includes("/cdn-cgi/access/certs"))return certs();
+    if(url===discoveryUrl)return Response.json({issuer:"https://"+sourceDomain+"/",
+      authorization_endpoint:"https://"+sourceDomain+"/oauth2/auth",
+      token_endpoint:"https://"+sourceDomain+"/oauth2/token",jwks_uri:jwksUrl,
+      response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]});
+    if(url===jwksUrl)return Response.json({keys:[sourceJwk]});
+    throw Error("unexpected outbound request");
+  };
+  try{
+    const denied=await worker.fetch(new Request(origin+"/admin/api/oauth-observation/key-sources"),envAccess);
+    assert.equal(denied.status,403);
+    assert.deepEqual(requested,[]);
+    const result=await worker.fetch(adminRequest("/admin/api/oauth-observation/key-sources",assertion()),envAccess);
+    const payload=await result.json();
+    assert.equal(result.status,200);assert.equal(payload.status,"available");
+    assert.equal(payload.sourceProbe.discovery.status,"compatible");
+    assert.equal(payload.sourceProbe.jwks.status,"valid");
+    assert.deepEqual(new Set(requested.filter(url=>url.includes(sourceDomain))),
+      new Set([discoveryUrl,jwksUrl]));
+    assert.match(result.headers.get("cache-control"),/no-store/);
+    assert.doesNotMatch(JSON.stringify(payload),/source-key|"n"|"e"|hydra-public|private/);
+  }finally{globalThis.fetch=previousFetch;}
+});
+
 test("OAuth observation entry requires admin Access and requests only existing login scopes",async()=>{
   const env={...envAccess,SCOPELY_CLIENT_ID:"client-id"};
   const path="/admin/login/oauth-observation";

@@ -37,7 +37,7 @@ import {handleGameDifferentialFailureDiagnostic} from "./game-differential-diagn
 import {handleGameDifferentialFailureAudit} from "./game-differential-failure-audit.js";
 import {handleGameDifferentialComparisonAudit} from "./game-differential-comparison-audit.js";
 import {adminSessionList,adminResource,adminCatalog,adminCoverage,adminRefreshCron,adminMemberCard} from "./admin-data-api.js";
-import {readOAuthObservationCookie,clearOAuthObservationCookie} from "./oauth-identity-observation.js";
+import {readOAuthObservationCookie,clearOAuthObservationCookie,probeOIDCKeySources} from "./oauth-identity-observation.js";
 
 const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<meta name="viewport" content="width=device-width,initial-scale=1">'+
@@ -414,6 +414,15 @@ export async function handleAdmin(request,env,fetchImpl=fetch){
         "X-Robots-Tag":"noindex","Referrer-Policy":"no-referrer",
         "X-Content-Type-Options":"nosniff"}});
     return clearOAuthObservationCookie(result);
+  }
+  if(pathname==="/admin/api/oauth-observation/key-sources"){
+    let probe;
+    try{probe=await probeOIDCKeySources(fetchImpl);}
+    catch{probe={status:"unavailable",reason:"probe-failed"};}
+    return Response.json({status:probe.status,sourceProbe:probe},{headers:{
+      "Cache-Control":"private, no-store","X-Robots-Tag":"noindex",
+      "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"
+    }});
   }
   if(pathname==="/admin/api/refresh-cron")return adminRefreshCron(env);
   if(pathname==="/admin/api/data")return adminResource(request,env,fetchImpl);
