@@ -1,1 +1,974 @@
-Y™Áäx-ÆÈ‹j◊ù¢Îi∫⁄+äßj[hëÈ‹¢ÈÌ◊ØwŸ:-jZ.∂õ≠ñ)ﬁ≥Vñ◊˜'B∂66W74ßwB∆66W74fWF6Çƒ44U55Ùıt‰U'“g&ˆ“"‚ˆWfVÁB◊∆ÊÊW"ˆ66W72÷fóáGW&W2Ê÷ß2#∞¶ñ◊˜'B≤FW7B“g&ˆ“&ÊˆFSßFW7B#∞¶ñ◊˜'B¥TDïEı$TdïÇ∆VFóD6Fñ‰WfVÁG“g&ˆ“"‚‚˜7&2ˆ6Fñ‚÷VFóBÊß2#∞¶ñ◊˜'B76W'Bg&ˆ“&ÊˆFS¶76W'B˜7G&ñ7B#∞¶ñ◊˜'Bv˜&∂W"g&ˆ“"‚‚˜7&2ˆñÊFWÇÊß2#∞¶ñ◊˜'B≤ÜÊF∆T6∆∆&6≤“g&ˆ“"‚‚˜7&2ˆˆWFÇ÷6∆∆&6≤Êß2#∞¶ñ◊˜'B∞¢4DîÂı$TdïÇ¬4DîÂÙ‘ÖÙtR¬ÊWt6FñÂ6W76ñˆ‰ñB¬6FñÂ6W76ñˆ‰∂Wí¿¢6Fñ‰6ˆÊfñu&VGí¬vWD6FñÂ&V6˜&B¬WD6FñÂ&V6˜&@ß“g&ˆ“"‚‚˜7&2ˆ6Fñ‚◊fV«BÊß2#∞¶ñ◊˜'B≤6FñÂ&Vg&W6Ñ6ˆ˜&FñÊF˜"“g&ˆ“"‚‚˜7&2ˆ6Fñ‚◊&Vg&W6Ç÷6ˆ˜&FñÊF˜"Êß2#∞¶ñ◊˜'B∑&VD6ˆÊÊV7FVEW'6ˆÊ≈&˜7FW'“g&ˆ“"‚‚˜7&2ˆ6ˆÊÊV7FVB◊W'6ˆÊ¬◊&˜7FW'2Êß2#∞¶ñ◊˜'Bµ$ı5DU%Ù$ıd≈Ù¥Uó“g&ˆ“"‚‚˜7&2˜&˜7FW"◊7ñÊ2◊&Vf∆ñváBÊß2#∞¶ñ◊˜'B∂7&VFTÜ6Ç∆7&VFU6ñv‚∆vVÊW&FT∂Wïó%7ñÊ7“g&ˆ“&ÊˆFS¶7'óFÚ#∞¶ñ◊˜'B∞¢4Ù‰‰T5DTEÙƒƒî‰4Uı$TdïÇ∆∆ó7D6ˆÊÊV7FVD∆∆ñÊ6W2∆ÜÊF∆T6ˆÊÊV7FVD∆∆ñÊ6W2¿¢&V÷˜fT6ˆÊÊV7FVD∆∆ñÊ6R«6fT6ˆÊÊV7FVD∆∆ñÊ6Pß“g&ˆ“"‚‚˜7&2ˆ6ˆÊÊV7FVB÷∆∆ñÊ6R÷ñÊFWÇÊß2#∞¶ñ◊˜'B∞¢66˜VÁD∆ñÊµFr∆÷V÷&W$&ñÊFñÊuFr∆÷V÷&W$6ˆÁFWáEFr«f∆ñD66˜VÁD∆ñÊµFpß“g&ˆ“"‚‚˜7&2ˆ66˜VÁB÷∆ñÊ≤◊&˜fVÊÊ6RÊß2#∞¶ñ◊˜'B∞¢6fT6Fñ‰6ˆÁ6VÁB¬ÜÊF∆T6FñÂ6W76ñˆ‚¬ÜÊF∆T6Fñ‰∆ˆv˜WB¿¢ÜÊF∆T6Fñ‰∆ÊFñÊr¬ÜÊF∆T6FñÂ&˜7FW'2¬ÜÊF∆T6Fñ‰6˜fW&vR¬&VÊWt6Fñ‰w&ÁG0ß“g&ˆ“"‚‚˜7&2ˆ6Fñ‚◊6W76ñˆ‚◊&˜WFW2Êß2#∞†¶6ˆÁ7B˜&ñvñ„“&áGG3¢Úˆ∆˜7◊&˜7FW"◊6W'fñ6RÊFV∆ó&ñ˜W6f„rÁv˜&∂W'2ÊFWb#∞¶6ˆÁ7B6V7&WC“&2"Á&WVBÉ3"ì∞¶6ˆÁ7B66˜W3“&˜VÊñB”7ÊbÁ"Á&Ú”7ÊbÊ"Á&Ú”7ÊbÊ"Á&˜2ˆff∆ñÊR#∞¶6ˆÁ7BFˆ∂V„“Ü66W72«&Vg&W6Çì”‚á∂66W75˜Fˆ∂V„¶66W72«&Vg&W6Ö˜Fˆ∂V„ß&Vg&W6Ç¿¢Wáó&W5ˆñ„£3c«66˜Sß66˜W2«Fˆ∂VÂ˜GóS¢$&V&W"'“ì∞¶6∆72'V6∂WB∞¢6ˆÁ7G'V7F˜"Çó∑FÜó2Ê÷÷ÊWr÷Çì∑FÜó2Áw&óFW3”∑–¢WFráf«VRó∑&WGW&‚7&VFTÜ6ÇÇ&÷CR"íÁWFFRÖ7G&ñÊráf«VRííÊFñvW7BÇ&ÜWÇ"ì∑–¢7ñÊ2vWBÜ∂Wíó∂6ˆÁ7BFWáC◊FÜó2Ê÷ÊvWBÜ∂Wíì∑&WGW&‚FWáC””◊VÊFVfñÊVCˆÁV∆√ß∞¢WFsßFÜó2ÊWFráFWáBí«6ó¶S•7G&ñÊráFWáBíÊ∆VÊwFÇ«FWáC¶7ñÊ2Çì”ÁFWá@¢”∑–¢7ñÊ2WBÜ∂Wí∆FF∆˜FñˆÁ3◊∑“ó∞¢ñbÜ˜FñˆÁ2ÊˆÊ«îñcÚÊWFt÷F6ÜW2”◊VÊFVfñÊVBó∞¢6ˆÁ7B7W'&VÁC◊FÜó2Ê÷ÊvWBÜ∂Wíì∞¢ñbÜ7W'&VÁC””◊VÊFVfñÊVG««FÜó2ÊWFrÜ7W'&VÁBí”÷˜FñˆÁ2ÊˆÊ«îñbÊWFt÷F6ÜW2ó&WGW&‚ÁV∆√∞¢–¢FÜó2Áw&óFW2≤≥∑FÜó2Ê÷Á6WBÜ∂Wí∆FFì∞¢&WGW&‚∂WFsßFÜó2ÊWFrÜFFó”∞¢–¢7ñÊ2FV∆WFRÜ∂Wíó∑FÜó2Ê÷ÊFV∆WFRÜ∂Wíì∑–¢7ñÊ2∆ó7Bá∑&Vfóá“ó∑&WGW&‚∂ˆ&¶V7G3•≤‚‚ÁFÜó2Ê÷Ê∂Wó2Çï“Êfñ«FW"Ü≥”Ê≤Á7F'G5vóFÇá&VfóÇííÊ÷Ü∂Wì”‚á∂∂Wó“íí«G'VÊ6FVC¶f«6W”∑–ß–¶6ˆÁ7Bf∂U&W7ˆÁ6S÷FF”Â&W7ˆÁ6RÊß6ˆ‚ÜFFì∞¶6ˆÁ7B6FñÂ6W76ñˆ‰6˜VÁC÷'V6∂WC”Â≤‚‚Ê'V6∂WBÊ÷Ê∂Wó2Çï–¢Êfñ«FW"Ü∂Wì”Ê∂WíÁ7F'G5vóFÇÑ4DîÂı$TdïÇííÊ∆VÊwFÉ∞¶gVÊ7Fñˆ‚6WGWÜfWF6Ññ◊√÷7ñÊ2Çì”Á∑Fá&˜rW'&˜"Ç$ÊÚÊWGv˜&≤WáV7FVB"ì∑“ó∞¢6ˆÁ7B'V6∂WC÷ÊWr'V6∂WBÇí¬ˆ&¶V7G3÷ÊWr÷Çì∞¢6ˆÁ7BVÁc◊∞¢44ıT≈ïÙ4ƒîTÂEÙîC¢'FW7B÷6∆ñVÁB"≈44ıT≈ïÙ4ƒîTÂEı4T5$UC¢'FW7B◊6V7&WB"¿¢4DîÂı4U54îÙÂ5ÙT‰$ƒTC¢'G'VR"ƒ4DîÂÙ%T4¥UC¶'V6∂WB¿¢4DîÂÙT‰5%ïDîÙÂÙ¥UïÙÑUÉß6V7&W@¢”∞¢VÁb‰4DîÂı$Te$U4ÖÙ4Ùı$Dî‰Dı#◊∞¢ñDg&ˆ‘Ê÷S¶∂Wì”Ê∂Wí¿¢vWC¶∂Wì”Á∞¢ñbÇˆ&¶V7G2ÊÜ2Ü∂Wííñˆ&¶V7G2Á6WBÜ∂Wí∆ÊWr6FñÂ&Vg&W6Ñ6ˆ˜&FñÊF˜"á∑“∆VÁbíì∞¢&WGW&‚∂fWF6Éß&W”Êˆ&¶V7G2ÊvWBÜ∂WííÊfWF6Çá&W∆fWF6Ññ◊¬ó”∞¢–¢”∞¢&WGW&‚∂VÁb∆'V6∂WB∆ˆ&¶V7G7”∞ß–¶7ñÊ2gVÊ7Fñˆ‚7F˜&RÜVÁb∆ñB∆WFÉ◊Fˆ∂V‚Ç%$ïdDUÙ44U55Ù"¬%$ïdDUı$Te$U4ÖÙ"í∆Wáó&W4ñ„”3có∞¢6ˆÁ7B∂Wì÷vóB6FñÂ6W76ñˆ‰∂WíÜñBì∞¢6ˆÁ7Bˆ&£÷VÁb‰4DîÂı$Te$U4ÖÙ4Ùı$Dî‰Dı"ÊvWBÜ∂Wíì∞¢6ˆÁ7B&W3÷vóBˆ&¢ÊfWF6ÇÜÊWr&WVW7BÇ&áGG3¢ÚˆñÁFW&Ê¬Ú"«∞¢÷WFÜˆC¢%ı5B"∆&ˆGì§•4Ù‚Á7G&ñÊvñgíá∂7Fñˆ„¢'7F˜&R"∆∂Wí«&V6˜&Cß∞¢66W75Fˆ∂V„¶WFÇÊ66W75˜Fˆ∂V‚«&Vg&W6ÖFˆ∂V„¶WFÇÁ&Vg&W6Ö˜Fˆ∂V‚¿¢Wáó&W4ñ‚«66˜S¶WFÇÁ66˜P¢◊“ê¢“íì∞¢&WGW&‚∑&W2∆∂Wó”∞ß–¶6ˆÁ7B&W“áFÇ«6W76ñˆ‰ñB∆WáG&◊∑“ì”ÊÊWr&WVW7BÜ˜&ñvñ‚∑FÇ«∞¢ÜVFW'3ß¥6ˆˆ∂ñS¢%ıÙÜ˜7B÷∆˜7ˆ6FñÂ˜6W76ñˆ„“"∑6W76ñˆ‰ñB¬‚‚ÊWáG&–ß“ì∞†ßFW7BÇ&6Fñ‚∂Wó2&R˜VR¬fV«Bó2VÊ7'óFVB¬w&ˆÊr6V7&WG26ÊÊ˜BFV∆WFRw&ÁG2"∆7ñÊ2Çì”Á∞¢6ˆÁ7B'V6∂WC÷ÊWr'V6∂WBÇí∆ñC÷ÊWt6FñÂ6W76ñˆ‰ñBÇí∆∂Wì÷vóB6FñÂ6W76ñˆ‰∂WíÜñBì∞¢76W'BÊ÷F6ÇÜñB¬ıÂ¥’¶◊£”ïÚ’◊≥C7“BÚì∞¢76W'BÊ÷F6ÇÜ∂Wí¬ıÊˆWFÇ÷6FñÁ5¬˜c¬ı∂÷c”ï◊≥cG“BÚì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÜ∂Wí∆ÊWr&VtWáÜñBíì∞¢6ˆÁ7BÊ˜s‘FFRÊÊ˜rÇì∞¢6ˆÁ7B&V6˜&C◊∑fW'6ñˆ„£"∆7&VFVDC¶Ê˜r∆Wáó&W4C¶Ê˜r¥4DîÂÙ‘ÖÙtR¿¢66W74Wáó&W4C¶Ê˜r≥3c∆66W75Fˆ∂V„¢%$ïdDUÙ44U52"¿¢&Vg&W6ÖFˆ∂V„¢%$ïdDUı$Te$U4Ç"«66˜Sß66˜W7”∞¢vóBWD6FñÂ&V6˜&BÜ'V6∂WB«6V7&WB∆∂Wí«&V6˜&Bì∞¢6ˆÁ7B6óÜW#÷'V6∂WBÊ÷ÊvWBÜ∂Wíì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÜ6óÜW"¬ı$ïdDUÙ44U57≈$ïdDUı$Te$U4ÇÚì∞¢76W'BÊFVWWV¬ÜvóBvWD6FñÂ&V6˜&BÜ'V6∂WB«6V7&WB∆∂Wíí«&V6˜&Bì∞¢76W'BÊWV¬ÜvóBvWD6FñÂ&V6˜&BÜ'V6∂WB¬&&2"Á&WVBÉ3"í∆∂Wíí∆ÁV∆¬ì∞¢76W'BÊˆ≤Ü'V6∂WBÊ÷ÊÜ2Ü∂Wííì∞¢76W'BÊWV¬ÜvóBvWD6FñÂ&V6˜&BÜ'V6∂WB«6V7&WB∆∂Wí∆Ê˜r¥4DîÂÙ‘ÖÙtR≥í∆ÁV∆¬ì∞¢76W'BÊˆ≤Ü'V6∂WBÊ÷ÊÜ2Ü∂Wííì∞ß“ì∞†ßFW7BÇ&fVGW&RFó6&∆VB¬ñÁf∆ñB6V7&WBÊB÷ó76ñÊr#"&∆ˆ6≤W'6ó7FVÊ6R"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁg”◊6WGWÇì∞¢76W'BÊWV¬Ü6Fñ‰6ˆÊfñu&VGíÜVÁbí«G'VRì∞¢6ˆÁ7BFó6&∆VC◊≤‚‚ÊVÁbƒ4DîÂı4U54îÙÂ5ÙT‰$ƒTC¢&f«6R'”∞¢76W'BÊWV¬Ü6Fñ‰6ˆÊfñu&VGíÜFó6&∆VBí∆f«6Rì∞¢6ˆÁ7BÊı##◊≤‚‚ÊVÁbƒ4DîÂÙ%T4¥UCßVÊFVfñÊVG”∞¢76W'BÊWV¬Ü6Fñ‰6ˆÊfñu&VGíÜÊı#"í∆f«6Rì∞¢6ˆÁ7BñÁf∆ñC◊≤‚‚ÊVÁbƒ4DîÂÙT‰5%ïDîÙÂÙ¥UïÙÑUÉ¢&Ê˜B÷ÜWÇ'”∞¢76W'BÊWV¬Ü6Fñ‰6ˆÊfñu&VGíÜñÁf∆ñBí∆f«6Rì∞¢6ˆÁ7B&W3÷vóBv˜&∂W"ÊfWF6ÇÜÊWr&WVW7BÜ˜&ñvñ‚≤"ˆ∆ˆvñ‚ˆ6Fñ‚"í∆Êı#"ì∞¢76W'BÊWV¬á&W2Á7FGW2√S2ì∞¢76W'BÊWV¬á&W2ÊÜVFW'2ÊvWBÇ&∆ˆ6Fñˆ‚"í∆ÁV∆¬ì∞¢6ˆÁ7BWÜV÷W&√÷vóBv˜&∂W"ÊfWF6ÇÜÊWr&WVW7BÜ˜&ñvñ‚≤"ˆ∆ˆvñ‚ˆ6Fñ‚"í∆Fó6&∆VBì∞¢76W'BÊWV¬ÜWÜV÷W&¬Á7FGW2√3"ì∞ß“ì∞†ßFW7BÇ&6Fñ‚6ˆÁ6VÁB6WG2ˆÊ«íáGGˆÊ«í6ˆˆ∂ñRgFW"7V66W76gV¬VÊ7'óFVB7F˜&vR"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢6ˆÁ7B&W3÷vóB6fT6Fñ‰6ˆÁ6VÁBÜÊWr&W7ˆÁ6RÇ&ˆ≤"í«Fˆ∂V‚Ç%$ïdDUÙ44U52"¬%$ïdDUı$Te$U4Ç"í∆VÁb¿¢ÊWr&WVW7BÜ˜&ñvñ‚≤"ˆˆWFÇˆ6∆∆&6≤"íì∞¢76W'BÊWV¬á&W2Á7FGW2√#ì∞¢6ˆÁ7B6ˆˆ∂ñW3◊&W2ÊÜVFW'2ÊvWE6WD6ˆˆ∂ñRÇì∞¢76W'BÊWV¬Ü6ˆˆ∂ñW2Ê∆VÊwFÇ√ì∞¢76W'BÊ÷F6ÇÜ6ˆˆ∂ñW5≥“¬Ù÷Ç‘vS”SSS#≤FÉ’¬Û≤6V7W&S≤áGGˆÊ«ì≤6÷U6óFS‘∆ÇÚì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÑ•4Ù‚Á7G&ñÊvñgíÖ≤‚‚Á&W2ÊÜVFW'5“í¬ı$ïdDUÙ44U57≈$ïdDUı$Te$U4ÇÚì∞¢76W'BÊWV¬Ü6FñÂ6W76ñˆ‰6˜VÁBÜ'V6∂WBí√ì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÖ≤‚‚Ê'V6∂WBÊ÷Áf«VW2Çï’≥“¬ı$ïdDUÙ44U57≈$ïdDUı$Te$U4ÇÚì∞¢6ˆÁ7BñC÷6ˆˆ∂ñW5≥“Ê÷F6ÇÇııÙÜ˜7B÷∆˜7ˆ6FñÂ˜6W76ñˆ„“Öµ„µ“≤íÚï≥”∞¢6ˆÁ7B7FFS÷vóBÜÊF∆T6FñÂ6W76ñˆ‚á&WÇ"˜6W76ñˆ‚"∆ñBí∆VÁbì∞¢76W'BÊFVWWV¬ÜvóB7FFRÊß6ˆ‚Çí«∑7FGW3¢&6ˆÊÊV7FVB'“ì∞¢76W'BÊWV¬ÇÜvóBv˜&∂W"ÊfWF6Çá&WÇ"ˆ∆ˆvñ‚ˆ6Fñ‚"∆ñBí∆VÁbííÁ7FGW2√3"ì∞¢76W'BÊWV¬ÇÜvóBv˜&∂W"ÊfWF6Çá&WÇ"ˆ∆ˆvñ‚ˆ6Fñ‚"∆ñBí∆VÁbííÊÜVFW'2ÊvWBÇ&∆ˆ6Fñˆ‚"í∆˜&ñvñ‚≤"ˆ6Fñ‚"ì∞¢6ˆÁ7B∆ÊFñÊs÷vóBÜÊF∆T6Fñ‰∆ÊFñÊrá&WÇ"ˆ6Fñ‚"∆ñBí∆VÁbì∞¢76W'BÊ÷F6ÇÜvóB∆ÊFñÊrÁFWáBÇí¬ÙWF˜&ó6Fñˆ‚66˜V«í÷ñÁFVÁVRWFˆ÷FóVV÷VÁBÚì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÑ•4Ù‚Á7G&ñÊvñgíÖ≤‚‚Ê∆ÊFñÊrÊÜVFW'5“í¬ı$ïdDUı$Te$U4ÇÚì∞ß“ì∞†ßFW7BÇ'∆ÊÊW"&VWFÜ˜&ó¶Fñˆ‚ó2˜vÊW"÷ˆÊ«íÊB&˜VÊB◊G&ó2ˆÊ«í˜VR6W76ñˆ‚6ˆˆ∂ñW2"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢ˆ&¶V7BÊ76ñv‚ÜVÁb«¥UdTÂEıƒ‰‰U%ÙT‰$ƒTC¢'G'VR"≈U%4Ù‰≈ÙUdTÂEÙƒ%ÙD‘îÂÙT‘î√§44U55Ùıt‰U"¿¢’4eÙD‘îÂÙT‰$ƒTC¢'G'VR"ƒ4eÙ44U55ıDT’ÙDÙ‘î„¢'∆ÊÊW"◊FW7BÊ6∆˜VFf∆&V66W72Ê6ˆ“"ƒ4eÙ44U55ÙTC¢&"Á&WVBÉ3"í¿¢’4eÙD‘îÂÙT‘î≈3§44U55Ùıt‰U'“ì∞¢6ˆÁ7B&ñ˜#÷ÊWt6FñÂ6W76ñˆ‰ñBÇì∂vóB7F˜&RÜVÁb«&ñ˜"ì∞¢6ˆÁ7B˜vÊW$ßwC÷vóB66W74ßwBÑ44U55Ùıt‰U"ì∞¢6ˆÁ7B&Wfñ˜W4fWF6É÷v∆ˆ&≈FÜó2ÊfWF6É∂v∆ˆ&≈FÜó2ÊfWF6É÷66W74fWF6ÇÇì∞¢∆WB7F'C∞¢G'ó∑7F'C÷vóBv˜&∂W"ÊfWF6Çá&WÇ"ˆF÷ñ‚ˆ∆ˆvñ‚ˆ6Fñ„˜&WGW&ÂFÛ÷WfVÁG2◊∆ÊÊW"g&VWFÜ˜&ó¶S”"«&ñ˜"«∞¢$6b‘66W72‘ßwB‘76W'Fñˆ‚#¶˜vÊW$ß}u˜}≠¢Gß≤⁄Óù∆≠y◊ˆÁ6RÊß6ˆ‚á∂FF•∞¢∂ñC¢&÷V÷&W""∆ó56V∆c¶f«6R∆6&Cß∑&˜7FW%6Ü&SßG'VW◊–¢◊“ì∞¢Fá&˜rW'&˜"Ç'VÊWáV7FVB"ì∞¢“ì∞¢76W'BÊWV¬á&W2Á7FGW2√S2ì∞¢76W'BÊFVWWV¬ÜvóB&W2Êß6ˆ‚Çí«∑7FGW3¢&∆∆ñÊ6R◊VÊfñ∆&∆R'“ì∞¢76W'BÊWV¬á&W2ÊÜVFW'2ÊvWE6WD6ˆˆ∂ñRÇíÊ∆VÊwFÇ√ì∞ß“ì∞†ßFW7BÇ&6Fñ‚6˜fW&vRvóFÜ˜WB6W76ñˆ‚&VFó&V7G2¬vóFÜ˜WBGFV◊FñÊrv÷Rí6∆¬"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁg”◊6WGWÇì∞¢∆WBF˜V6ÜVC÷f«6S∞¢6ˆÁ7B&W3÷vóBÜÊF∆T6Fñ‰6˜fW&vRÜÊWr&WVW7BÜ˜&ñvñ‚≤"ˆ6Fñ‚ˆ6˜fW&vR"í∆VÁb¿¢7ñÊ2Çì”Á∑F˜V6ÜVC◊G'VS∑Fá&˜rW'&˜"Ç'6Ü˜V∆BÊ˜B6∆¬í"ì∑“ì∞¢76W'BÊWV¬á&W2Á7FGW2√32ì∞¢76W'BÊWV¬á&W2ÊÜVFW'2ÊvWBÇ&∆ˆ6Fñˆ‚"í∆˜&ñvñ‚≤"ˆ6Fñ‚"ì∞¢76W'BÊWV¬áF˜V6ÜVB∆f«6Rì∞ß“ì∞†ßFW7BÇ&Ü˜W&«í7&ˆ‚w&óFW2ˆÊ«íˆÊR&ófFRvw&VvFR7V÷÷'ívóFÜ˜WBFˆ∂VÁ2˜"ñFVÁFóFñW2"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢6ˆÁ7BñC÷ÊWt6FñÂ6W76ñˆ‰ñBÇì∞¢vóB7F˜&RÜVÁb∆ñBì∞¢vóBv˜&∂W"Á66ÜVGV∆VBá∂7&ˆ„¢#R¢¢¢¢'“∆VÁbì∞¢6ˆÁ7B&s÷'V6∂WBÊ÷ÊvWBÇ&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"ì∞¢76W'BÊWV¬áGóVˆb&r¬'7G&ñÊr"ì∞¢6ˆÁ7B&W˜'C‘•4Ù‚Á'6Rá&rì∞¢76W'BÊWV¬á&W˜'BÁfW'6ñˆ‚√ì∞¢76W'BÊWV¬á&W˜'BÁ7FGW2¬&ˆ≤"ì∞¢76W'BÊWV¬á&W˜'BÊ6ÜV6∂VB√ì∞¢76W'BÊWV¬á&W˜'BÁ&˜FFVB√ì∞¢76W'BÊWV¬á&W˜'BÊfñ∆VB√ì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á7FGW2¬'VÊfñ∆&∆R"ì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á&V6ˆ‚¬&ÊÚ÷ÊGW&¬◊&VÊWv«2"ì∞¢76W'BÊˆ≤ÑFFRÁ'6Rá&W˜'BÊˆWFÑˆ'6W'fFñˆ‚ÊWáó&W4Bí‘FFRÁ'6Rá&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Êˆ'6W'fVDBì√”ÉcCì∞¢76W'BÊˆ≤ÇÁV÷&W"Êó4Ê‚ÑFFRÁ'6Rá&W˜'BÊ6ÜV6∂VDBííì∞¢76W'BÊFˆW4Ê˜D÷F6Çá&r¬ı$ïdDUÙ44U57≈$ïdDUı$Te$U4á∆ˆWFÇ÷6FñÁ7«6W76ñˆÁ∆÷V÷&W'«∆ñW"ˆíì∞¢76W'BÊˆ≤Ö≤‚‚Ê'V6∂WBÊ÷Ê∂Wó2Çï“Á6ˆ÷RÜ≥”Ê≤Á7F'G5vóFÇÑ4DîÂı$TdïÇííì∞ß“ì∞††ßFW7BÇ&ÊGW&¬◊&Vg&W6Ç6◊ñv‚vóFÇÊÚ&Vg&W6Ç&W6W'fW2ˆÊ«í7Fñ∆¬◊f∆ñBvw&VvFRÙWFÇˆ'6W'fFñˆ‚"∆7ñÊ2Çì”Á∞¢6ˆÁ7B÷∂U&ñ˜#“ÜÊ˜r∆Wáó&W4Bì”‚á∞¢fW'6ñˆ„£∆6ÜV6∂VDC¶ÊWrFFRÜÊ˜r”3cíÁFÙï4ı7G&ñÊrÇí«7FGW3¢&ˆ≤"¿¢6ÜV6∂VC£Ç∆fñ∆VC£«&˜FFVC£Ç¿¢ˆWFÑˆ'6W'fFñˆ„ß∑fW'6ñˆ„£«7FGW3¢&fñ∆&∆R"¿¢ˆ'6W'fVDC¶ÊWrFFRÜÊ˜r”3cíÁFÙï4ı7G&ñÊrÇí¿¢Wáó&W4C¶ÊWrFFRÜWáó&W4BíÁFÙï4ı7G&ñÊrÇí«7V66W76gV≈&Vg&W6ÜW3£Ç¿¢ñEFˆ∂VÂ&W6VÁC£Ç∆ñEFˆ∂V‰'6VÁC£∆ßwE&VF&∆S£Ç∆ó75&W6VÁC£Ç«7V%&W6VÁC£Ç¿¢VÊ∂Ê˜v‰f˜&÷G3£«VÊ∂Ê˜v‰∆v˜&óFÜ◊3£∆ˆ'6W'fFñˆÂVÊfñ∆&∆S£¿¢∆v˜&óFÜ◊3ßµ%3#Sc£Ç≈3#Sc£ƒU3#Sc£◊–¢“ì∞¢6ˆÁ7BÊ˜s‘FFRÊÊ˜rÇì∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢vóB7F˜&RÜVÁb∆ÊWt6FñÂ6W76ñˆ‰ñBÇíì∞¢6ˆÁ7B&ñ˜#÷÷∂U&ñ˜"ÜÊ˜r∆Ê˜r≥#2£c£c£ì∞¢vóB'V6∂WBÁWBÇ&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"ƒ•4Ù‚Á7G&ñÊvñgíá&ñ˜"íì∞¢vóBv˜&∂W"Á66ÜVGV∆VBá∂7&ˆ„¢#R¢¢¢¢"«66ÜVGV∆VEFñ÷S¶Ê˜w“∆VÁbì∞¢6ˆÁ7B&W˜'C‘•4Ù‚Á'6RÜ'V6∂WBÊ÷ÊvWBÇ&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"íì∞¢76W'BÊWV¬á&W˜'BÁ7FGW2¬&ˆ≤"ì∞¢76W'BÊWV¬á&W˜'BÊ6ÜV6∂VB√ì∞¢76W'BÊWV¬á&W˜'BÁ&˜FFVB√ì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á7FGW2¬&fñ∆&∆R"ì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á7V66W76gV≈&Vg&W6ÜW2√Çì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Êˆ'6W'fVDB«&ñ˜"ÊˆWFÑˆ'6W'fFñˆ‚Êˆ'6W'fVDBì∞¢76W'BÊWV¬á&W˜'BÊˆWFÑˆ'6W'fFñˆ‚ÊWáó&W4B«&ñ˜"ÊˆWFÑˆ'6W'fFñˆ‚ÊWáó&W4Bì∞¢76W'BÊWV¬Ö≤‚‚Ê'V6∂WBÊ÷Ê∂Wó2Çï“Êfñ«FW"Ü∂Wì”Ê∂Wì””“&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"íÊ∆VÊwFÇ√ì∞¢76W'BÊFˆW4Ê˜D÷F6ÇÑ•4Ù‚Á7G&ñÊvñgíá&W˜'Bí¬ı$ïdDUÙ44U57≈$ïdDUı$Te$U4á«∆ñW'«6W76ñˆ‚ˆíì∞†¢6ˆÁ7BWáó&VC◊6WGWÇì∞¢vóB7F˜&RÜWáó&VBÊVÁb∆ÊWt6FñÂ6W76ñˆ‰ñBÇíì∞¢6ˆÁ7B7F∆S÷÷∂U&ñ˜"ÜÊ˜r∆Ê˜r”ì∞¢vóBWáó&VBÊ'V6∂WBÁWBÇ&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"ƒ•4Ù‚Á7G&ñÊvñgíá7F∆Ríì∞¢vóBv˜&∂W"Á66ÜVGV∆VBá∂7&ˆ„¢#R¢¢¢¢"«66ÜVGV∆VEFñ÷S¶Ê˜w“∆Wáó&VBÊVÁbì∞¢6ˆÁ7B7F∆U&W˜'C‘•4Ù‚Á'6RÜWáó&VBÊ'V6∂WBÊ÷ÊvWBÇ&ˆWFÇ÷÷ˆÊóF˜&ñÊr˜cˆ∆7B◊&Vg&W6Ç÷6ÜV6≤Êß6ˆ‚"íì∞¢76W'BÊWV¬á7F∆U&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á7FGW2¬'VÊfñ∆&∆R"ì∞¢76W'BÊWV¬á7F∆U&W˜'BÊˆWFÑˆ'6W'fFñˆ‚Á&V6ˆ‚¬&ÊÚ÷ÊGW&¬◊&VÊWv«2"ì∞ß“ì∞†ßFW7BÇ'&ófFRVFóB&V6˜&G2ˆÊ«íFñ÷W7F◊¬˜VR6W76ñˆ‚∂Wí¬WfVÁBÊB&V6ˆ‚"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢6ˆÁ7B∂Wì÷vóB6FñÂ6W76ñˆ‰∂WíÜÊWt6FñÂ6W76ñˆ‰ñBÇíì∞¢76W'BÊWV¬ÜvóBVFóD6Fñ‰WfVÁBÜVÁb∆∂Wí¬&7&VFVB"¬'7F˜&VB"í«G'VRì∞¢76W'BÊWV¬ÜvóBVFóD6Fñ‰WfVÁBÜVÁb∆∂Wí¬&7&VFVB"¬%$ïdDUÙ44U52"í∆f«6Rì∞¢76W'BÊWV¬ÜvóBVFóD6Fñ‰WfVÁBÜVÁb¬'&r◊∆ñW"÷Ê÷R"¬&7&VFVB"¬'7F˜&VB"í∆f«6Rì∞¢6ˆÁ7BVÁG&ñW3’≤‚‚Ê'V6∂WBÊ÷ÊVÁG&ñW2Çï“Êfñ«FW"ÇÖ∂µ“ì”Ê≤Á7F'G5vóFÇÑTDïEı$TdïÇíì∞¢76W'BÊWV¬ÜVÁG&ñW2Ê∆VÊwFÇ√ì∞¢6ˆÁ7B∂ˆ&¶V7D∂Wí∆ß6ˆÂ”÷VÁG&ñW5≥”∞¢76W'BÊ÷F6ÇÜˆ&¶V7D∂Wí¬ıÊˆWFÇ÷VFóE¬˜c¬ı∆G≥G“’∆G≥'“’∆G≥'’¬ı∆B≤’∂÷c”ï◊≥#G’¬Êß6ˆ‚BÚì∞¢76W'BÊFVWWV¬Ñˆ&¶V7BÊ∂Wó2Ñ•4Ù‚Á'6RÜß6ˆ‚ííÁ6˜'BÇí≈≤&B"¬&WfVÁB"¬'&V6ˆ‚"¬'6W76ñˆ‰∂Wí"¬'fW'6ñˆ‚%“ì∞¢76W'BÊWV¬Ñ•4Ù‚Á'6RÜß6ˆ‚íÁ6W76ñˆ‰∂Wí∆∂Wíì∞¢76W'BÊˆ≤Çß6ˆ‚ÊñÊ6«VFW2Ç%$ïdDUÙ44U52"íì∞ß“ì∞†ßFW7BÇ&6Fñ‚6ˆ˜&FñÊF˜"&V6˜&G27&VFñˆ‚ÊBWá∆ñ6óBFV∆WFñˆ‚vóFÜ˜WBWá˜6ñÊr7&VFVÁFñ«2"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢6ˆÁ7BñC÷ÊWt6FñÂ6W76ñˆ‰ñBÇì∞¢6ˆÁ7B∂∂Wí«&W7”÷vóB7F˜&RÜVÁb∆ñBì∞¢76W'BÊWV¬ÇÜvóB&W2Êß6ˆ‚ÇííÁ7FGW2¬'7F˜&VB"ì∞¢6ˆÁ7B∆ˆv˜WC÷vóBVÁb‰4DîÂı$Te$U4ÖÙ4Ùı$Dî‰Dı"ÊvWBÜ∂WííÊfWF6ÇÜÊWr&WVW7BÇ&áGG3¢ÚˆñÁFW&Ê¬Ú"«∞¢÷WFÜˆC¢%ı5B"∆&ˆGì§•4Ù‚Á7G&ñÊvñgíá∂7Fñˆ„¢&∆ˆv˜WB"∆∂Wó“ê¢“íì∞¢76W'BÊWV¬ÇÜvóB∆ˆv˜WBÊß6ˆ‚ÇííÁ7FGW2¬&Fó66ˆÊÊV7FVB"ì∞¢6ˆÁ7BWfVÁG3’≤‚‚Ê'V6∂WBÊ÷ÊVÁG&ñW2Çï“Êfñ«FW"ÇÖ∂µ“ì”Ê≤Á7F'G5vóFÇÑTDïEı$TdïÇííÊ÷ÇÖ≤«e“ì”‰•4Ù‚Á'6Rábíì∞¢76W'BÊˆ≤ÜWfVÁG2Á6ˆ÷RÜS”ÊRÊWfVÁC””“&7&VFVB"bfRÁ&V6ˆ„””“'7F˜&VB"íì∞¢76W'BÊˆ≤ÜWfVÁG2Á6ˆ÷RÜS”ÊRÊWfVÁC””“&FV∆WFVB"bfRÁ&V6ˆ„””“&∆ˆv˜WB"íì∞¢76W'BÊˆ≤ÜWfVÁG2Á6ˆ÷RÜS”ÊRÊWfVÁC””“&fñ∆VB"bfRÁ&V6ˆ„””“'&Wfˆ∂R÷W'&˜""íì∞¢76W'BÊˆ≤ÜWfVÁG2ÊWfW'íÜS”‚•4Ù‚Á7G&ñÊvñgíÜRíÊñÊ6«VFW2Ç%$ïdDUı$Te$U4Ç"ííì∞ß“ì∞†ßFW7BÇ'&Wfˆ6Fñˆ‚6ˆ◊&R÷ÊB◊7vÊWfW"˜fW'w&óFW2ÊWvW"&˜7FW"÷ÊñfW7B"∆7ñÊ2Çì”Á∞¢6ˆÁ7B∂VÁb∆'V6∂WG”◊6WGWÇì∞¢6ˆÁ7B∂Wì÷vóB6FñÂ6W76ñˆ‰∂WíÜÊWt6FñÂ6W76ñˆ‰ñBÇíì∞¢6ˆÁ7BfñÊvW'&ñÁC“&""Á&WVBÉcBí∆ñÊFWÑ∂Wì‘4Ù‰‰T5DTEÙƒƒî‰4Uı$TdïÇ∞¢∂WíÁ6∆ñ6RÑ4DîÂı$TdïÇÊ∆VÊwFÇì∞¢6ˆÁ7B÷ÊñfW7D∂Wì“'&˜7FW"÷&F6ÜW2˜cÚ"∂fñÊvW'&ñÁB≤"ˆ∆FW7B÷6ˆ◊∆WFRÊß6ˆ‚#∞¢6ˆÁ7B6ˆ∆∆V7F˜%Fs÷vóB66˜VÁD∆ñÊµFrá6V7&WB¬&6ˆ∆∆V7F˜"◊6W76ñˆ‚"∆∂Wíì∞¢6ˆÁ7BÊWvW$6ˆ∆∆V7F˜$∂Wì÷vóB6FñÂ6W76ñˆ‰∂WíÜÊWt6FñÂ6W76ñˆ‰ñBÇíì∞¢6ˆÁ7BÊWvW%Fs÷vóB66˜VÁD∆ñÊµFrá6V7&WB¬&6ˆ∆∆V7F˜"◊6W76ñˆ‚"∆ÊWvW$6ˆ∆∆V7F˜$∂Wíì∞¢6ˆÁ7B&6S◊∑fW'6ñˆ„£∆fñÊvW'&ñÁB«'V‰ñC¢#”###"”C332”ÉCCB”SSSSSSSSSSSR"¿¢÷V÷&W'6ÜóFñvW7C¢&B"Á&WVBÉcBí«F˜F√£∆6Ù÷V÷&W'3£∆ˆ'6W'fVD÷V÷&W'3£¿¢ñÊ6«VFW5W'6ˆÊ√ßG'VR∆6˜fW&vS¢&∆¬÷÷V÷&W'2"∆Ê˜E6Ü&VD6˜VÁC£¿¢6GW&VDC¶ÊWrFFRÇíÁFÙï4ı7G&ñÊrÇí∆Wáó&W4C¶ÊWrFFRÑFFRÊÊ˜rÇí≥3cíÁFÙï4ı7G&ñÊrÇó”∞¢6ˆÁ7Bˆ∆D÷ÊñfW7C◊≤‚‚Ê&6R∆6ˆ∆∆V7F˜%6W76ñˆÂFs¶6ˆ∆∆V7F˜%Fw”∞¢6ˆÁ7BÊWvW$÷ÊñfW7C◊≤‚‚Ê&6R«'V‰ñC¢########"”3332”CCCB”ÉSSR”cccccccccccb"¿¢6ˆ∆∆V7F˜%6W76ñˆÂFs¶ÊWvW%Fw”∞¢vóB'V6∂WBÁWBÜñÊFWÑ∂Wíƒ•4Ù‚Á7G&ñÊvñgíá∑fW'6ñˆ„£∆fñÊvW'&ñÁB∆Ê÷S¢%7ñÁFÜWFñ2"¿¢ˆ'6W'fVDC¶ÊWrFFRÇíÁFÙï4ı7G&ñÊrÇó“íì∞¢vóB'V6∂WBÁWBÜ÷ÊñfW7D∂Wíƒ•4Ù‚Á7G&ñÊvñgíÜˆ∆D÷ÊñfW7Bíì∞†¢6ˆÁ7B˜&ñvñÊƒvWC÷'V6∂WBÊvWBÊ&ñÊBÜ'V6∂WBì∞¢∆WB&6VC÷f«6S∞¢'V6∂WBÊvWC÷7ñÊ2ˆ&¶V7D∂Wì”Á∞¢6ˆÁ7Bˆ'6W'fVC÷vóB˜&ñvñÊƒvWBÜˆ&¶V7D∂Wíì∞¢ñbÜˆ&¶V7D∂Wì””÷÷ÊñfW7D∂Wíbb&6VBó∞¢&6VC◊G'VS∞¢vóB'V6∂WBÁWBÜ÷ÊñfW7D∂Wíƒ•4Ù‚Á7G&ñÊvñgíÜÊWvW$÷ÊñfW7Bíì∞¢–¢&WGW&‚ˆ'6W'fVC∞¢”∞¢vóB&V÷˜fT6ˆÊÊV7FVD∆∆ñÊ6RÜVÁb∆∂Wíì∞¢76W'BÊWV¬á&6VB«G'VRì∞¢76W'BÊFVWWV¬Ñ•4Ù‚Á'6RÜ'V6∂WBÊ÷ÊvWBÜ÷ÊñfW7D∂Wííí∆ÊWvW$÷ÊñfW7Bì∞¢76W'BÊWV¬Ü'V6∂WBÊ÷ÊÜ2ÜñÊFWÑ∂Wíí∆f«6Rì∞ß“ì∞
+import {accessJwt,accessFetch,ACCESS_OWNER} from "./event-planner/access-fixtures.mjs";
+import { test } from "node:test";
+import {AUDIT_PREFIX,auditCaptainEvent} from "../src/captain-audit.js";
+import assert from "node:assert/strict";
+import worker from "../src/index.js";
+import { handleCallback } from "../src/oauth-callback.js";
+import {
+  CAPTAIN_PREFIX, CAPTAIN_MAX_AGE, newCaptainSessionId, captainSessionKey,
+  captainConfigReady, getCaptainRecord, putCaptainRecord
+} from "../src/captain-vault.js";
+import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js";
+import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
+import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
+import {createHash,createSign,generateKeyPairSync} from "node:crypto";
+import {
+  CONNECTED_ALLIANCE_PREFIX,listConnectedAlliances,handleConnectedAlliances,
+  removeConnectedAlliance,saveConnectedAlliance
+} from "../src/connected-alliance-index.js";
+import {
+  accountLinkTag,memberBindingTag,memberContextTag,validAccountLinkTag
+} from "../src/account-link-provenance.js";
+import {
+  saveCaptainConsent, handleCaptainSession, handleCaptainLogout,
+  handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants
+} from "../src/captain-session-routes.js";
+
+const origin="https://losp-roster-service.deliriousfan7.workers.dev";
+const secret="ac".repeat(32);
+const scopes="openid m3p.f.pr.pro m3p.f.ar.pro m3p.f.ar.ros offline";
+const token=(access,refresh)=>({access_token:access,refresh_token:refresh,
+  expires_in:3600,scope:scopes,token_type:"Bearer"});
+class Bucket {
+  constructor(){this.map=new Map();this.writes=0;}
+  etag(value){return createHash("md5").update(String(value)).digest("hex");}
+  async get(key){const text=this.map.get(key);return text===undefined?null:{
+    etag:this.etag(text),size:String(text).length,text:async()=>text
+  };}
+  async put(key,data,options={}){
+    if(options.onlyIf?.etagMatches!==undefined){
+      const current=this.map.get(key);
+      if(current===undefined||this.etag(current)!==options.onlyIf.etagMatches)return null;
+    }
+    this.writes++;this.map.set(key,data);
+    return {etag:this.etag(data)};
+  }
+  async delete(key){this.map.delete(key);}
+  async list({prefix}){return {objects:[...this.map.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key})),truncated:false};}
+}
+const fakeResponse=data=>Response.json(data);
+const captainSessionCount=bucket=>[...bucket.map.keys()]
+  .filter(key=>key.startsWith(CAPTAIN_PREFIX)).length;
+function setup(fetchImpl=async()=>{throw Error("No network expected");}){
+  const bucket=new Bucket(), objects=new Map();
+  const env={
+    SCOPELY_CLIENT_ID:"test-client",SCOPELY_CLIENT_SECRET:"test-secret",
+    CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_BUCKET:bucket,
+    CAPTAIN_ENCRYPTION_KEY_HEX:secret
+  };
+  env.CAPTAIN_REFRESH_COORDINATOR={
+    idFromName:key=>key,
+    get:key=>{
+      if(!objects.has(key))objects.set(key,new CaptainRefreshCoordinator({},env));
+      return {fetch:req=>objects.get(key).fetch(req,fetchImpl)};
+    }
+  };
+  return {env,bucket,objects};
+}
+async function store(env,id,auth=token("PRIVATE_ACCESS_A","PRIVATE_REFRESH_A"),expiresIn=3600){
+  const key=await captainSessionKey(id);
+  const obj=env.CAPTAIN_REFRESH_COORDINATOR.get(key);
+  const res=await obj.fetch(new Request("https://internal/",{
+    method:"POST",body:JSON.stringify({action:"store",key,record:{
+      accessToken:auth.access_token,refreshToken:auth.refresh_token,
+      expiresIn,scope:auth.scope
+    }})
+  }));
+  return {res,key};
+}
+const req=(path,sessionId,extra={})=>new Request(origin+path,{
+  headers:{Cookie:"__Host-losp_captain_session="+sessionId,...extra}
+});
+
+test("captain keys are opaque, vault is encrypted, wrong secrets cannot delete grants",async()=>{
+  const bucket=new Bucket(),id=newCaptainSessionId(),key=await captainSessionKey(id);
+  assert.match(id,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(key,/^oauth-captains\/v1\/[a-f0-9]{64}$/);
+  assert.doesNotMatch(key,new RegExp(id));
+  const now=Date.now();
+  const record={version:2,createdAt:now,expiresAt:now+CAPTAIN_MAX_AGE,
+    accessExpiresAt:now+3600000,accessToken:"PRIVATE_ACCESS",
+    refreshToken:"PRIVATE_REFRESH",scope:scopes};
+  await putCaptainRecord(bucket,secret,key,record);
+  const cipher=bucket.map.get(key);
+  assert.doesNotMatch(cipher,/PRIVATE_ACCESS|PRIVATE_REFRESH/);
+  assert.deepEqual(await getCaptainRecord(bucket,secret,key),record);
+  assert.equal(await getCaptainRecord(bucket,"bc".repeat(32),key),null);
+  assert.ok(bucket.map.has(key));
+  assert.equal(await getCaptainRecord(bucket,secret,key,now+CAPTAIN_MAX_AGE+1),null);
+  assert.ok(bucket.map.has(key));
+});
+
+test("feature disabled, invalid secret and missing R2 block persistence",async()=>{
+  const {env}=setup();
+  assert.equal(captainConfigReady(env),true);
+  const disabled={...env,CAPTAIN_SESSIONS_ENABLED:"false"};
+  assert.equal(captainConfigReady(disabled),false);
+  const noR2={...env,CAPTAIN_BUCKET:undefined};
+  assert.equal(captainConfigReady(noR2),false);
+  const invalid={...env,CAPTAIN_ENCRYPTION_KEY_HEX:"not-hex"};
+  assert.equal(captainConfigReady(invalid),false);
+  const res=await worker.fetch(new Request(origin+"/login/captain"),noR2);
+  assert.equal(res.status,503);
+  assert.equal(res.headers.get("location"),null);
+  const ephemeral=await worker.fetch(new Request(origin+"/login/captain"),disabled);
+  assert.equal(ephemeral.status,302);
+});
+
+test("captain consent sets only HttpOnly cookie after successful encrypted storage",async()=>{
+  const {env,bucket}=setup();
+  const res=await saveCaptainConsent(new Response("ok"),token("PRIVATE_ACCESS","PRIVATE_REFRESH"),env,
+    new Request(origin+"/oauth/callback"));
+  assert.equal(res.status,200);
+  const cookies=res.headers.getSetCookie();
+  assert.equal(cookies.length,1);
+  assert.match(cookies[0],/Max-Age=15552000; Path=\/; Secure; HttpOnly; SameSite=Lax/);
+  assert.doesNotMatch(JSON.stringify([...res.headers]),/PRIVATE_ACCESS|PRIVATE_REFRESH/);
+  assert.equal(captainSessionCount(bucket),1);
+  assert.doesNotMatch([...bucket.map.values()][0],/PRIVATE_ACCESS|PRIVATE_REFRESH/);
+  const id=cookies[0].match(/__Host-losp_captain_session=([^;]+)/)[1];
+  const state=await handleCaptainSession(req("/session",id),env);
+  assert.deepEqual(await state.json(),{status:"connected"});
+  assert.equal((await worker.fetch(req("/login/captain",id),env)).status,302);
+  assert.equal((await worker.fetch(req("/login/captain",id),env)).headers.get("location"),origin+"/captain");
+  const landing=await handleCaptainLanding(req("/captain",id),env);
+  assert.match(await landing.text(),/Autorisation Scopely maintenue automatiquement/);
+  assert.doesNotMatch(JSON.stringify([...landing.headers]),/PRIVATE_REFRESH/);
+});
+
+test("planner reauthorization is owner-only and round-trips only opaque session cookies",async()=>{
+  const {env,bucket}=setup();
+  Object.assign(env,{EVENT_PLANNER_ENABLED:"true",PERSONAL_EVENT_LAB_ADMIN_EMAIL:ACCESS_OWNER,
+    MSF_ADMIN_ENABLED:"true",CF_ACCESS_TEAM_DOMAIN:"planner-test.cloudflareaccess.com",CF_ACCESS_AUD:"a".repeat(32),
+    MSF_ADMIN_EMAILS:ACCESS_OWNER});
+  const prior=newCaptainSessionId();await store(env,prior);
+  const ownerJwt=await accessJwt(ACCESS_OWNER);
+  const previousFetch=globalThis.fetch;globalThis.fetch=accessFetch();
+  let start;
+  try{start=await worker.fetch(req("/admin/login/captain?returnTo=events-planner&reauthorize=1",prior,{
+    "Cf-Access-Jwt-Assertion":ownerJwt}),env);}finally{globalThis.fetch=previousFetch;}
+  assert.equal(start.status,302);
+  const authorize=new URL(start.headers.get("location"));
+  assert.equal(authorize.hostname,"hydra-public.prod.m3.scopelypv.com");
+  assert.match(authorize.searchParams.get("scope"),/m3p\.f\.pr\.act/);
+  assert.match(authorize.searchParams.get("scope"),/m3p\.f\.pr\.ros/);
+  assert.match(authorize.searchParams.get("scope"),/m3p\.f\.pr\.inv/);
+  const state=authorize.searchParams.get("state"),cookies=start.headers.getSetCookie();
+  const cookieValue=name=>cookies.find(value=>value.startsWith(name+"="))?.split(";",1)[0];
+  const callbackCookies=["__Host-losp_oauth_state","__Host-losp_oauth_verifier","__Host-losp_oauth_captain","__Host-losp_oauth_captain_return"]
+    .map(name=>cookieValue(name)).concat("__Host-losp_captain_session="+prior).join("; ");
+  assert.ok(callbackCookies.includes("__Host-losp_oauth_captain_return="+state));
+  const callback=await handleCallback(new Request(origin+"/oauth/callback?state="+state+"&code=PRIVATE_CODE",{
+    headers:{Cookie:callbackCookies}
+  }),env,async url=>{
+    if(url.endsWith("/oauth2/token"))return fakeResponse({...token("PRIVATE_PLANNER_ACCESS","PRIVATE_PLANNER_REFRESH"),
+      scope:scopes+" m3p.f.pr.act m3p.f.pr.inv"});
+    if(url.endsWith("/player/v1/alliance/card"))return fakeResponse({data:{id:"test-alliance",name:"Test Alliance"}});
+    if(url.endsWith("/player/v1/alliance/members"))return fakeResponse({data:[]});
+    throw Error("Unexpected provider request");
+  });
+  assert.equal(callback.status,303);assert.equal(callback.headers.get("location"),origin+"/admin/events-planner");
+  const responseCookies=callback.headers.getSetCookie();
+  assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_captain_session=")));
+  assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_oauth_captain_return=; Max-Age=0")));
+  assert.doesNotMatch(JSON.stringify([...callback.headers]),/PRIVATE_PLANNER_(ACCESS|REFRESH)|PRIVATE_CODE/);
+  assert.equal(captainSessionCount(bucket),1); // replacement keeps one active consent
+});
+
+test("external captain login archives SELF roster only; never requests another member",async()=>{
+  const calls=[];
+  const {env,bucket}=setup();
+  const granted={...token("ACCESS_OUTSIDE","REFRESH_OUTSIDE"),
+    scope:scopes+" m3p.f.pr.ros"};
+  const result=await saveCaptainConsent(new Response("ok"),granted,env,
+    new Request(origin+"/oauth/callback"),async url=>{
+      const pathname=new URL(url).pathname;
+      calls.push(pathname);
+      if(pathname.endsWith("/alliance/card"))return Response.json({
+        data:{id:"outside:v1",name:"Alliance externe"}
+      });
+      if(pathname.endsWith("/alliance/members"))return Response.json({data:[
+        {id:"mine",isSelf:true,card:{name:"Mon compte",rosterShare:false}},
+        {id:"ally",isSelf:false,card:{name:"Autre joueur",rosterShare:true}}
+      ]});
+      if(pathname==="/player/v1/roster")return Response.json({data:[
+        {id:"char1",power:123,info:{name:"One"}}
+      ],meta:{perTotal:1,asOf:"now"}});
+      throw Error("No shared member or other family should be fetched");
+    });
+  const cookie=result.headers.getSetCookie().join(" ");
+  const id=cookie.match(/__Host-losp_captain_session=([^;]+)/)[1];
+  const key=await captainSessionKey(id);
+  const saved=await readConnectedPersonalRoster(env,key);
+  assert.equal(saved.allianceName,"Alliance externe");
+  assert.equal(saved.characters.length,1);
+  assert.ok(calls.includes("/player/v1/roster"));
+  assert.ok(!calls.some(p=>p.includes("/roster/member/")||p.includes("/inventory")||p.includes("/squads")));
+  const externalSource=[...bucket.map.entries()]
+    .filter(([k])=>k.startsWith("roster-batches/v1/connected-personal-rosters/")&&
+      k.endsWith("/source.json")).map(([,value])=>value).join("");
+  assert.ok(externalSource.includes("char1"),"Only authorized own roster source archived");
+  assert.ok(!externalSource.includes('"ally"')&&!externalSource.includes('"membersBefore"'));
+  assert.ok(!JSON.stringify([...result.headers]).includes("ACCESS_OUTSIDE"));
+});
+
+test("approved LoSP alliance keeps full scheduler, not duplicate personal OAuth capture",async()=>{
+  const {env,bucket}=setup();
+  const fp=createHash("sha256").update("zeus").digest("hex");
+  bucket.map.set(ROSTER_APPROVAL_KEY,JSON.stringify({
+    version:1,alliances:[{fingerprint:fp,name:"Zeus"}]
+  }));
+  const endpoints=[];
+  await saveCaptainConsent(new Response("ok"),{
+    ...token("ACCESS_Z","REFRESH_Z"),scope:scopes+" m3p.f.pr.ros"
+  },env,new Request(origin+"/oauth/callback"),async url=>{
+    endpoints.push(new URL(url).pathname);
+    return Response.json({data:{id:"zeus:v1",name:"Zeus"}});
+  });
+  assert.deepEqual(endpoints,[
+    "/player/v1/alliance/card","/player/v1/alliance/card"
+  ]);
+  assert.ok(![...bucket.map.keys()].some(k=>
+    k.startsWith("roster-batches/v1/connected-personal-rosters/")));
+});
+
+test("refresh token rotates once under concurrent browser and scheduled requests",async()=>{
+  let calls=0,release,started;
+  const pending=new Promise(resolve=>{started=resolve;});
+  const {env,bucket}=setup(async(url,options)=>{
+    calls++;
+    assert.ok(url.endsWith("/oauth2/token"));
+    assert.equal(new URLSearchParams(options.body).get("refresh_token"),"PRIVATE_REFRESH_A");
+    started();
+    await new Promise(resolve=>{release=resolve;});
+    return fakeResponse(token("PRIVATE_ACCESS_B","PRIVATE_REFRESH_B"));
+  });
+  const id=newCaptainSessionId();
+  const {key}=await store(env,id);
+  const old=await getCaptainRecord(bucket,secret,key);
+  assert.equal(old.observedRotations,0);
+  assert.equal(old.lastRotatedAt,null);
+  await putCaptainRecord(bucket,secret,key,{...old,accessExpiresAt:Date.now()-1000});
+  const status1=handleCaptainSession(req("/session",id),env);
+  // Deterministically wait until the provider call starts (crypto is async).
+  await pending;
+  assert.equal(calls,1);
+  const status2=handleCaptainSession(req("/session",id),env);
+  assert.equal(calls,1);
+  release();
+  const [a,b]=await Promise.all([status1,status2]);
+  assert.deepEqual(await a.json(),{status:"connected"});
+  assert.deepEqual(await b.json(),{status:"connected"});
+  assert.equal(calls,1);
+  const updated=await getCaptainRecord(bucket,secret,key);
+  assert.equal(updated.refreshToken,"PRIVATE_REFRESH_B");
+  assert.equal(updated.accessToken,"PRIVATE_ACCESS_B");
+  assert.equal(updated.observedRotations,1);
+  assert.ok(Number.isSafeInteger(updated.lastRotatedAt));
+  assert.ok(updated.lastRotatedAt>=old.createdAt);
+  assert.doesNotMatch(bucket.map.get(key),/PRIVATE_ACCESS_B|PRIVATE_REFRESH_B/);
+});
+
+test("invalid_grant deletes grant, transient failures preserve encrypted grant",async()=>{
+  for(const [apiBody,status,expected,deleted] of [
+    [{error:"invalid_grant"},400,"disconnected",true],
+    [{error:"temporarily_unavailable"},503,"temporarily-unavailable",false]
+  ]){
+    const {env,bucket}=setup(async()=>Response.json(apiBody,{status}));
+    const id=newCaptainSessionId(),{key}=await store(env,id);
+    const record=await getCaptainRecord(bucket,secret,key);
+    await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1000});
+    const res=await handleCaptainSession(req("/session",id),env);
+    assert.deepEqual(await res.json(),{status:expected});
+    assert.equal(bucket.map.has(key),!deleted);
+  }
+});
+
+test("logout requires same origin and revokes local storage even if provider unreachable",async()=>{
+  const {env,bucket}=setup(async()=>{throw Error("provider offline");});
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const invalid=await handleCaptainLogout(new Request(origin+"/logout",{
+    method:"POST",headers:{Cookie:"__Host-losp_captain_session="+id,
+      Origin:"https://attacker.example"}
+  }),env);
+  assert.equal(invalid.status,403);
+  assert.equal(captainSessionCount(bucket),1);
+  const valid=await handleCaptainLogout(new Request(origin+"/logout",{
+    method:"POST",headers:{Cookie:"__Host-losp_captain_session="+id,
+      Origin:origin,Accept:"text/html"}
+  }),env);
+  assert.equal(valid.status,303);
+  assert.equal(valid.headers.get("location"),origin+"/captain");
+  assert.match(valid.headers.getSetCookie()[0],/Max-Age=0/);
+  assert.equal(captainSessionCount(bucket),0);
+  assert.deepEqual(await (await handleCaptainSession(req("/session",id),env)).json(),{
+    status:"disconnected"
+  });
+});
+
+test("cron touches only private refresh endpoint and no game/roster data",async()=>{
+  let calls=0;
+  const {env,bucket}=setup(async(url)=>{
+    calls++;
+    assert.ok(url.endsWith("/oauth2/token"));
+    return fakeResponse(token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"));
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-2000});
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.checked,1);
+  assert.equal(report.rotated,1);
+  assert.equal(report.failed,0);
+  assert.equal(calls,1);
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:0,idTokenAbsent:1,jwtReadable:0,issPresent:0,subPresent:0,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:0,PS256:0,ES256:0},
+    signatureVerified:0,identityValidated:0,validationFailed:0,validationUnavailable:0,
+    observationUnavailable:0});
+});
+
+test("natural refresh observation counts JWT structure and allowed algorithm without retaining claims",async()=>{
+  const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  const jwk={...publicKey.export({format:"jwk"}),kid:"private-kid",alg:"RS256",use:"sig",key_ops:["verify"]};
+  const now=Date.now(),encode=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const refreshAccess="PRIVATE_NEW";
+  const atHash=createHash("sha256").update(refreshAccess).digest()
+    .subarray(0,16).toString("base64url");
+  const input=encode({alg:"RS256",kid:jwk.kid,typ:"JWT"})+"."+
+    encode({iss:"https://hydra-public.prod.m3.scopelypv.com/",sub:"private-subject",
+      aud:"test-client",iat:Math.floor(now/1000)-5,exp:Math.floor(now/1000)+300,at_hash:atHash});
+  const jwt=input+"."+createSign("RSA-SHA256").update(input).end().sign(privateKey).toString("base64url");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    const address=String(url);calls.push(address);
+    if(address.endsWith("/oauth2/token"))
+      return fakeResponse({...token(refreshAccess,"PRIVATE_NEW_REFRESH"),id_token:jwt});
+    if(address.endsWith("/.well-known/openid-configuration"))return fakeResponse({
+      issuer:"https://hydra-public.prod.m3.scopelypv.com/",
+      authorization_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/auth",
+      token_endpoint:"https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+      jwks_uri:"https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json",
+      response_types_supported:["code"],id_token_signing_alg_values_supported:["RS256"]
+    });
+    if(address.endsWith("/.well-known/jwks.json"))return fakeResponse({keys:[jwk]});
+    throw Error("unexpected Scopely request");
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.deepEqual(report.oauthObservation,{status:"available",successfulRefreshes:1,
+    idTokenPresent:1,idTokenAbsent:0,jwtReadable:1,issPresent:1,subPresent:1,
+    unknownFormats:0,unknownAlgorithms:0,algorithms:{RS256:1,PS256:0,ES256:0},
+    signatureVerified:1,identityValidated:1,validationFailed:0,validationUnavailable:0,
+    observationUnavailable:0});
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json"]);
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
+  const captainRecord=await getCaptainRecord(bucket,secret,key);
+  assert.equal(captainRecord.id_token,undefined);
+  assert.equal(captainRecord.refreshToken,"PRIVATE_NEW_REFRESH");
+});
+
+test("ID-token verification outage never fails or undoes a successful natural rotation",async()=>{
+  const claims={iss:"private-issuer",sub:"private-subject",aud:"private-audience"};
+  const idToken=[{alg:"RS256",kid:"private-kid"},claims,{sig:"private-signature"}]
+    .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+  const calls=[];
+  const {env,bucket}=setup(async url=>{
+    calls.push(String(url));
+    if(String(url).endsWith("/oauth2/token"))
+      return fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:idToken});
+    throw Error("OIDC metadata source unavailable");
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.rotated,1);assert.equal(report.failed,0);
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"PRIVATE_NEW_REFRESH");
+  assert.equal(report.oauthObservation.validationUnavailable,1);
+  assert.equal(report.oauthObservation.identityValidated,0);
+  assert.deepEqual(calls,["https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://hydra-public.prod.m3.scopelypv.com/.well-known/openid-configuration"]);
+  assert.deepEqual([...bucket.map.keys()].filter(key=>key.startsWith("oauth-monitoring/")),[],
+    "verification creates no monitoring R2 object during an individual rotation");
+  assert.equal([...bucket.map.keys()].filter(key=>key.startsWith(CAPTAIN_PREFIX)).length,1,
+    "only the existing encrypted captain grant is persisted");
+  assert.doesNotMatch(JSON.stringify(report),/private-issuer|private-subject|private-audience|private-kid|private-signature/);
+});
+
+test("malformed and unknown-algorithm ID tokens are counted only as unknown categories",async()=>{
+  for(const idToken of ["bad.jwt",["HS256",{}]]){
+    const tokenValue=typeof idToken==="string"?idToken:[{alg:idToken[0]},{iss:"i",sub:"s"},{}]
+      .map(value=>Buffer.from(JSON.stringify(value)).toString("base64url")).join(".");
+    const {env,bucket}=setup(async()=>fakeResponse({...token("PRIVATE_NEW","PRIVATE_NEW_REFRESH"),id_token:tokenValue}));
+    const id=newCaptainSessionId(),{key}=await store(env,id);
+    const record=await getCaptainRecord(bucket,secret,key);
+    await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+    const report=await renewCaptainGrants(env);
+    assert.equal(report.rotated,1,"observation must not make a valid refresh fail");
+    assert.equal(report.oauthObservation.idTokenPresent,1);
+    assert.equal(report.oauthObservation.jwtReadable,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.unknownFormats,typeof idToken==="string"?1:0);
+    assert.equal(report.oauthObservation.unknownAlgorithms,typeof idToken==="string"?0:1);
+    assert.equal(report.oauthObservation.algorithms.RS256,0);
+    assert.equal(report.oauthObservation.validationFailed,1);
+    assert.equal(report.oauthObservation.validationUnavailable,0);
+  }
+});
+
+test("campaign with no natural renewals reports observations unavailable, not no-token",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const report=await renewCaptainGrants(env);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.equal(report.oauthObservation.successfulRefreshes,0);
+  assert.equal(report.oauthObservation.idTokenAbsent,0);
+});
+
+test("malformed cookie, missing binding and no persistence do not leak access",async()=>{
+  const {env}=setup();
+  const bad=await handleCaptainSession(new Request(origin+"/session",{
+    headers:{Cookie:"__Host-losp_captain_session=BAD"}
+  }),env);
+  assert.deepEqual(await bad.json(),{status:"disconnected"});
+  const missing=await handleCaptainSession(req("/session","a".repeat(43)),{...env,CAPTAIN_BUCKET:null});
+  assert.equal(missing.status,503);
+  const invalid=await handleCaptainRosters(req("/captain/rosters","a".repeat(43)),env);
+  assert.equal(invalid.status,303);
+  assert.equal(invalid.headers.get("location"),origin+"/captain");
+});
+
+test("captain OAuth callback persists only after validated offline token grant",async()=>{
+  const {env,bucket}=setup();
+  const marker="a".repeat(43),verifier="b".repeat(43);
+  const cb=new Request(origin+"/oauth/callback?state="+marker+"&code=PRIVATE_CODE",{
+    headers:{Cookie:[
+      "__Host-losp_oauth_state="+marker,
+      "__Host-losp_oauth_verifier="+verifier,
+      "__Host-losp_oauth_captain="+marker
+    ].join("; ")}
+  });
+  const scopesFull="openid m3p.f.pr.pro m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act m3p.f.pr.buy m3p.f.ar.pro m3p.f.ar.ros offline";
+  let calls=[];
+  const success=await handleCallback(cb,env,async url=>{
+    calls.push(url);
+    if(url.endsWith("/oauth2/token"))return fakeResponse({...token("PRIVATE_ACCESS","PRIVATE_REFRESH"),scope:scopesFull});
+    if(url.endsWith("/alliance/members"))return fakeResponse({data:[]});
+    if(url.endsWith("/alliance/card"))return fakeResponse({
+      data:{id:"had-es:v1",name:"Had√®s"}
+    });
+    throw Error("Unexpected URL");
+  });
+  assert.equal(success.status,200);
+  assert.equal(captainSessionCount(bucket),1);
+  assert.equal([...bucket.map.keys()].filter(key=>key.startsWith(CONNECTED_ALLIANCE_PREFIX)).length,1);
+  const headers=success.headers.getSetCookie();
+  assert.ok(headers.some(row=>row.startsWith("__Host-losp_captain_session=")));
+  const html=await success.text();
+  assert.match(html,/connexion du capitaine est conserv√©e/);
+  assert.match(html,/Votre roster personnel est le seul roster archiv√©/);
+  assert.doesNotMatch(html+JSON.stringify([...success.headers]),/PRIVATE_(ACCESS|REFRESH)/);
+  assert.deepEqual(calls,[
+    "https://hydra-public.prod.m3.scopelypv.com/oauth2/token",
+    "https://api.marvelstrikeforce.com/player/v1/alliance/card",
+    "https://api.marvelstrikeforce.com/player/v1/alliance/card",
+    "https://api.marvelstrikeforce.com/player/v1/alliance/card",
+    "https://api.marvelstrikeforce.com/player/v1/alliance/members"
+  ]);
+  assert.ok(!calls.some(u=>u.includes("/roster/member/")));
+});
+
+test("new OAuth connections automatically register distinct alliances in private Admin R2",async()=>{
+  const {env,bucket}=setup();
+  const source=async name=>async url=>{
+    assert.ok(url.endsWith("/player/v1/alliance/card"));
+    return Response.json({data:{id:name+":v2",name}});
+  };
+  await saveCaptainConsent(new Response("ok"),token("ACCESS_Z","REFRESH_Z"),
+    env,new Request(origin+"/oauth/callback"),await source("Zeus"));
+  await saveCaptainConsent(new Response("ok"),token("ACCESS_H","REFRESH_H"),
+    env,new Request(origin+"/oauth/callback"),await source("Had√®s"));
+  assert.equal([...bucket.map.keys()].filter(k=>k.startsWith(CONNECTED_ALLIANCE_PREFIX)).length,2);
+  const listed=await listConnectedAlliances(env,async()=>{
+    throw Error("Indexed alliances must not call Scopely again");
+  });
+  assert.equal(listed.status,"ok");
+  assert.equal(listed.connectedSessions,2);
+  assert.deepEqual(listed.alliances.map(a=>a.name),["Had√®s","Zeus"]);
+  assert.ok(listed.alliances.every(a=>a.approved===false));
+  assert.doesNotMatch(JSON.stringify(listed),/ACCESS_|REFRESH_|oauth-captains/);
+});
+test("older connected Had√®s account appears without new OAuth via one-time index backfill",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id,token("HADES_ACCESS","HADES_REFRESH"));
+  let cardReads=0;
+  const api=async url=>{
+    cardReads++;
+    assert.ok(url.endsWith("/player/v1/alliance/card"));
+    return Response.json({data:{id:"alliance-hades:version-17",name:"Had√®s"}});
+  };
+  const first=await handleConnectedAlliances(new Request(origin+
+    "/admin/api/connected-alliances"),env,api);
+  assert.equal(first.status,200);
+  const data=await first.json();
+  assert.deepEqual(data.alliances.map(a=>a.name),["Had√®s"]);
+  assert.equal(data.connectedSessions,1);
+  assert.equal(cardReads,1);
+  assert.equal([...bucket.map.keys()].filter(k=>k.startsWith(CONNECTED_ALLIANCE_PREFIX)).length,1);
+  const second=await listConnectedAlliances(env,async()=>{
+    throw Error("A registered session must not re-fetch its alliance");
+  });
+  assert.equal(second.alliances.length,1);
+  assert.equal(cardReads,1);
+});
+test("Admin refresh follows a captain moving alliances without altering approvals",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id,token("MOVE_ACCESS","MOVE_REFRESH"));
+  const oldAid="endgame-red",newAid="questionable-propriety";
+  const fingerprint=aid=>createHash("sha256").update(aid).digest("hex");
+  const guestKey="roster-sync/v1/approved-guest-alliances.json";
+  const approval={version:1,alliances:[{fingerprint:fingerprint(oldAid),
+    allianceKey:"endgame-red"}]};
+  await bucket.put(guestKey,JSON.stringify(approval));
+  let current=oldAid;
+  const api=async url=>{
+    assert.ok(url.endsWith("/player/v1/alliance/card"));
+    return Response.json({data:{id:current+":v7",name:current}});
+  };
+  const request=()=>new Request(origin+"/admin/api/connected-alliances");
+  const first=await (await handleConnectedAlliances(request(),env,api)).json();
+  assert.deepEqual(first.alliances.map(a=>a.name),[oldAid]);
+  assert.equal(first.alliances[0].guestApproved,true);
+  current=newAid;
+  const second=await (await handleConnectedAlliances(request(),env,api)).json();
+  assert.deepEqual(second.alliances.map(a=>a.name),[newAid]);
+  assert.equal(second.alliances[0].guestApproved,false);
+  assert.equal(second.alliances[0].fingerprint,fingerprint(newAid));
+  assert.deepEqual(JSON.parse(bucket.map.get(guestKey)),approval);
+  const entries=[...bucket.map.keys()].filter(k=>k.startsWith(CONNECTED_ALLIANCE_PREFIX));
+  assert.equal(entries.length,1);
+  assert.equal(JSON.parse(bucket.map.get(entries[0])).fingerprint,fingerprint(newAid));
+});
+
+test("Admin refresh never shows a stale alliance when current Scopely verification fails",async()=>{
+  const {env}=setup();
+  await store(env,newCaptainSessionId());
+  const good=async()=>Response.json({data:{id:"old-alliance:v1",name:"Old"}});
+  const request=()=>new Request(origin+"/admin/api/connected-alliances");
+  const first=await (await handleConnectedAlliances(request(),env,good)).json();
+  assert.equal(first.alliances.length,1);
+  const failed=await (await handleConnectedAlliances(request(),env,
+    async()=>Response.json({error:"unavailable"},{status:503}))).json();
+  assert.equal(failed.alliances.length,0);
+  assert.equal(failed.unresolvedSessions,1);
+  assert.equal(failed.complete,false);
+});
+
+test("logout removes visible alliance session without modifying other approved alliances",async()=>{
+  const {env}=setup();
+  const login=await saveCaptainConsent(new Response("ok"),token("A","R"),env,
+    new Request(origin+"/oauth/callback"),
+    async()=>Response.json({data:{id:"hades:v1",name:"Had√®s"}}));
+  const id=login.headers.getSetCookie()[0].match(/__Host-losp_captain_session=([^;]+)/)[1];
+  const before=await listConnectedAlliances(env);
+  assert.equal(before.alliances[0].name,"Had√®s");
+  const logout=await handleCaptainLogout(new Request(origin+"/logout",{
+    method:"POST",headers:{Cookie:"__Host-losp_captain_session="+id,
+      Origin:origin}
+  }),env);
+  assert.equal(logout.status,200);
+  const after=await listConnectedAlliances(env);
+  assert.equal(after.alliances.length,0);
+  assert.equal(after.connectedSessions,0);
+});
+test("no granted offline scope means no durable cookie or R2 grant",async()=>{
+  const {env,bucket}=setup();
+  const state="c".repeat(43),verifier="d".repeat(43);
+  const res=await handleCallback(new Request(origin+"/oauth/callback?state="+state+"&code=PRIVATE_CODE",{
+    headers:{Cookie:[
+      "__Host-losp_oauth_state="+state,
+      "__Host-losp_oauth_verifier="+verifier,
+      "__Host-losp_oauth_captain="+state
+    ].join("; ")}
+  }),env,async url=>{
+    if(url.endsWith("/oauth2/token"))return fakeResponse({
+      ...token("PRIVATE_ACCESS","PRIVATE_REFRESH"),
+      scope:"openid m3p.f.pr.pro m3p.f.ar.pro m3p.f.ar.ros"
+    });
+    if(url.endsWith("/alliance/members"))return fakeResponse({data:[]});
+    throw Error("Unexpected API access");
+  });
+  assert.equal(res.status,200);
+  assert.equal(captainSessionCount(bucket),0);
+  assert.ok(!res.headers.getSetCookie().some(row=>row.startsWith("__Host-losp_captain_session=")));
+  assert.match(await res.text(),/connexion durable impossible/i);
+});
+
+test("temporary provider outage must not redirect a returning captain into email login",async()=>{
+  const {env,bucket}=setup(async()=>Response.json({error:"temporarily_unavailable"},{status:503}));
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1000});
+  const login=await worker.fetch(req("/login/captain",id),env);
+  assert.equal(login.status,503);
+  assert.equal(login.headers.get("location"),null);
+  assert.equal(bucket.map.has(key),true);
+  const landing=await handleCaptainLanding(req("/captain",id),env);
+  const body=await landing.text();
+  assert.match(body,/Votre autorisation n.a pas √©t√© supprim√©e/);
+  assert.doesNotMatch(body,/href="\/login\/captain"/);
+});
+
+test("verified browser visits renew the 180-day cookie, never the access token cookie",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  const expected=/__Host-losp_captain_session=[A-Za-z0-9_-]{43}; Max-Age=15552000; Path=[/]; Secure; HttpOnly; SameSite=Lax/;
+  const status=await handleCaptainSession(req("/session",id),env);
+  assert.match(status.headers.getSetCookie().join(" "),expected);
+  assert.deepEqual(await status.json(),{status:"connected"});
+  const landing=await handleCaptainLanding(req("/captain",id),env);
+  assert.match(landing.headers.getSetCookie().join(" "),expected);
+  assert.match(await landing.text(),/maintenue automatiquement/);
+  const returning=await worker.fetch(req("/login/captain",id),env);
+  assert.equal(returning.status,302);
+  assert.equal(returning.headers.get("location"),origin+"/captain");
+  assert.match(returning.headers.getSetCookie().join(" "),expected);
+  assert.equal(returning.headers.get("cache-control"),"no-store");
+});
+
+test("revoked and absent sessions never extend their browser cookies",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  await bucket.delete(key);
+  const session=await handleCaptainSession(req("/session",id),env);
+  assert.deepEqual(await session.json(),{status:"disconnected"});
+  assert.equal(session.headers.getSetCookie().length,0);
+  const landing=await handleCaptainLanding(req("/captain",id),env);
+  assert.equal(landing.headers.getSetCookie().length,0);
+});
+
+test("temporary refresh errors never extend a browser cookie nor erase its grant",async()=>{
+  const {env,bucket}=setup(async()=>Response.json({error:"temporarily_unavailable"},{status:503}));
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1000});
+  const result=await handleCaptainSession(req("/session",id),env);
+  assert.deepEqual(await result.json(),{status:"temporarily-unavailable"});
+  assert.equal(result.headers.getSetCookie().length,0);
+  const landing=await handleCaptainLanding(req("/captain",id),env);
+  assert.equal(landing.headers.getSetCookie().length,0);
+  assert.equal(bucket.map.has(key),true);
+});
+
+test("current alliance is resolved again after every move; never read a previous alliance roster",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  let members=[
+    {id:"self-old",isSelf:true,card:{name:"Captain",rosterShare:true}},
+    {id:"old-member",isSelf:false,card:{name:"Former ally",rosterShare:true}}
+  ];
+  const calls=[];
+  const gameFetch=async url=>{
+    calls.push(url);
+    if(url.endsWith("/alliance/members"))return Response.json({data:members});
+    if(url.includes("/roster/member/")){
+      const member=decodeURIComponent(url.split("/roster/member/")[1].split("?")[0]);
+      return Response.json({data:[{id:"hero-"+member,info:{name:member},power:9000}],
+        meta:{page:1,perPage:100,perTotal:1}});
+    }
+    throw Error("Unexpected game endpoint");
+  };
+  let response=await handleCaptainRosters(req("/captain/rosters",id),env,gameFetch);
+  assert.equal(response.status,200);
+  assert.match(response.headers.getSetCookie().join(" "),/Max-Age=15552000/);
+  const oldHtml=await response.text();
+  assert.match(oldHtml,/Former ally/);
+  assert.ok(calls.some(x=>x.includes("/roster/member/old-member")));
+  calls.length=0;
+  members=[
+    {id:"self-new",isSelf:true,card:{name:"Captain",rosterShare:true}},
+    {id:"new-member",isSelf:false,card:{name:"New ally",rosterShare:true}}
+  ];
+  response=await handleCaptainRosters(req("/captain/rosters",id),env,gameFetch);
+  assert.equal(response.status,200);
+  const newHtml=await response.text();
+  assert.match(newHtml,/New ally/);
+  assert.doesNotMatch(newHtml,/Former ally|old-member/);
+  assert.deepEqual(calls.filter(x=>x.includes("/roster/member/")).map(x=>x.split("/roster/member/")[1].split("?")[0]),["new-member"]);
+  assert.match(response.headers.get("cache-control"),/no-store/);
+});
+
+test("persistent roster access denies unknown or ambiguous CURRENT alliance membership",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  for(const members of [
+    [{id:"colleague",isSelf:false,card:{name:"Colleague",rosterShare:true}}],
+    [{id:"a",isSelf:true,card:{}},{id:"b",isSelf:true,card:{}}]
+  ]){
+    let rosterCalls=0;
+    const res=await handleCaptainRosters(req("/captain/rosters",id),env,async url=>{
+      if(url.endsWith("/alliance/members"))return Response.json({data:members});
+      rosterCalls++;
+      throw Error("Private roster must not be read");
+    });
+    assert.equal(res.status,403);
+    assert.deepEqual(await res.json(),{status:"current-alliance-unverified"});
+    assert.equal(res.headers.getSetCookie().length,0);
+    assert.equal(rosterCalls,0);
+  }
+});
+
+test("no browser cookie after a long absence cannot be recovered merely from an R2 grant",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  assert.equal(captainSessionCount(bucket),1);
+  const res=await handleCaptainSession(new Request(origin+"/session"),env);
+  assert.deepEqual(await res.json(),{status:"disconnected"});
+  assert.equal(res.headers.getSetCookie().length,0);
+});
+
+test("captain coverage page reads CURRENT alliance only and never exposes OAuth or player IDs",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  const requests=[];
+  const res=await handleCaptainCoverage(req("/captain/coverage",id),env,async(url,options)=>{
+    requests.push(url);
+    assert.ok(options.headers.Authorization.startsWith("Bearer PRIVATE_ACCESS"));
+    if(url.endsWith("/alliance/card"))return Response.json({
+      data:{id:"aid:v1",name:"<LoSP & Zeus>",warRank:189}
+    });
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"secret-self",isSelf:true,card:{name:"Captain",rosterShare:true}},
+      {id:"secret-1",isSelf:false,card:{name:"Private player",rosterShare:false}},
+      {id:"secret-2",isSelf:false,card:{name:"Private player 2",rosterShare:true}}
+    ]});
+    throw Error("Only card and members endpoints are allowed");
+  });
+  assert.equal(res.status,200);
+  assert.match(res.headers.get("cache-control"),/no-store/);
+  assert.match(res.headers.getSetCookie().join(" "),/Max-Age=15552000/);
+  const html=await res.text();
+  assert.match(html,/&lt;LoSP &amp; Zeus&gt;/);
+  assert.match(html,/Rosters partag√©s : <strong>2<\/strong>/);
+  assert.match(html,/Partage non activ√© : <strong>1<\/strong>/);
+  assert.doesNotMatch(html,/secret-self|secret-1|secret-2|PRIVATE_ACCESS|Private player/);
+  assert.deepEqual(requests,[
+    "https://api.marvelstrikeforce.com/player/v1/alliance/card",
+    "https://api.marvelstrikeforce.com/player/v1/alliance/members"
+  ]);
+  const key=await captainSessionKey(id);
+  const indexKey=CONNECTED_ALLIANCE_PREFIX+key.slice(CAPTAIN_PREFIX.length);
+  const index=JSON.parse(bucket.map.get(indexKey));
+  const context=await memberContextTag(secret,"aid","v1",[
+    {id:"secret-self",isSelf:true,card:{name:"Captain",rosterShare:true}},
+    {id:"secret-1",isSelf:false,card:{name:"Private player",rosterShare:false}},
+    {id:"secret-2",isSelf:false,card:{name:"Private player 2",rosterShare:true}}
+  ]);
+  assert.equal(index.memberBindingVersion,2);
+  assert.equal(index.membershipVersion,"v1");
+  assert.equal(index.memberTag,await memberBindingTag(secret,context,"secret-self"));
+  assert.equal(validAccountLinkTag(index.memberTag),true);
+  assert.doesNotMatch(JSON.stringify(index),/secret-self|secret-1|secret-2/);
+});
+
+test("ordinary alliance refresh preserves member proof only for the same provider membership version",async()=>{
+  const {env,bucket}=setup();
+  const sessionKey=CAPTAIN_PREFIX+"d".repeat(64);
+  const members=[
+    {id:"private-self",isSelf:true,card:{rosterShare:true}},
+    {id:"private-other",isSelf:false,card:{rosterShare:true}}
+  ];
+  const context=await memberContextTag(secret,"same-alliance","v1",members);
+  const withVersion=(version,extra={})=>{
+    const card={ok:true,aid:"same-alliance",name:"Zeus",...extra};
+    Object.defineProperty(card,"_membershipVersion",{value:version});
+    return card;
+  };
+  await saveConnectedAlliance(env,sessionKey,withVersion("v1",{
+    selfMemberId:"private-self",memberContextTag:context
+  }));
+  const indexKey=CONNECTED_ALLIANCE_PREFIX+sessionKey.slice(CAPTAIN_PREFIX.length);
+  const original=JSON.parse(bucket.map.get(indexKey));
+  const originalWriteCount=bucket.writes;
+  assert.equal(original.membershipVersion,"v1");
+  assert.equal(validAccountLinkTag(original.memberTag),true);
+
+  await saveConnectedAlliance(env,sessionKey,withVersion("v1"));
+  const sameVersion=JSON.parse(bucket.map.get(indexKey));
+  assert.equal(sameVersion.memberTag,original.memberTag);
+  assert.equal(sameVersion.memberObservedAt,original.memberObservedAt);
+  assert.equal(bucket.writes,originalWriteCount,
+    "an ordinary card refresh must not restart the R2 retention timer for proof metadata");
+
+  await saveConnectedAlliance(env,sessionKey,withVersion("v2"));
+  const changedVersion=JSON.parse(bucket.map.get(indexKey));
+  assert.equal(changedVersion.membershipVersion,undefined);
+  assert.equal(changedVersion.memberTag,undefined,
+    "an old member tag cannot survive a provider membership-version change");
+});
+
+test("captain coverage denies ambiguous membership without setting a new cookie",async()=>{
+  const {env}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  const res=await handleCaptainCoverage(req("/captain/coverage",id),env,async url=>{
+    if(url.endsWith("/alliance/card"))return Response.json({data:{id:"aid:v2",name:"Zeus"}});
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"member",isSelf:false,card:{rosterShare:true}}
+    ]});
+    throw Error("unexpected");
+  });
+  assert.equal(res.status,503);
+  assert.deepEqual(await res.json(),{status:"alliance-unavailable"});
+  assert.equal(res.headers.getSetCookie().length,0);
+});
+
+test("captain coverage without session redirects, without attempting a game API call",async()=>{
+  const {env}=setup();
+  let touched=false;
+  const res=await handleCaptainCoverage(new Request(origin+"/captain/coverage"),env,
+    async()=>{touched=true;throw Error("should not call API");});
+  assert.equal(res.status,303);
+  assert.equal(res.headers.get("location"),origin+"/captain");
+  assert.equal(touched,false);
+});
+
+test("hourly cron writes only one private aggregate summary without tokens or identities",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  await store(env,id);
+  await worker.scheduled({cron:"15 * * * *"},env);
+  const raw=bucket.map.get("oauth-monitoring/v1/last-refresh-check.json");
+  assert.equal(typeof raw,"string");
+  const report=JSON.parse(raw);
+  assert.equal(report.version,1);
+  assert.equal(report.status,"ok");
+  assert.equal(report.checked,1);
+  assert.equal(report.rotated,0);
+  assert.equal(report.failed,0);
+  assert.equal(report.oauthObservation.status,"unavailable");
+  assert.equal(report.oauthObservation.reason,"no-natural-renewals");
+  assert.ok(Date.parse(report.oauthObservation.expiresAt)-Date.parse(report.oauthObservation.observedAt)<=86400000);
+  assert.ok(!Number.isNaN(Date.parse(report.checkedAt)));
+  assert.doesNotMatch(raw,/PRIVATE_ACCESS|PRIVATE_REFRESH|oauth-captains|session|member|player/i);
+  assert.ok([...bucket.map.keys()].some(k=>k.startsWith(CAPTAIN_PREFIX)));
+});
+
+
+test("a natural-refresh campaign with no refresh preserves only a still-valid aggregate OAuth observation",async()=>{
+  const makePrior=(now,expiresAt)=>({
+    version:1,checkedAt:new Date(now-3600000).toISOString(),status:"ok",
+    checked:18,failed:0,rotated:18,
+    oauthObservation:{version:1,status:"available",
+      observedAt:new Date(now-3600000).toISOString(),
+      expiresAt:new Date(expiresAt).toISOString(),successfulRefreshes:18,
+      idTokenPresent:18,idTokenAbsent:0,jwtReadable:18,issPresent:18,subPresent:18,
+      unknownFormats:0,unknownAlgorithms:0,observationUnavailable:0,
+      algorithms:{RS256:18,PS256:0,ES256:0}}
+  });
+  const now=Date.now();
+  const {env,bucket}=setup();
+  await store(env,newCaptainSessionId());
+  const prior=makePrior(now,now+23*60*60*1000);
+  await bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(prior));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},env);
+  const report=JSON.parse(bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(report.status,"ok");
+  assert.equal(report.checked,1);
+  assert.equal(report.rotated,0);
+  assert.equal(report.oauthObservation.status,"available");
+  assert.equal(report.oauthObservation.successfulRefreshes,18);
+  assert.equal(report.oauthObservation.observedAt,prior.oauthObservation.observedAt);
+  assert.equal(report.oauthObservation.expiresAt,prior.oauthObservation.expiresAt);
+  assert.equal([...bucket.map.keys()].filter(key=>key==="oauth-monitoring/v1/last-refresh-check.json").length,1);
+  assert.doesNotMatch(JSON.stringify(report),/PRIVATE_ACCESS|PRIVATE_REFRESH|player|session/i);
+
+  const expired=setup();
+  await store(expired.env,newCaptainSessionId());
+  const stale=makePrior(now,now-1);
+  await expired.bucket.put("oauth-monitoring/v1/last-refresh-check.json",JSON.stringify(stale));
+  await worker.scheduled({cron:"15 * * * *",scheduledTime:now},expired.env);
+  const staleReport=JSON.parse(expired.bucket.map.get("oauth-monitoring/v1/last-refresh-check.json"));
+  assert.equal(staleReport.oauthObservation.status,"unavailable");
+  assert.equal(staleReport.oauthObservation.reason,"no-natural-renewals");
+});
+
+test("private audit records only timestamp, opaque session key, event and reason",async()=>{
+  const {env,bucket}=setup();
+  const key=await captainSessionKey(newCaptainSessionId());
+  assert.equal(await auditCaptainEvent(env,key,"created","stored"),true);
+  assert.equal(await auditCaptainEvent(env,key,"created","PRIVATE_ACCESS"),false);
+  assert.equal(await auditCaptainEvent(env,"raw-player-name","created","stored"),false);
+  const entries=[...bucket.map.entries()].filter(([k])=>k.startsWith(AUDIT_PREFIX));
+  assert.equal(entries.length,1);
+  const [objectKey,json]=entries[0];
+  assert.match(objectKey,/^oauth-audit\/v1\/\d{4}-\d{2}-\d{2}\/\d+-[a-f0-9]{24}\.json$/);
+  assert.deepEqual(Object.keys(JSON.parse(json)).sort(),["at","event","reason","sessionKey","version"]);
+  assert.equal(JSON.parse(json).sessionKey,key);
+  assert.ok(!json.includes("PRIVATE_ACCESS"));
+});
+
+test("captain coordinator records creation and explicit deletion without exposing credentials",async()=>{
+  const {env,bucket}=setup();
+  const id=newCaptainSessionId();
+  const {key,res}=await store(env,id);
+  assert.equal((await res.json()).status,"stored");
+  const logout=await env.CAPTAIN_REFRESH_COORDINATOR.get(key).fetch(new Request("https://internal/",{
+    method:"POST",body:JSON.stringify({action:"logout",key})
+  }));
+  assert.equal((await logout.json()).status,"disconnected");
+  const events=[...bucket.map.entries()].filter(([k])=>k.startsWith(AUDIT_PREFIX)).map(([,v])=>JSON.parse(v));
+  assert.ok(events.some(e=>e.event==="created"&&e.reason==="stored"));
+  assert.ok(events.some(e=>e.event==="deleted"&&e.reason==="logout"));
+  assert.ok(events.some(e=>e.event==="failed"&&e.reason==="revoke-error"));
+  assert.ok(events.every(e=>!JSON.stringify(e).includes("PRIVATE_REFRESH")));
+});
+
+test("revocation compare-and-swap never overwrites a newer roster manifest",async()=>{
+  const {env,bucket}=setup();
+  const key=await captainSessionKey(newCaptainSessionId());
+  const fingerprint="b".repeat(64),indexKey=CONNECTED_ALLIANCE_PREFIX+
+    key.slice(CAPTAIN_PREFIX.length);
+  const manifestKey="roster-batches/v1/"+fingerprint+"/latest-complete.json";
+  const collectorTag=await accountLinkTag(secret,"collector-session",key);
+  const newerCollectorKey=await captainSessionKey(newCaptainSessionId());
+  const newerTag=await accountLinkTag(secret,"collector-session",newerCollectorKey);
+  const base={version:1,fingerprint,runId:"11111111-2222-4333-8444-555555555555",
+    membershipDigest:"d".repeat(64),total:1,coMembers:0,observedMembers:1,
+    includesPersonal:true,coverage:"all-members",notSharedCount:0,
+    capturedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()};
+  const oldManifest={...base,collectorSessionTag:collectorTag};
+  const newerManifest={...base,runId:"22222222-3333-4444-8555-666666666666",
+    collectorSessionTag:newerTag};
+  await bucket.put(indexKey,JSON.stringify({version:1,fingerprint,name:"Synthetic",
+    observedAt:new Date().toISOString()}));
+  await bucket.put(manifestKey,JSON.stringify(oldManifest));
+
+  const originalGet=bucket.get.bind(bucket);
+  let raced=false;
+  bucket.get=async objectKey=>{
+    const observed=await originalGet(objectKey);
+    if(objectKey===manifestKey&&!raced){
+      raced=true;
+      await bucket.put(manifestKey,JSON.stringify(newerManifest));
+    }
+    return observed;
+  };
+  await removeConnectedAlliance(env,key);
+  assert.equal(raced,true);
+  assert.deepEqual(JSON.parse(bucket.map.get(manifestKey)),newerManifest);
+  assert.equal(bucket.map.has(indexKey),false);
+});
