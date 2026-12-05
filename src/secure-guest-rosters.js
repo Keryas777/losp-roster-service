@@ -3,6 +3,9 @@
 import {readGuestApprovals} from "./guest-alliance-approvals.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {headers,verifiedDiscord,selectApproved} from "./secure-guest-arena-history.js";
+import {
+  memberBindingTag,validAccountLinkTag,validMembershipVersion
+} from "./account-link-provenance.js";
 
 const PREFIX="roster-batches/v1/";
 const KEY=/^[a-z][a-z0-9-]{1,63}$/;
@@ -18,6 +21,28 @@ const key=s=>String(s||"").trim().normalize("NFD")
   .replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const cleanName=s=>String(s||"").replace(/<#[0-9a-fA-F]{6}>/g,"").trim();
 const reply=(req,value,status=200)=>Response.json(value,{status,headers:headers(req)});
+
+function memberBindingsValid(manifest){
+  if(manifest.memberBindings===undefined)
+    return manifest.memberBindingVersion===undefined&&
+      manifest.membershipContextTag===undefined; // legacy snapshot
+  if(manifest.memberBindingVersion!==2||
+     !validAccountLinkTag(manifest.membershipContextTag)||
+     !validMembershipVersion(manifest.membershipVersion)||
+     !Array.isArray(manifest.memberBindings)||
+     manifest.memberBindings.length!==manifest.total||
+     manifest.memberBindings.length>MAX_MEMBERS)return false;
+  const tags=new Set();
+  for(let index=0;index<manifest.coMembers;index++){
+    const binding=manifest.memberBindings[index];
+    if(!obj(binding)||binding.index!==index||!validAccountLinkTag(binding.tag)||
+       tags.has(binding.tag))return false;
+    tags.add(binding.tag);
+  }
+  const self=manifest.memberBindings[manifest.coMembers];
+  return obj(self)&&self.index==="self"&&validAccountLinkTag(self.tag)&&
+    !tags.has(self.tag);
+}
 
 async function read(bucket,path,limit){
   const found=await bucket.get(path);
@@ -37,7 +62,11 @@ function manifestValid(m,fp,now){
      m.observedMembers<m.total||m.observedMembers>100||
      !Number.isFinite(date(m.capturedAt))||
      date(m.capturedAt)>now||date(m.capturedAt)<now-7*DAY||
-     !(date(m.expiresAt)>now)||date(m.expiresAt)<=date(m.capturedAt))
+     !(date(m.expiresAt)>now)||date(m.expiresAt)<=date(m.capturedAt)||
+     (m.collectorSessionTag!==undefined&&
+       !validAccountLinkTag(m.collectorSessionTag))||
+     (m.membershipVersion!==undefined&&
+       !validMembershipVersion(m.membershipVersion))||!memberBindingsValid(m))
     return false;
   const omitted=m.observedMembers-m.total;
   if(m.coverage===undefined)return omitted===0&&m.notSharedCount===undefined;
@@ -121,6 +150,88 @@ function projectMember(row,fp,manifest,index,now){
     // Never include volatileMemberId in any browser response.
     _privateId:row.volatileMemberId};
 }
+
+// Planner projection. Select the proven owner row before reading any roster
+// object, then validate it with the same rules as the alliance projection.
+export async function projectPersonalRoster(bucket,fp,now=Date.now(),binding={}){
+  if(!bucket?.get||!FP.test(fp||""))return {status:"unavailable"};
+  if(!obj(binding))binding={};
+  const root=PREFIX+fp+"/";
+  let manifest;
+  try{manifest=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);}
+  catch{return {status:"invalid-manifest"};}
+  if(!manifest)return {status:"not-collected"};
+  if(!manifestValid(manifest,fp,now))return {status:"no-valid-snapshot"};
+  const manifestTag=manifest.collectorSessionTag||null;
+
+  // Preferred proof: this exact durable OAuth session supplied the self
+  // roster during the same completed run. It is independent of the mutable
+  // account-selection hint used by the collector.
+  let selectedIndex="self";
+  let secret=typeof binding.secret==="string"?binding.secret:"";
+  const directOwner=validAccountLinkTag(binding.sessionTag)&&
+    manifestTag===binding.sessionTag;
+  if(!directOwner){
+    if(!validMembershipVersion(binding.membershipVersion)||
+       binding.membershipVersion!==manifest.membershipVersion)
+      return {status:"account-link"};
+    const memberTag=validAccountLinkTag(binding.memberTag)?binding.memberTag:null;
+    if(!memberTag)return {status:"account-link"};
+    // Older receipts do not bind row identity to the exact membership
+    // snapshot. Do not scan/read their roster rows to retrofit provenance.
+    if(!Array.isArray(manifest.memberBindings))return {status:"account-link"};
+    const matches=manifest.memberBindings.filter(item=>item.tag===memberTag);
+    if(matches.length>1)return {status:"account-link-ambiguous"};
+    if(matches.length!==1)return {status:"account-link"};
+    selectedIndex=matches[0].index;
+  }
+  let selected;
+  const selectedKey=selectedIndex==="self"?"member-self.json":
+    "member-"+selectedIndex+".json";
+  try{selected=await read(bucket,root+manifest.runId+"/"+selectedKey,MAX_OBJECT);}
+  catch{return {status:"invalid-roster-snapshot"};}
+  if(!selected)return {status:selectedIndex==="self"?"self-roster-missing":"invalid-roster-snapshot"};
+  try{projectMember(selected,fp,manifest,selectedIndex,now);}
+  catch{return {status:"invalid-roster-snapshot"};}
+  if(!directOwner){
+    try{
+      if(await memberBindingTag(secret,manifest.membershipContextTag,
+          selected.volatileMemberId)!==binding.memberTag)
+        return {status:"invalid-roster-snapshot"};
+    }catch{return {status:"account-link"};}
+  }
+  let current;
+  try{current=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);}
+  catch{return {status:"snapshot-changed"};}
+  if(!manifestValid(current,fp,now)||current.runId!==manifest.runId||
+     current.membershipDigest!==manifest.membershipDigest||
+     current.capturedAt!==manifest.capturedAt)
+    return {status:"snapshot-changed"};
+  return {status:"ok",capturedAt:selected.capturedAt,expiresAt:selected.expiresAt,
+    asOf:typeof selected.asOf==="string"?selected.asOf:null,
+    // Keep only fields consumed by the planner. Neither member IDs, HMACs,
+    // names nor collector-session tags cross the Worker boundary.
+    characters:selected.characters.map(raw=>{
+      const character={id:raw.id,power:raw.power};
+      for(const [target,candidate] of [["level",raw.level],
+        ["gearTier",raw.gearTier??raw.gear],
+        ["activeYellow",raw.activeYellow??raw.yellowStars],
+        ["activeRed",raw.activeRed??raw.redStars],
+        ["basic",raw.basic],["special",raw.special],
+        ["ultimate",raw.ultimate],["passive",raw.passive]])
+        if(int(candidate))character[target]=candidate;
+      if(typeof raw.iso8==="string")character.iso8=raw.iso8;
+      else if(obj(raw.iso8)){
+        const iso8={};
+        for(const key of ["active","activeClass","class","matrixColor",
+          "raider","striker","fortifier","healer","skirmisher"])
+          if(typeof raw.iso8[key]==="string"||int(raw.iso8[key]))iso8[key]=raw.iso8[key];
+        if(Object.keys(iso8).length)character.iso8=iso8;
+      }
+      return character;
+    })};
+}
+
 export async function projectAlliance(bucket,fp,alliance,now){
   const root=PREFIX+fp+"/";
   const m=await read(bucket,root+"latest-complete.json",MAX_RECEIPT);

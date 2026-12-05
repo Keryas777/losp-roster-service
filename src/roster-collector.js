@@ -1,4 +1,5 @@
 import { API_KEY } from "./player-card.js";
+import {memberContextTag} from "./account-link-provenance.js";
 
 // Opt-in, one-shot collection engine. No storage, export or public JSON.
 const ROOT = "https://api.marvelstrikeforce.com";
@@ -245,11 +246,13 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
 
   const seenMembers = new Set();
   const candidates = [];
+  const selfMembers=[];
   for (const member of members) {
     if (!validId(member.id) || seenMembers.has(member.id)) {
       return { status: "invalid-members", requests: budget.used };
     }
     seenMembers.add(member.id);
+    if(member.isSelf===true)selfMembers.push(member);
     if(member.isSelf!==true){
       // An absent / malformed flag is NOT evidence of a player refusing
       // sharing. Previously this silently counted as "not shared" and could
@@ -264,8 +267,7 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
   // Persistent captain sessions are account-bound, not alliance-bound.
   // Fail closed if Scopely cannot unambiguously identify the authorized
   // player in the CURRENT members list. Legacy one-shot probes are unchanged.
-  if(options.requireCurrentMembership === true &&
-     members.filter(member=>member.isSelf===true).length !== 1){
+  if(options.requireCurrentMembership === true && selfMembers.length !== 1){
     return {status:"current-membership-unverified",requests:budget.used};
   }
   // Resume indexes must be stable even when Scopely reorders the same members.
@@ -361,7 +363,7 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
        await membershipDigest(current)!==initialDigest)
       return {status:"changed-during-read",requests:budget.used};
   }
-  return { status: "complete", ...summary, requests: budget.used, rosters,
+  const result={ status: "complete", ...summary, requests: budget.used, rosters,
     budgetDeferred:accepted<selected.length,
     ...(options.includeMembershipDigest===true?{membershipDigest:initialDigest}:{}),
     ...(options.startIndex!==undefined?{startIndex}:{} ),
@@ -371,6 +373,9 @@ export async function collectAllianceRosterSample(token, fetchImpl = fetch, opti
       sourceMembershipBefore:response.payload,
       sourceMembershipAfter
     }:{}) };
+  if(selfMembers.length===1)
+    Object.defineProperty(result,"_selfMemberId",{value:selfMembers[0].id,enumerable:false});
+  return result;
 }
 
 /**
@@ -399,8 +404,18 @@ export async function collectPersonalRoster(token,fetchImpl=fetch,options={}){
   if(options.expectedMembershipDigest!==undefined&&
      options.expectedMembershipDigest!==digest)
     return {status:"membership-changed-restart-required",requests:budget.used};
+  let contextTag=null;
+  const context=options.membershipContext;
+  if(context&&typeof context.secret==="string"&&typeof context.aid==="string"&&
+     typeof context.membershipVersion==="string"){
+    try{contextTag=await memberContextTag(context.secret,context.aid,
+      context.membershipVersion,members);}catch{}
+  }
+  const cacheContextMatches=typeof options.expectedMembershipContextTag==="string"&&
+    contextTag===options.expectedMembershipContextTag;
   const c=await collectMember(self[0].id,token,budget,fetchImpl,true,{
-    personal:true,preferSinglePage:true,cached:options.cached,
+    personal:true,preferSinglePage:true,
+    cached:cacheContextMatches?options.cached:null,
     includeSourcePayload:options.includeSourcePayload===true
   });
   if(c.status!=="ok")return {status:c.status,requests:budget.used};
@@ -409,10 +424,16 @@ export async function collectPersonalRoster(token,fetchImpl=fetch,options={}){
   budget.maxRequests=maxRequests;
   const last=await request("/player/v1/alliance/members",token,budget,fetchImpl);
   if(last.status!=="ok")return {status:last.status,requests:budget.used};
-  if(!Array.isArray(last.payload.data)||
-     await membershipDigest(last.payload.data)!==digest)
+  if(!Array.isArray(last.payload.data)||await membershipDigest(last.payload.data)!==digest)
     return {status:"changed-during-read",requests:budget.used};
-  return {status:"complete",memberId:self[0].id,
+  if(contextTag){
+    let afterContext=null;
+    try{afterContext=await memberContextTag(context.secret,context.aid,
+      context.membershipVersion,last.payload.data);}catch{}
+    if(afterContext!==contextTag)
+      return {status:"changed-during-read",requests:budget.used};
+  }
+  const result={status:"complete",memberId:self[0].id,
     name:typeof self[0].card.name==="string"?self[0].card.name:"",
     chars:c.roster,asOf:c.asOf,unchanged:c.unchanged===true,
     membershipDigest:digest,pages:c.pages,requests:budget.used,
@@ -420,6 +441,11 @@ export async function collectPersonalRoster(token,fetchImpl=fetch,options={}){
       sourceMembershipBefore:first.payload,sourceMembershipAfter:last.payload,
       sourceResponses:c.sourceResponses
     }:{})};
+  // Internal, keyed proof for cache reuse only; never part of API responses.
+  if(contextTag)Object.defineProperty(result,"_membershipContextTag",{
+    value:contextTag,enumerable:false
+  });
+  return result;
 }
 
 function escapeHtml(x) {
