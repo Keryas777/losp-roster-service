@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {createHash,createSign,generateKeyPairSync} from "node:crypto";
 import {observeIdToken,verifyIdToken,observeRefreshIdToken,
   observeProviderAuthorizationError,preserveFreshOAuthRefreshObservation,
-  attachOAuthObservationCookie,readOAuthObservationCookie,clearOAuthObservationCookie}
+  attachOAuthObservationCookie,readOAuthObservationCookie,clearOAuthObservationCookie,
+  probeOIDCKeySources}
   from "../src/oauth-identity-observation.js";
 import {handleCallback,handleOAuthStatus} from "../src/oauth-callback.js";
 
@@ -75,7 +76,7 @@ test("JWT-shaped claims and allowed algorithm are detected but never treated as 
 test("RS256 ID token verifies from the fixed Scopely discovery and JWKS endpoints",async()=>{
   const {pair,jwk}=oidcPair();let fetchCount=0;const now=Date.now();
   const fetchImpl=oidcFetch([jwk],{onRequest:(url,init)=>{
-    fetchCount++;assert.equal(init.method,"GET");assert.equal(init.redirect,"error");
+    fetchCount++;assert.equal(init.method,"GET");assert.equal(init.redirect,"manual");
     assert.equal(init.body,undefined);
     assert.equal(new Headers(init.headers).get("authorization"),null);
     assert.ok(url===DISCOVERY||url===JWKS);
@@ -98,6 +99,44 @@ test("RS256 ID token verifies from the fixed Scopely discovery and JWKS endpoint
     "client-test",{fetchImpl,now});
   assert.equal(withoutKid.verificationStatus,"verified",
     "a single trusted RS256 key can be selected when the header has no kid");
+});
+
+test("OIDC key-source probe validates only the two pinned public documents",async()=>{
+  const {jwk}=oidcPair();const requested=[];
+  const result=await probeOIDCKeySources(oidcFetch([jwk],{onRequest:(url,init)=>{
+    requested.push(url);assert.equal(init.method,"GET");assert.equal(init.redirect,"manual");
+    assert.equal(new Headers(init.headers).get("authorization"),null);
+    assert.equal(init.body,undefined);
+  }}),Date.UTC(2026,11,5));
+  assert.deepEqual(new Set(requested),new Set([DISCOVERY,JWKS]));
+  assert.equal(result.status,"available");
+  assert.equal(result.discovery.status,"compatible");
+  assert.equal(result.discovery.checks.issuerMatches,true);
+  assert.equal(result.discovery.checks.jwksUriMatches,true);
+  assert.equal(result.jwks.status,"valid");
+  assert.equal(result.jwks.usableRs256KeyCount,1);
+  assert.doesNotMatch(JSON.stringify(result),/test-key|pairwise-subject|private|"n"|"e"/);
+});
+
+test("OIDC key-source probe reports safe redirect, HTTP and timeout categories",async()=>{
+  const {jwk}=oidcPair();
+  const run=async(discoveryResponse,keysResponse=Response.json({keys:[jwk]}))=>
+    probeOIDCKeySources(async url=>{
+      if(String(url)===DISCOVERY){
+        if(typeof discoveryResponse==="function")return discoveryResponse();
+        return discoveryResponse;
+      }
+      return keysResponse;
+    });
+  const redirect=await run(new Response(null,{status:302,headers:{Location:"https://private.invalid/path"}}));
+  assert.equal(redirect.discovery.status,"redirect");
+  assert.doesNotMatch(JSON.stringify(redirect),/private\.invalid|Location/);
+  const http=await run(new Response("sensitive response",{status:403}));
+  assert.equal(http.discovery.status,"http-error");assert.equal(http.discovery.httpStatus,403);
+  assert.doesNotMatch(JSON.stringify(http),/sensitive response/);
+  const timeout=await run(()=>{throw Object.assign(new Error("origin timeout details"),{name:"TimeoutError"});});
+  assert.equal(timeout.discovery.status,"timeout");
+  assert.doesNotMatch(JSON.stringify(timeout),/origin timeout details/);
 });
 
 test("signature and signed OIDC claims are rejected without exposing their values",async()=>{

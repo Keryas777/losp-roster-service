@@ -12,7 +12,10 @@ const OIDC_AUTHORIZATION_ENDPOINT="https://hydra-public.prod.m3.scopelypv.com/oa
 const OIDC_TOKEN_ENDPOINT="https://hydra-public.prod.m3.scopelypv.com/oauth2/token";
 const OIDC_JWKS_URL="https://hydra-public.prod.m3.scopelypv.com/.well-known/jwks.json";
 const JWKS_CACHE_MS=5*60*1000;
-const JWKS_TIMEOUT_MS=4000;
+// The provider's public documents can take several seconds to answer from the
+// edge. This timeout applies only to the optional verification observation;
+// it never changes the OAuth token request or its normal success handling.
+const OIDC_SOURCE_TIMEOUT_MS=10000;
 let trustedJwksCache=null;
 const PROVIDER_AUTH_ERRORS=new Set([
   "access_denied","invalid_scope","invalid_request","unauthorized_client",
@@ -123,16 +126,36 @@ function isValidRsaSigningJwk(key){
   }catch{return false;}
 }
 
-async function fetchJson(fetchImpl,url){
+function safeFetchFailure(error){
+  const name=typeof error?.name==="string"?error.name:"";
+  const code=typeof error?.cause?.code==="string"?error.cause.code:"";
+  if(name==="TimeoutError"||name==="AbortError")return "timeout";
+  if(["ENOTFOUND","EAI_AGAIN","ERR_NAME_NOT_RESOLVED"].includes(code))return "dns-error";
+  if(["ERR_TLS_CERT_ALTNAME_INVALID","CERT_HAS_EXPIRED","UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "ERR_SSL_PROTOCOL_ERROR"].includes(code))return "tls-error";
+  return "network-error";
+}
+
+function sourceFailure(stage,category){
+  return Error(`oidc-${stage}-${category}`);
+}
+
+async function fetchJson(fetchImpl,url,stage){
   let response;
-  try{response=await fetchImpl(url,{method:"GET",redirect:"error",
-    headers:{Accept:"application/json"},signal:AbortSignal.timeout(JWKS_TIMEOUT_MS)});}
-  catch{throw Error("oidc-source-unavailable");}
-  if(!response?.ok||response.status>=300&&response.status<400||response.redirected)
-    throw Error("oidc-source-unavailable");
-  const text=await response.text();
-  if(typeof text!=="string"||text.length>128*1024)throw Error("oidc-source-invalid");
-  try{return JSON.parse(text);}catch{throw Error("oidc-source-invalid");}
+  try{response=await fetchImpl(url,{method:"GET",redirect:"manual",cache:"no-store",
+    headers:{Accept:"application/json"},signal:AbortSignal.timeout(OIDC_SOURCE_TIMEOUT_MS)});}
+  catch(error){throw sourceFailure(stage,safeFetchFailure(error));}
+  if(!response||!Number.isInteger(response.status))throw sourceFailure(stage,"invalid-response");
+  if(response.status>=300&&response.status<400||response.redirected)
+    throw sourceFailure(stage,`redirect-${response.status}`);
+  if(!response.ok)throw sourceFailure(stage,`http-${response.status}`);
+  const contentType=response.headers?.get?.("content-type")||"";
+  if(!/application\/json(?:\s*;|$)/i.test(contentType))
+    throw sourceFailure(stage,"invalid-content-type");
+  let text;
+  try{text=await response.text();}catch{throw sourceFailure(stage,"body-read-error");}
+  if(typeof text!=="string"||text.length>128*1024)throw sourceFailure(stage,"document-too-large");
+  try{return JSON.parse(text);}catch{throw sourceFailure(stage,"invalid-json");}
 }
 
 function safeKeySourceReason(error){
@@ -141,13 +164,17 @@ function safeKeySourceReason(error){
   if(reason==="oidc-jwks-invalid"||reason==="oidc-jwks-ambiguous"||
      reason==="oidc-jwks-no-signing-key"||reason==="oidc-source-invalid")
     return "trusted-key-set-invalid";
+  const sourceMatch=/^oidc-(discovery|jwks)-(timeout|dns-error|tls-error|network-error|invalid-response|redirect-(?:[0-9]{3})|http-(?:[0-9]{3})|invalid-content-type|body-read-error|document-too-large|invalid-json)$/.exec(reason);
+  if(sourceMatch)return `trusted-${sourceMatch[1]}-${sourceMatch[2]}`;
   return "trusted-key-source-unavailable";
 }
 
 async function loadTrustedJwks(fetchImpl,now,{force=false}={}){
   if(!force&&trustedJwksCache?.fetchImpl===fetchImpl&&trustedJwksCache.expiresAt>now)
     return trustedJwksCache.keys;
-  const metadata=await fetchJson(fetchImpl,OIDC_DISCOVERY_URL);
+  // Keep the trust sequence ordered: do not contact or consider the key set
+  // until the pinned discovery document has passed every endpoint check.
+  const metadata=await fetchJson(fetchImpl,OIDC_DISCOVERY_URL,"discovery");
   if(metadata?.issuer!==OIDC_ISSUER||
      metadata?.authorization_endpoint!==OIDC_AUTHORIZATION_ENDPOINT||
      metadata?.token_endpoint!==OIDC_TOKEN_ENDPOINT||
@@ -157,7 +184,7 @@ async function loadTrustedJwks(fetchImpl,now,{force=false}={}){
      !Array.isArray(metadata?.response_types_supported)||
      !metadata.response_types_supported.includes("code"))
     throw Error("oidc-metadata-mismatch");
-  const set=await fetchJson(fetchImpl,OIDC_JWKS_URL);
+  const set=await fetchJson(fetchImpl,OIDC_JWKS_URL,"jwks");
   if(!Array.isArray(set?.keys)||set.keys.length<1||set.keys.length>64)
     throw Error("oidc-jwks-invalid");
   const keys=set.keys.filter(isValidRsaSigningJwk);
@@ -169,6 +196,56 @@ async function loadTrustedJwks(fetchImpl,now,{force=false}={}){
   if(!keys.length)throw Error("oidc-jwks-no-signing-key");
   trustedJwksCache={fetchImpl,keys,expiresAt:now+JWKS_CACHE_MS};
   return keys;
+}
+
+function sourceProbeFailure(error,stage){
+  const reason=typeof error?.message==="string"?error.message:"";
+  const match=new RegExp(`^oidc-${stage}-(timeout|dns-error|tls-error|network-error|invalid-response|redirect-([0-9]{3})|http-([0-9]{3})|invalid-content-type|body-read-error|document-too-large|invalid-json)$`).exec(reason);
+  if(!match)return {status:stage==="discovery"?"invalid-document":"invalid-key-set"};
+  const category=match[1];
+  return {status:category.startsWith("redirect-")?"redirect":
+    category.startsWith("http-")?"http-error":category,
+    ...(match[2]||match[3]?{httpStatus:Number(match[2]||match[3])}:{})};
+}
+
+// Explicit, read-only admin probe. It fetches only the two fixed public OIDC
+// documents, follows no redirects, and returns bounded status indicators only.
+export async function probeOIDCKeySources(fetchImpl=fetch,now=Date.now()){
+  const run=async(stage,url)=>{
+    const started=Date.now();
+    try{
+      const document=await fetchJson(fetchImpl,url,stage);
+      const elapsedMs=Math.max(0,Date.now()-started);
+      if(stage==="discovery"){
+        const checks={
+          issuerMatches:document?.issuer===OIDC_ISSUER,
+          authorizationEndpointMatches:document?.authorization_endpoint===OIDC_AUTHORIZATION_ENDPOINT,
+          tokenEndpointMatches:document?.token_endpoint===OIDC_TOKEN_ENDPOINT,
+          jwksUriMatches:document?.jwks_uri===OIDC_JWKS_URL,
+          rs256Supported:Array.isArray(document?.id_token_signing_alg_values_supported)&&
+            document.id_token_signing_alg_values_supported.includes("RS256"),
+          codeFlowSupported:Array.isArray(document?.response_types_supported)&&
+            document.response_types_supported.includes("code")
+        };
+        return {status:Object.values(checks).every(Boolean)?"compatible":"metadata-mismatch",
+          httpStatus:200,elapsedMs,checks};
+      }
+      const keys=Array.isArray(document?.keys)?document.keys:[];
+      const validKeys=keys.filter(isValidRsaSigningJwk);
+      const ids=new Set(validKeys.map(key=>key.kid));
+      const duplicateKids=ids.size!==validKeys.length;
+      const valid=keys.length>0&&keys.length<=64&&validKeys.length>0&&!duplicateKids;
+      return {status:valid?"valid":"invalid-key-set",httpStatus:200,elapsedMs,
+        keyCount:keys.length,usableRs256KeyCount:validKeys.length,duplicateKids};
+    }catch(error){
+      return {...sourceProbeFailure(error,stage),elapsedMs:Math.max(0,Date.now()-started)};
+    }
+  };
+  const [discovery,jwks]=await Promise.all([
+    run("discovery",OIDC_DISCOVERY_URL),run("jwks",OIDC_JWKS_URL)
+  ]);
+  return {status:discovery.status==="compatible"&&jwks.status==="valid"?"available":"unavailable",
+    checkedAt:new Date(now).toISOString(),timeoutMs:OIDC_SOURCE_TIMEOUT_MS,discovery,jwks};
 }
 
 function numericDate(value){return typeof value==="number"&&Number.isFinite(value);}
