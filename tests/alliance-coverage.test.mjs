@@ -5,6 +5,7 @@ import {
   COVERAGE_KEY,listCaptainSessionKeys
 } from "../src/alliance-coverage.js";
 import {CAPTAIN_PREFIX} from "../src/captain-vault.js";
+import {validAccountLinkTag} from "../src/account-link-provenance.js";
 
 const scopes="openid offline m3p.f.ar.pro m3p.f.ar.ros";
 const json=data=>Response.json({data});
@@ -91,6 +92,17 @@ test("coverage counts shared and not-shared; self must be identified exactly onc
   assert.deepEqual(await readAllianceCoverage("SECRET",async()=>json([
     member("me",true,true),member("me",false,true)
   ])),{ok:false,status:"invalid-members"});
+});
+
+test("coverage creates a v2-ready context from Scopely's omitted non-self flags",async()=>{
+  const info=await readAllianceCoverage("SECRET",async()=>json([
+    {id:"me",isSelf:true,card:{name:"private-me",rosterShare:false}},
+    {id:"shared",card:{name:"private-shared",rosterShare:true}}
+  ]),{secret:"ac".repeat(32),aid:"aid123",membershipVersion:"v2"});
+  assert.equal(info.ok,true);
+  assert.equal(info._selfMemberId,"me");
+  assert.equal(validAccountLinkTag(info._memberContextTag),true);
+  assert.doesNotMatch(JSON.stringify(info),/private-me|private-shared|[a-f0-9]{64}/);
 });
 
 test("multiple captains of same alliance are deduplicated; moves between alliances discovered freshly",async()=>{

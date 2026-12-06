@@ -19,7 +19,7 @@ const fingerprint=hash("aid-zeus");
 const otherFinger=hash("aid-kronos");
 const users=["A","B","C","D","E"];
 const mkMember=(id,isSelf=false,share=true)=>({
-  id,isSelf,card:{name:"Player "+id,rosterShare:share}
+ id,...(isSelf?{isSelf:true}:{}),card:{name:"Player "+id,rosterShare:share}
 });
 const request=(fp=fingerprint,extra={})=>
   new Request(origin+"/admin/api/roster-batch",{method:"POST",
@@ -732,6 +732,10 @@ test("full mode archives an entire 24-member alliance and captain in one pass",a
  const latest=JSON.parse(f.store.get(BATCH_PREFIX+fingerprint+"/latest-complete.json"));
  assert.equal(latest.total,24);
  assert.equal(latest.coMembers,23);
+ assert.equal(latest.memberBindingVersion,2,
+   "the real provider shape with omitted non-self isSelf flags still yields v2 provenance");
+ assert.equal(latest.memberBindings.length,24);
+ assert.equal(latest.memberBindings.filter(x=>x.index==="self").length,1);
  for(let i=0;i<23;i++)
    assert.ok(f.store.has(BATCH_PREFIX+fingerprint+"/"+latest.runId+"/member-"+i+".json"));
  assert.ok(f.store.has(BATCH_PREFIX+fingerprint+"/"+latest.runId+"/member-self.json"));
