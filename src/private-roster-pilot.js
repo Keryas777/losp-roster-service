@@ -33,12 +33,12 @@ async function accessToken(env,key){
   return data.status==="active"&&typeof data.accessToken==="string"&&data.accessToken?
     data.accessToken:null;
 }
-export function approvedFingerprint(approval,fp){
-  return approval.status==="configured"&&approval.alliances.some(a=>a.fingerprint===fp);
-}
 async function collectorSessionTag(env,key){
   try{return await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
     "collector-session",key);}catch{return null;}
+}
+export function approvedFingerprint(approval,fp){
+  return approval.status==="configured"&&approval.alliances.some(a=>a.fingerprint===fp);
 }
 // The hint contains only an opaque hashed R2 session key, never an OAuth token.
 // We always recheck Scopely membership before trusting a cached account hint.
@@ -78,8 +78,8 @@ export async function chooseAccount(env,requested,fetchImpl){
     return {status:"ok",token,aid:current.aid,name:current.name,
       sourcePayload:current.sourcePayload,discoveryRequests:probes,
       membershipVersion:current._membershipVersion,
-      // This proof is derived from the exact session whose active grant and
-      // current alliance were just checked; the mutable hint is only ordering.
+      // Derived only from the exact selected active session; the mutable hint
+      // remains an ordering hint and never supplies this proof.
       collectorSessionTag:await collectorSessionTag(env,key)};
   }
   if(hint){

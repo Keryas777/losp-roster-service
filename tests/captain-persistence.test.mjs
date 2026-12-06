@@ -30,7 +30,7 @@ const scopes="openid m3p.f.pr.pro m3p.f.ar.pro m3p.f.ar.ros offline";
 const token=(access,refresh)=>({access_token:access,refresh_token:refresh,
   expires_in:3600,scope:scopes,token_type:"Bearer"});
 class Bucket {
-  constructor(){this.map=new Map();}
+  constructor(){this.map=new Map();this.writes=0;}
   etag(value){return createHash("md5").update(String(value)).digest("hex");}
   async get(key){const text=this.map.get(key);return text===undefined?null:{
     etag:this.etag(text),size:String(text).length,text:async()=>text
@@ -40,7 +40,7 @@ class Bucket {
       const current=this.map.get(key);
       if(current===undefined||this.etag(current)!==options.onlyIf.etagMatches)return null;
     }
-    this.map.set(key,data);
+    this.writes++;this.map.set(key,data);
     return {etag:this.etag(data)};
   }
   async delete(key){this.map.delete(key);}
@@ -802,6 +802,7 @@ test("ordinary alliance refresh preserves member proof only for the same provide
   }));
   const indexKey=CONNECTED_ALLIANCE_PREFIX+sessionKey.slice(CAPTAIN_PREFIX.length);
   const original=JSON.parse(bucket.map.get(indexKey));
+  const originalWriteCount=bucket.writes;
   assert.equal(original.membershipVersion,"v1");
   assert.equal(validAccountLinkTag(original.memberTag),true);
 
@@ -809,6 +810,8 @@ test("ordinary alliance refresh preserves member proof only for the same provide
   const sameVersion=JSON.parse(bucket.map.get(indexKey));
   assert.equal(sameVersion.memberTag,original.memberTag);
   assert.equal(sameVersion.memberObservedAt,original.memberObservedAt);
+  assert.equal(bucket.writes,originalWriteCount,
+    "an ordinary card refresh must not restart the R2 retention timer for proof metadata");
 
   await saveConnectedAlliance(env,sessionKey,withVersion("v2"));
   const changedVersion=JSON.parse(bucket.map.get(indexKey));

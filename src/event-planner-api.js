@@ -84,7 +84,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
   if(["events","detail","roster","inventory"].includes(resource)&&lang!=="fr")return json({error:"invalid-request"},400);
   if(resource==="detail"&&(!eventId||!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)))return json({error:"invalid-request"},400);
   if(resource==="inventory"&&!['CONSUMABLE','ISOITEM'].includes(itemType))return json({error:"invalid-request"},400);
-  if([...url.searchParams.keys()].some(key=>key==="refresh")&&!refresh)return json({error:"invalid-request"},400);
+  if([...url.searchParams.keys()].some(key=>key==="refresh")&&(!refresh||resource==="roster"))return json({error:"invalid-request"},400);
   const scope=requiredScope[resource];
   if(!granted.has(scope))return json({error:"scope-insufficient",requiredScope:scope},403);
   if(!id)return json({error:"not-configured"},503);

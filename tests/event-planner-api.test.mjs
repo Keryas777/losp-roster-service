@@ -333,6 +333,34 @@ test("nested event detail envelopes and the scheduled personal roster are unwrap
   assert.equal(f.internalCalls,1,"scheduled roster comes directly from R2, without a second cache or collection");
 });
 
+test("event detail stays upstream while the personal roster is read only from its proven R2 snapshot",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);
+    if(parsed.pathname==="/player/v1/events/event-1")return Response.json({data:{data:event},meta:{asOf:"detail"}});
+    throw Error("personal roster reads must not call Scopely");
+  });
+  const now=Date.now(),fp="b".repeat(64),runId="11111111-2222-4333-8444-555555555555";
+  const key=await captainSessionKey(ID),tag=await accountLinkTag("a".repeat(64),"collector-session",key);
+  const root=`roster-batches/v1/${fp}/`,capturedAt=new Date(now-60_000).toISOString(),expiresAt=new Date(now+3600_000).toISOString();
+  f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
+  f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+key.slice("oauth-captains/v1/".length),JSON.stringify({
+    version:1,fingerprint:fp,name:"Synthetic LoSP",observedAt:new Date(now-30_000).toISOString()}));
+  f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,membershipDigest:"d".repeat(64),
+    total:1,coMembers:0,observedMembers:1,includesPersonal:true,coverage:"all-members",notSharedCount:0,
+    capturedAt,expiresAt,collectorSessionTag:tag}));
+  f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,kind:"private-staged-personal-roster",
+    allianceFingerprint:fp,runId,memberIndex:"self",name:"Synthetic captain",volatileMemberId:"volatile-test-id",
+    capturedAt,expiresAt,asOf:"roster-v1",characters:[{id:"CaptainAmerica",power:123456,level:90,gearTier:19,activeYellow:7}]}));
+  const detail=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=detail&eventId=event-1&lang=fr"),f.env);
+  assert.equal((await detail.json()).data.id,"event-1");
+  const roster=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
+  const body=await roster.json();
+  assert.equal(roster.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
+  assert.equal(body.retrievedAt,capturedAt);assert.equal(body.upstream.calls,0);assert.equal(body.upstream.asOf,"roster-v1");
+  assert.equal(f.calls.length,1);assert.ok(f.r2Reads.includes(root+runId+"/member-self.json"));
+  assert.doesNotMatch(JSON.stringify(body),/volatile-test-id|collectorSessionTag|memberTag/);
+});
+
 test("inventory type is allowlisted and explicit missing items are not synthesized",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/inventory");
