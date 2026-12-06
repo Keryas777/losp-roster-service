@@ -52,7 +52,7 @@ export async function dispatchInfoPublication(env,now,fetchImpl=fetch,verify=ver
   const save=async(status)=>bucket.put(key,JSON.stringify({version:1,status,at:now}),{httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
   try{
     const obj=await bucket.get(key),prior=obj?JSON.parse(await obj.text()):null;
-    
+
     const since=new Date(Date.parse(slot.day+"T00:00:00Z")+slot.start*60000).toISOString();
     const url=root+slot.workflow;
     const response=await fetchImpl(url+"/runs?branch=main&per_page=30&created="+encodeURIComponent(">="+since),{headers,signal:AbortSignal.timeout(10000)});
