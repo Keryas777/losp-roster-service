@@ -291,6 +291,14 @@ Un contrôle agrégé en lecture seule des sources R2 existantes a couvert 63 ru
 
 Les tests ciblés vérifient le propriétaire-collecteur malgré un hint contradictoire, l’accès d’une autre session durable à son seul roster, le refus des preuves anciennes ou ambiguës, le changement de compte/version entre passages, les lectures et révocations concurrentes, ainsi que l’absence d’appel Scopely pendant la lecture du planificateur. La PR #218 reste en brouillon et n’a pas été fusionnée ni déployée; la PR #739 reste également en brouillon.
 
+### Diagnostic réel du défaut account-link — 6 décembre 2026
+
+La lecture agrégée du bucket R2 `losp-roster-sessions` a trouvé 18 index de sessions durables actifs sans `memberBindingVersion`, `memberTag`, `memberObservedAt` ni `membershipVersion`. Sur les 12 manifests récents associés, 11 n’avaient pas de `memberBindings`; le seul manifeste v2 était un roster personnel seul (`total=1`). Les manifests LoSP complets examinés avaient un `collectorSessionTag`, mais cela ne prouve que le compte collecteur, pas le joueur courant.
+
+La source exacte de l’échec a été confirmée dans les envelopes Scopely archivées : chaque liste observée identifiait un unique membre avec `isSelf: true`, mais le fournisseur omettait la propriété `isSelf` sur les autres membres. `memberContextTag()` exigeait à tort un booléen sur chaque entrée et retournait `null`. En conséquence, `handleCaptainCoverage()` ne pouvait pas créer le tag de session et `buildMemberBindings()` omettait les bindings du manifest, même lorsque la composition et les consentements étaient stables. La lecture Maddoxx retombait ensuite sur `account-link` avant d’ouvrir un roster.
+
+La correction conserve l’exigence d’un unique `isSelf: true`, accepte l’absence de ce champ sur les autres membres (forme réelle Scopely), rejette toujours les valeurs non booléennes malformées et continue de lier le contexte à l’alliance, à sa version, à tous les IDs temporaires et aux états `rosterShare`. Un test de couverture reproduit le payload réel et vérifie que le contexte HMAC reste interne. Les fixtures de lots automatiques représentent désormais aussi les flags omis; un lot complet doit publier ses bindings v2. Les preuves existantes ne sont pas réattribuées et aucun roster n’est recollecté par cette correction.
+
 
 ### Résultat de convergence et CI — 5 décembre 2026
 
@@ -315,10 +323,3 @@ Le build publié inclut les moteurs d’analyse et de progression, le lecteur du
 Les suites globales Worker OAuth (951/970) et administration invitée (169/172) conservent leurs échecs hors périmètre. Les 19 noms d’échecs Worker OAuth sont identiques à ceux observés sur le main immédiatement précédent (c1bd43b5b2410301957463926e44438f8cbe8784, run 47525366885); les fichiers concernés ne font pas partie du diff Maddoxx. Les trois échecs R2 admin invités sont également préexistants.
 
 Aucun nouvel appel personnel Scopely, aucune collecte et aucune réauthentification n’ont été effectués pendant cette fusion ou ce déploiement. La vérification réelle du roster lié à la session durable propriétaire reste le dernier contrôle dépendant d’une simple ouverture du planificateur par le propriétaire sur iPhone.
-
-
-### Contrôle Cloudflare suivant — 6 décembre 2026
-
-Après le run contrôlé #16, une lecture ultérieure de Cloudflare a relevé le deployment 7b38a06e-08b3-48cf-94c5-58232714d52e, version 4de66064-8f5e-47d1-856e-e40860aabc62 (version 263) à 100 %, créé à 00:59:20 UTC. Les flags d’accès/planificateur et les noms de bindings restent identiques. Une version 264 (bb3353b1-5cdb-4d7e-919b-37ae5a4012e1) a aussi été téléversée mais n’apparaît pas dans le deployment actif. L’historique GitHub du workflow contrôlé ne montre que le run #16 depuis la fusion; Cloudflare n’associe pas de SHA GitHub à la version 263. Son etag de script diffère de la version 262 publiée par #16. Je ne l’attribue donc pas au SHA main sur cette seule base et ne lance pas un autre déploiement qui pourrait écraser un changement concurrent.
-
-La lecture du bundle actuellement servi confirme la présence du lecteur R2, du manifeste et de member-self, des diagnostics, du catalogue, de la matrice ISO et des moteurs du planificateur. L’ouverture non authentifiée de /admin/events-planner est redirigée vers Cloudflare Access; aucun appel Scopely ni aucune donnée personnelle n’a été déclenché. La vérification propriétaire sur iPhone reste nécessaire pour confirmer que le roster est renvoyé dans la session durable.
