@@ -53,7 +53,7 @@ export async function memberContextTag(secret,aid,membershipVersion,members){
   for(const member of members){
     if(!member||typeof member.id!=="string"||!member.id||
        member.id.length>256||ids.has(member.id)||
-       typeof member.isSelf!=="boolean"||
+       (member.isSelf!==undefined&&typeof member.isSelf!=="boolean")||
        !member.card||typeof member.card!=="object"||
        Array.isArray(member.card)||typeof member.card.rosterShare!=="boolean")
       return null;
