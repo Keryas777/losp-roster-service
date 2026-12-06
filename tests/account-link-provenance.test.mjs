@@ -31,6 +31,22 @@ test("member proof is identical across sessions for one exact membership view",a
     await memberBindingTag(secret,fromB,"member-b"));
 });
 
+test("member proof accepts Scopely's omitted isSelf on non-self members",async()=>{
+  const providerShape=[
+    {id:"member-a",isSelf:true,card:{rosterShare:false}},
+    {id:"member-b",card:{rosterShare:true}}
+  ];
+  const explicitFalse=[
+    {id:"member-a",isSelf:true,card:{rosterShare:false}},
+    {id:"member-b",isSelf:false,card:{rosterShare:true}}
+  ];
+  const fromProvider=await memberContextTag(secret,"alliance-a","version-1",providerShape);
+  const fromExplicitFalse=await memberContextTag(secret,"alliance-a","version-1",explicitFalse);
+  assert.ok(validAccountLinkTag(fromProvider));
+  assert.equal(fromProvider,fromExplicitFalse,
+    "isSelf selects the unique current account; omitted non-self flags do not change the shared context");
+});
+
 test("member proof changes when alliance, membership version, composition, or sharing changes",async()=>{
   const baseline=await memberContextTag(secret,"alliance-a","version-1",members());
   const nextMember=await memberContextTag(secret,"alliance-a","version-2",[
@@ -61,6 +77,10 @@ test("invalid contexts, secrets, purposes, and inputs never produce association 
   assert.equal(await memberContextTag(secret,"alliance-a","version-1",[
     {id:"member-a",isSelf:"true",card:{rosterShare:true}}
   ]),null,"provider self state must be an unambiguous boolean");
+  assert.equal(await memberContextTag(secret,"alliance-a","version-1",[
+    {id:"member-a",isSelf:true,card:{rosterShare:false}},
+    {id:"member-b",isSelf:"false",card:{rosterShare:true}}
+  ]),null,"malformed non-self state is rejected");
   assert.equal(await memberBindingTag(secret,"invalid","member-a"),null);
   assert.equal(await accountLinkTag("bad","member-context","context"),null);
   assert.equal(await accountLinkTag(secret,"member-id","member-a"),null,
