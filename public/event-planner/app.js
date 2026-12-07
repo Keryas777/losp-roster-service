@@ -424,20 +424,31 @@ function renderCommandCenterMissions(wrapper){
     section.append(el("p","muted","Toutes les séries identifiées sont ignorées dans cette session."));
     return section;
   }
-  section.append(el("p","row-detail","Les points de phase du poste ne sont pas estimés à partir de lignes ou récompenses manquantes. Ouvre une série pour l’analyse détaillée."));
+  section.append(el("p","row-detail","La progression affichée est celle de chaque série. Elle n’est pas additionnée au poste parent."));
   const list=el("ul","action-list");
   for(const feeder of visible){
     const summary=summarizeFeederProgress(feeder),localized=getEvent(feeder.id,"fr")||feeder;
-    const stateLabel=summary.status==="complete-lines"?"Toutes les lignes plafonnées terminées":
+    const stateLabel=summary.status==="progress-known"?"Progression confirmée":
+      summary.status==="complete-lines"?"Toutes les lignes plafonnées terminées":
       summary.status==="open-lines"?"Lignes plafonnées en cours":
       summary.status==="partial"?"Progression partiellement connue":"Progression indisponible";
-    const progress=summary.status==="complete-lines"||summary.status==="open-lines"
+    const lineProgress=summary.lineStatus==="complete-lines"||summary.lineStatus==="open-lines"
       ?`Lignes terminées : ${summary.completed}/${summary.total}`
-      :summary.status==="partial"
+      :summary.lineStatus==="partial"
         ?`Compteurs connus : ${summary.known}/${summary.total} · ${summary.completed} ligne(s) terminée(s) confirmée(s)`
-        :"Les compteurs manquants restent inconnus";
+        :summary.total?"Les compteurs manquants restent inconnus":"Compteurs détaillés indisponibles";
+    const progressParts=[];
+    if(summary.objectivePoints!==null){
+      progressParts.push(`Progression personnelle : ${fmt(summary.objectivePoints)} points`);
+      if(summary.nextTier)progressParts.push(`prochain palier ${fmt(summary.nextTier.tier)} · ${fmt(summary.nextTier.goal)} pts`);
+      if(summary.completedTier!==null)progressParts.push(`dernier palier réclamé : ${fmt(summary.completedTier)}`);
+      if(summary.claimableTiers!==null)progressParts.push(summary.claimableTiers.length
+        ?`à réclamer : ${summary.claimableTiers.map(fmt).join(", ")}`:"aucun palier à réclamer");
+    }
+    progressParts.push(lineProgress);
+    const progress=progressParts.join(" · ");
     const row=el("li","action-row"),copy=el("div","action-row__copy");
-    copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"?"doable":"unknown"),stateLabel));
+    copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"||summary.status==="progress-known"?"doable":"unknown"),stateLabel));
     copy.append(el("span","row-detail",`${commandCenterPeriodLabel(feeder)} · ${eventDate(feeder.startTime)} – ${eventDate(feeder.endTime)} · ${progress}`));
     const button=el("button","button button-secondary","Analyser cette série");
     button.type="button";button.dataset.action="select-feeder";button.dataset.eventId=String(feeder.id);
