@@ -366,7 +366,8 @@ function addActionRow(list,action,{portrait=true}={}){
   if(action.progressState==="unknown")details.push("Progression : données indisponibles");
   else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+fmt(action.cap)+" pts");
   if(action.remainingUnits!=null)details.push(fmt(action.soFarUnits)+" / "+fmt(action.capUnits)+" unités");
-  if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
+  if(action.kind==="login"&&action.remainingActions!=null&&action.fightsLeft!=null)details.push(fmt(action.remainingActions)+" connexion(s) restante(s) · "+fmt(action.fightsLeft)+" réalisable(s) avant la fin");
+  else if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
   else if(action.status==="unknown")details.push("Nombre d’actions restantes indéterminé");
   if(action.reason?.code){
     const rosterText=rosterRequirementText(action.reason.code,action.reason);
