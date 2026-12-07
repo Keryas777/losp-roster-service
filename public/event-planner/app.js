@@ -1,5 +1,5 @@
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
-import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId } from "./lib/index.js";
+import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, sharedUpgradeRecommendations } from "./lib/index.js";
 import { installCalendarSnapshot, currentCalendarGroups, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { commandCenterFeeders, commandCenterPeriodLabel, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -424,20 +424,31 @@ function renderCommandCenterMissions(wrapper){
     section.append(el("p","muted","Toutes les séries identifiées sont ignorées dans cette session."));
     return section;
   }
-  section.append(el("p","row-detail","Les points de phase du poste ne sont pas estimés à partir de lignes ou récompenses manquantes. Ouvre une série pour l’analyse détaillée."));
+  section.append(el("p","row-detail","La progression affichée est celle de chaque série. Elle n’est pas additionnée au poste parent."));
   const list=el("ul","action-list");
   for(const feeder of visible){
     const summary=summarizeFeederProgress(feeder),localized=getEvent(feeder.id,"fr")||feeder;
-    const stateLabel=summary.status==="complete-lines"?"Toutes les lignes plafonnées terminées":
+    const stateLabel=summary.status==="progress-known"?"Progression confirmée":
+      summary.status==="complete-lines"?"Toutes les lignes plafonnées terminées":
       summary.status==="open-lines"?"Lignes plafonnées en cours":
       summary.status==="partial"?"Progression partiellement connue":"Progression indisponible";
-    const progress=summary.status==="complete-lines"||summary.status==="open-lines"
+    const lineProgress=summary.lineStatus==="complete-lines"||summary.lineStatus==="open-lines"
       ?`Lignes terminées : ${summary.completed}/${summary.total}`
-      :summary.status==="partial"
+      :summary.lineStatus==="partial"
         ?`Compteurs connus : ${summary.known}/${summary.total} · ${summary.completed} ligne(s) terminée(s) confirmée(s)`
-        :"Les compteurs manquants restent inconnus";
+        :summary.total?"Les compteurs manquants restent inconnus":"Compteurs détaillés indisponibles";
+    const progressParts=[];
+    if(summary.objectivePoints!==null){
+      progressParts.push(`Progression personnelle : ${fmt(summary.objectivePoints)} points`);
+      if(summary.nextTier)progressParts.push(`prochain palier ${fmt(summary.nextTier.tier)} · ${fmt(summary.nextTier.goal)} pts`);
+      if(summary.completedTier!==null)progressParts.push(`dernier palier réclamé : ${fmt(summary.completedTier)}`);
+      if(summary.claimableTiers!==null)progressParts.push(summary.claimableTiers.length
+        ?`à réclamer : ${summary.claimableTiers.map(fmt).join(", ")}`:"aucun palier à réclamer");
+    }
+    progressParts.push(lineProgress);
+    const progress=progressParts.join(" · ");
     const row=el("li","action-row"),copy=el("div","action-row__copy");
-    copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"?"doable":"unknown"),stateLabel));
+    copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"||summary.status==="progress-known"?"doable":"unknown"),stateLabel));
     copy.append(el("span","row-detail",`${commandCenterPeriodLabel(feeder)} · ${eventDate(feeder.startTime)} – ${eventDate(feeder.endTime)} · ${progress}`));
     const button=el("button","button button-secondary","Analyser cette série");
     button.type="button";button.dataset.action="select-feeder";button.dataset.eventId=String(feeder.id);
@@ -578,6 +589,28 @@ function renderPlan(){
     tierPanel.append(box);
   }
   target.append(tierPanel);
+
+  const shared=sharedUpgradeRecommendations({
+    events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
+    roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000)
+  });
+  const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
+  sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Le gain reste théorique tant que le coût et les ressources nécessaires ne sont pas établis."));
+  if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
+  else{
+    const list=el("ul","action-list");
+    for(const item of shared){
+      const row=el("li","action-row");addSafeImage(row,item.character.portrait,"character-portrait");
+      const copy=el("div","action-row__copy");
+      copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind)} ${item.from} → ${item.to}`));
+      copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
+      copy.append(el("span","row-detail",item.eventGains.map(event=>`${event.name} : +${fmt(event.points)} pts`).join(" · ")));
+      copy.append(el("span","warning","Coût et faisabilité des améliorations inconnus."));
+      row.append(copy);list.append(row);
+    }
+    sharedPanel.append(list);
+  }
+  target.append(sharedPanel);
 
   const actions=el("section","panel-card");actions.append(el("h3","","Actions possibles pour gagner des points"));
   if(analysis.loginResetTimeZone)actions.append(el("p","row-detail",`Les réinitialisations sont calculées à minuit dans le fuseau local du navigateur (${analysis.loginResetTimeZone}). L’état de la connexion d’aujourd’hui n’est pas fourni.`));

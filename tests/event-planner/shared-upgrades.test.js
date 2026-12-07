@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
+
+const now=1_800_000_000;
+const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:null,traits:[]}];
+const roster=[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90}];
+function event(id,name,threshold,points,extra={}){
+  return {id,name,type:"milestone",startTime:now-3600,endTime:now+86400,...extra,
+    milestone:{scoring:{methods:[{description:`Upgrade any character to Gear Tier ${threshold}`,points}],cappedScorings:[]},
+      brackets:[{objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{}}}]}};
+}
+const pair=en=>({en,fr:en});
+
+test("shared upgrades combine the same personal action across active events without implying affordability",()=>{
+  const result=sharedUpgradeRecommendations({
+    events:[pair(event("event-21","First Event",21,50)),pair(event("event-22","Second Event",22,100))],
+    roster,characters,now
+  });
+  assert.equal(result.length,1);
+  assert.deepEqual({kind:result[0].kind,from:result[0].from,to:result[0].to,steps:result[0].steps,points:result[0].points,
+    eventCount:result[0].eventCount,costStatus:result[0].costStatus},
+  {kind:"gearTier",from:20,to:22,steps:2,points:150,eventCount:2,costStatus:"unknown"});
+  assert.deepEqual(result[0].eventGains.map(item=>[item.name,item.points]),[["First Event",50],["Second Event",100]]);
+});
+
+test("shared upgrade projection ignores expired, future, and command-center wrapper events",()=>{
+  const activeA=event("a","A",21,50),activeB=event("b","B",21,60);
+  const expired=event("expired","Expired",21,500,{endTime:now});
+  const future=event("future","Future",21,500,{startTime:now+1});
+  const wrapper=event("wrapper","Wrapper",21,500,{locationHints:["lohub_wrapper"]});
+  const result=sharedUpgradeRecommendations({events:[activeA,activeB,expired,future,wrapper].map(pair),roster,characters,now});
+  assert.equal(result.length,1);
+  assert.equal(result[0].points,110);
+  assert.deepEqual(result[0].eventGains.map(item=>item.id),["a","b"]);
+});
+
+test("a single-event upgrade stays in the event plan and is not labeled as shared",()=>{
+  assert.deepEqual(sharedUpgradeRecommendations({events:[pair(event("one","One",21,50))],roster,characters,now}),[]);
+});
