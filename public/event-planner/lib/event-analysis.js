@@ -106,7 +106,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const completedTierKnown = typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
     const claimableTiersKnown = Array.isArray(progress.claimableTiers);
     // Only complete 24 h windows are safe for daily-login projection without a reset timestamp.
-    const eventEnd = Number(eventEn.endTime);\n    const loginOpportunities = Number.isFinite(eventEnd) ? Math.max(0, Math.floor((eventEnd - now) / DAY_SECONDS)) : 0;\n    const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
+    const eventEnd = Number(eventEn.endTime);
+    const loginOpportunities = Number.isFinite(eventEnd) ? Math.max(0, Math.floor((eventEnd - now) / DAY_SECONDS)) : 0;
+    const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
     const unparsed = [];
 
     const characterRef = (id) => {
@@ -201,7 +203,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                 : group.actions.every((index) => actionByIndex.get(index).status === 'done') ? 'done'
                 : group.actions.some((index) => actionByIndex.get(index).status === 'resource') ? 'resource' : 'blocked',
             nextFightValue: doable.reduce((total, action) => total + action.pointsPerAction, 0),
-            fightsLeft: doable.length ? Math.max(...doable.map((action) => action.fightsLeft || 0))\n                : group.actions.some((index) => actionByIndex.get(index).status === 'unknown') ? null : 0,
+            fightsLeft: doable.length ? Math.max(...doable.map((action) => action.fightsLeft || 0))
+                : group.actions.some((index) => actionByIndex.get(index).status === 'unknown') ? null : 0,
             doablePoints: doable.reduce((total, action) => total + action.doablePoints, 0)
         };
     }).sort((a, b) => (b.nextFightValue - a.nextFightValue) || (b.doablePoints - a.doablePoints));
