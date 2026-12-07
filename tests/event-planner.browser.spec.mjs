@@ -13,7 +13,7 @@ const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade Captain America to 8 Yellow Stars",points:50}],cappedScorings:[
     {cap:10,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
-    {cap:1,soFar:1,methods:[{description:"Daily Login",points:1}]},
+    {cap:5,soFar:1,methods:[{description:"Daily Login",points:2}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
     {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]}
   ]},brackets:[{id:"default",objective:{progress:{points:10,completedTier:1,claimableTiers:[]},tiers:{
@@ -135,6 +135,7 @@ try{
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
   await page.getByRole("tab",{name:"Objectifs"}).click();
   assert.ok(await page.locator("#objectives-view").getByText("Captain America",{exact:false}).count()>0,`${browserName} English scoring actions are evaluated against the personal roster`);
+  await page.getByText("4 connexion(s) restante(s) · 1 réalisable(s) avant la fin",{exact:true}).waitFor();
   assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
