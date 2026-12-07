@@ -6,6 +6,9 @@ import {PersonalEventProgressCache} from "../src/personal-event-progress.js";
 import {captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
 import {analyzeMilestoneEvent} from "../public/event-planner/lib/event-analysis.js";
 import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
+import {GAME_ARCHIVE_ROOT} from "../src/game-catalog-archive.js";
+import {plannerGamePathHash} from "../src/event-planner-upgrade-costs.js";
+import {createHash} from "node:crypto";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER_JWT=await accessJwt(ACCESS_OWNER);
@@ -54,6 +57,27 @@ test("anonymous and cross-origin reads are denied before provider access",async(
   assert.equal(anonymous.status,403);
   const cross=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events","https://attacker.example"),f.env);
   assert.equal(cross.status,403);assert.equal(f.calls.length,0);
+});
+
+test("gear-cost estimates use only receipt-verified public R2 data and no extra OAuth scope",async()=>{
+  const f=setup(()=>{throw Error("upgrade costs must not call Scopely");},()=>"openid offline");
+  const now=10_000,run="11111111-2222-4333-8444-555555555555";
+  const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
+  const data={gearTiers:{"2":{slots:Array.from({length:6},(_,i)=>({piece:{id:"MATERIAL_"+i}}))}}};
+  const raw=JSON.stringify({data}),sha=createHash("sha256").update(raw).digest("hex");
+  const objectKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/${sha}.json`;
+  const receiptKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/checks/00000001.json`;
+  const stamp=new Date(now).toISOString(),receipt={version:2,path,status:"changed",checkedAt:stamp,storedAt:stamp,
+    sha256:sha,observedSha256:sha,objectKey,sourceRun:run};
+  const records=new Map([[objectKey,raw],[receiptKey,JSON.stringify(receipt)],
+    [GAME_ARCHIVE_ROOT+"diff/latest/"+await plannerGamePathHash(path)+".json",JSON.stringify({...receipt,receiptKey,runId:run})]]);
+  const reads=[];f.env.CAPTAIN_BUCKET.get=async key=>{reads.push(key);const value=records.get(key);return value===undefined?null:{size:new TextEncoder().encode(value).length,text:async()=>value};};
+  const targets=encodeURIComponent(JSON.stringify([{id:"Hero",from:1,to:2}]));
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=upgrade-costs&targets="+targets),f.env,accessFetcher,now);
+  const body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.results[0].status,"known");
+  assert.equal(body.results[0].costs.length,6);assert.equal(reads.length,3);assert.equal(f.calls.length,0);
+  assert.match(response.headers.get("Cache-Control"),/private, no-store/);
 });
 
 test("status exposes an opaque per-session namespace without credentials",async()=>{
