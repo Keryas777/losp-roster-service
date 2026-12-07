@@ -12,7 +12,7 @@ const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname)
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50}],cappedScorings:[
-    {cap:10,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
+    {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
     {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]}
