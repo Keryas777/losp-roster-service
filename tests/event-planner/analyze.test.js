@@ -52,6 +52,14 @@ test("known total score does not turn a missing capped counter into zero",()=>{
   assert.notEqual(result.plan.status,"unavailable");
 });
 
+test("daily login projection counts only complete windows before event expiry",()=>{
+  const login=event({points:0,completedTier:0,claimableTiers:[]},0);
+  login.endTime=1_900_000_000+3*86400-60;
+  login.milestone.scoring.cappedScorings[0]={cap:20,soFar:0,methods:[{description:"Daily Login",points:5}]};
+  const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now:1_900_000_000});
+  assert.equal(result.actions[0].doablePoints,10);
+});
+
 test("premium flag is preserved as information on parsed and unparsed capped objectives",()=>{
   const known=event({points:0,completedTier:0,claimableTiers:[]},0);
   known.milestone.scoring.cappedScorings[0].isPremium=true;
