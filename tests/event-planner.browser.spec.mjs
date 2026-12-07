@@ -205,7 +205,10 @@ try{
   await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
   await page.getByRole("heading",{name:"Séries d’objectifs en cours"}).waitFor();
+  await page.getByText("Progression confirmée",{exact:true}).waitFor();
+  await page.getByText("Progression personnelle : 10 points",{exact:false}).waitFor();
   await page.getByText("Compteurs connus : 1/2",{exact:false}).waitFor();
+  await page.getByText("Elle n’est pas additionnée au poste parent.",{exact:false}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="command-feeder").length,0,
     `${browserName} showing command-center feeders reuses the existing event list without requesting feeder details`);
   await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();

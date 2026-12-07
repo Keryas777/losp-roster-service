@@ -1,0 +1,62 @@
+import { analyzeMilestoneEvent } from "./event-analysis.js";
+import { isCommandCenterFeeder, isCommandCenterWrapper } from "./command-center.js";
+
+const cleanName = event => String(event?.name || event?.id || "Événement").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+
+// Compare already-loaded active event scoring data against the current roster. This is a local projection:
+// it makes no requests, does not persist personal data, and never treats theoretical upgrades as affordable.
+export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000) } = {}) {
+  const analyses = [];
+  for (const pair of events) {
+    const event = pair?.en;
+    const start = Number(event?.startTime), end = Number(event?.endTime);
+    if (!event?.milestone || !Number.isFinite(start) || !Number.isFinite(end) || start > now || end <= now ||
+        isCommandCenterWrapper(event) || isCommandCenterFeeder(event)) continue;
+    const analysis = analyzeMilestoneEvent({
+      eventEn: event,
+      eventFr: pair.fr || event,
+      roster,
+      rosterKnown,
+      characters,
+      now,
+    });
+    if (analysis.supported && analysis.levers.length) analyses.push({ event, analysis });
+  }
+
+  const candidates = new Map();
+  for (const { analysis } of analyses) {
+    for (const lever of analysis.levers) {
+      const key = `${lever.character.id}|${lever.kind}|${lever.from}`;
+      if (!candidates.has(key)) candidates.set(key, { character: lever.character, kind: lever.kind, from: lever.from, targets: new Map() });
+      const group = candidates.get(key);
+      group.targets.set(lever.to, true);
+    }
+  }
+
+  const recommendations = [];
+  for (const group of candidates.values()) {
+    const targetValues = [...group.targets.keys()].sort((a, b) => a - b);
+    for (const target of targetValues) {
+      const eventGains = [];
+      for (const { event, analysis } of analyses) {
+        const matching = analysis.levers.filter(lever => lever.character.id === group.character.id && lever.kind === group.kind &&
+          lever.from === group.from && lever.to <= target).sort((a, b) => b.to - a.to || b.gain - a.gain)[0];
+        if (matching?.gain > 0) eventGains.push({ id: String(event.id), name: cleanName(event), points: matching.gain, threshold: matching.to });
+      }
+      if (eventGains.length < 2) continue;
+      recommendations.push({
+        character: group.character,
+        kind: group.kind,
+        from: group.from,
+        to: target,
+        steps: target - group.from,
+        points: eventGains.reduce((total, item) => total + item.points, 0),
+        eventCount: eventGains.length,
+        eventGains,
+        costStatus: "unknown",
+      });
+    }
+  }
+  return recommendations.sort((a, b) => b.points - a.points || b.eventCount - a.eventCount || a.steps - b.steps ||
+    String(a.character.name).localeCompare(String(b.character.name))).slice(0, 10);
+}

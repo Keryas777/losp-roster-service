@@ -45,9 +45,24 @@ export function commandCenterFeeders(wrapper, events, nowSeconds = Date.now() / 
 // Missing/invalid counters stay unknown. A feeder is only described as having completed all capped lines
 // when every positive cap and its soFar value are present as finite non-negative numbers.
 export function summarizeFeederProgress(event) {
+  const objective = (event?.milestone?.brackets || []).find(row => row?.objective && typeof row.objective === "object")?.objective;
+  const progress = objective?.progress && typeof objective.progress === "object" ? objective.progress : null;
+  const objectivePoints = typeof progress?.points === "number" && Number.isFinite(progress.points) && progress.points >= 0
+    ? progress.points : null;
+  const offset = typeof progress?.completionOffset === "number" && Number.isFinite(progress.completionOffset)
+    ? progress.completionOffset : 0;
+  const completedTier = typeof progress?.completedTier === "number" && Number.isFinite(progress.completedTier) && progress.completedTier >= 0
+    ? progress.completedTier + offset : null;
+  const claimableTiers = Array.isArray(progress?.claimableTiers)
+    ? progress.claimableTiers.map(tier => typeof tier === "number" && Number.isFinite(tier) && tier >= 0 ? tier
+      : typeof tier === "string" && /^\d+$/.test(tier.trim()) ? Number(tier) : null)
+      .filter(Number.isFinite).map(tier => tier + offset) : null;
+  const nextTier = objectivePoints === null ? null : Object.entries(objective?.tiers || {})
+    .map(([key, tier]) => ({ tier: Number(key) + offset, goal: tier?.goal }))
+    .filter(tier => Number.isFinite(tier.tier) && typeof tier.goal === "number" && Number.isFinite(tier.goal) && tier.goal > objectivePoints)
+    .sort((a, b) => a.goal - b.goal || a.tier - b.tier)[0] || null;
   const lines = event?.milestone?.scoring?.cappedScorings;
-  if (!Array.isArray(lines) || lines.length === 0) return { status: "unknown", total: 0, known: 0, completed: 0 };
-  const states = lines.map(line => {
+  const states = (Array.isArray(lines) ? lines : []).map(line => {
     const cap = line?.cap, progress = line?.soFar;
     if (typeof cap !== "number" || !Number.isFinite(cap) || cap <= 0 ||
         typeof progress !== "number" || !Number.isFinite(progress) || progress < 0) return null;
@@ -55,7 +70,17 @@ export function summarizeFeederProgress(event) {
   });
   const known = states.filter(value => value !== null).length;
   const completed = states.filter(value => value === true).length;
-  const status = known === 0 ? "unknown" : known < states.length ? "partial"
+  const lineStatus = states.length === 0 ? "unknown" : known === 0 ? "unknown" : known < states.length ? "partial"
     : completed === states.length ? "complete-lines" : "open-lines";
-  return { status, total: states.length, known, completed };
+  return {
+    status: objectivePoints !== null ? "progress-known" : lineStatus,
+    objectivePoints,
+    completedTier,
+    claimableTiers,
+    nextTier,
+    lineStatus,
+    total: states.length,
+    known,
+    completed,
+  };
 }

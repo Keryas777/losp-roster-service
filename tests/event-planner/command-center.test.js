@@ -20,21 +20,51 @@ test("command-center series match the wrapper name, official hint, window and cu
 });
 
 test("feeder progress never treats missing or zero caps as completed lines",()=>{
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[]}}}),{status:"unknown",total:0,known:0,completed:0});
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10}]}}}),{status:"unknown",total:1,known:0,completed:0});
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:0,soFar:0}]}}}),{status:"unknown",total:1,known:0,completed:0});
+  for(const event of [
+    {milestone:{scoring:{cappedScorings:[]}}},
+    {milestone:{scoring:{cappedScorings:[{cap:10}]}}},
+    {milestone:{scoring:{cappedScorings:[{cap:0,soFar:0}]}}}
+  ]){
+    const summary=summarizeFeederProgress(event);
+    assert.equal(summary.status,"unknown");
+    assert.equal(summary.objectivePoints,null);
+    assert.equal(summary.lineStatus,"unknown");
+  }
 });
 
 test("partial counters cannot mark the whole feeder as completed",()=>{
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:10}]}}}),
-    {status:"partial",total:2,known:1,completed:1});
+  const summary=summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:10}]}}});
+  assert.equal(summary.status,"partial");
+  assert.equal(summary.lineStatus,"partial");
+  assert.deepEqual({total:summary.total,known:summary.known,completed:summary.completed},{total:2,known:1,completed:1});
 });
 
 test("all capped line counters must be known to confirm their completion state",()=>{
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:5,soFar:2}]}}}),
-    {status:"open-lines",total:2,known:2,completed:1});
-  assert.deepEqual(summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:5,soFar:5}]}}}),
-    {status:"complete-lines",total:2,known:2,completed:2});
+  const open=summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:5,soFar:2}]}}});
+  assert.equal(open.status,"open-lines");
+  assert.deepEqual({total:open.total,known:open.known,completed:open.completed},{total:2,known:2,completed:1});
+  const complete=summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:10,soFar:10},{cap:5,soFar:5}]}}});
+  assert.equal(complete.status,"complete-lines");
+  assert.deepEqual({total:complete.total,known:complete.known,completed:complete.completed},{total:2,known:2,completed:2});
+});
+
+test("objective progress and tier claims are shown without deriving or combining feeder totals",()=>{
+  const event={milestone:{scoring:{cappedScorings:[{cap:10,soFar:4}]},brackets:[{objective:{
+    progress:{points:125,completedTier:2,completionOffset:1,claimableTiers:[3]},
+    tiers:{0:{goal:50},1:{goal:100},2:{goal:150},3:{goal:200}}
+  }}]}};
+  assert.deepEqual(summarizeFeederProgress(event),{
+    status:"progress-known",objectivePoints:125,completedTier:3,claimableTiers:[4],nextTier:{tier:3,goal:150},
+    lineStatus:"open-lines",total:1,known:1,completed:0
+  });
+});
+
+test("objective score does not make unknown scoring rows appear complete",()=>{
+  const summary=summarizeFeederProgress({milestone:{scoring:{cappedScorings:[{cap:5}]},brackets:[{objective:{progress:{points:20},tiers:{}}}]}});
+  assert.equal(summary.status,"progress-known");
+  assert.equal(summary.objectivePoints,20);
+  assert.equal(summary.lineStatus,"unknown");
+  assert.equal(summary.completed,0);
 });
 
 test("same-title command-center series remain distinct by identity and period",()=>{
