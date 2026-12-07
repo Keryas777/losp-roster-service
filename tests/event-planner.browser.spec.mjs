@@ -19,7 +19,11 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
   ]},brackets:[{id:"default",objective:{progress:{points:10,completedTier:1,claimableTiers:[]},tiers:{
     1:{goal:10,rewards:{allOf:[]}},2:{goal:20,rewards:{allOf:[]}}
   }}}]}};
-const frEvent={...enEvent,name:"Événement de test"};
+const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
+  "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
+const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
+  cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
+    methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
   startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[]}};
@@ -125,9 +129,12 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
-  assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,0,`${browserName} initialization never requests a second English event list`);
-  assert.ok(apiCalls.filter(call=>call.resource==="events").every(call=>call.lang==="fr"),`${browserName} only the authorized French event list is requested`);
+  assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
+  assert.deepEqual(apiCalls.filter(call=>call.resource==="events").map(call=>call.lang).sort(),["en","fr"],`${browserName} loads each event language once`);
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
+  await page.getByRole("tab",{name:"Objectifs"}).click();
+  assert.ok(await page.locator("#objectives-view").getByText("Captain America",{exact:false}).count()>0,`${browserName} English scoring actions are evaluated against the personal roster`);
+  assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();

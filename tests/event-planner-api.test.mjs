@@ -203,7 +203,9 @@ test("roster and event language/query parameters are validated before provider a
   const f=setup(()=>{throw Error("invalid requests must not reach Scopely");});
   for(const path of [
     "/admin/api/event-planner?resource=roster&lang=none",
-    "/admin/api/event-planner?resource=events&lang=en",
+    "/admin/api/event-planner?resource=events&lang=de",
+    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=en",
+    "/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=en",
     "/admin/api/event-planner?resource=roster&refresh=yes",
     "/admin/api/event-planner?resource=roster&extra=x"
   ])assert.equal((await handleEventPlannerApi(f.request(path),f.env)).status,400);
@@ -241,6 +243,21 @@ test("event list follows provider pagination and caches the result",async()=>{
   assert.equal((await first.json()).data.length,3);
   const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_001);
   assert.equal((await second.json()).cache.hit,true);assert.equal(f.calls.length,2);
+});
+
+test("English and French event lists use isolated language caches",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
+    return payload([{...event,id:`event-${parsed.searchParams.get("lang")}`}],{perTotal:1});
+  });
+  for(const lang of ["en","fr"]){
+    const path=`/admin/api/event-planner?resource=events&lang=${lang}`;
+    const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
+    assert.equal(first.status,200);assert.equal((await first.json()).data[0].id,`event-${lang}`);
+    const cached=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
+    assert.equal((await cached.json()).cache.hit,true);
+  }
+  assert.deepEqual(f.calls.map(call=>call.url.searchParams.get("lang")),["en","fr"]);
 });
 
 test("event errors return safe provider diagnostics",async()=>{
