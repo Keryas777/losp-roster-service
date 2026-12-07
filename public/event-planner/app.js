@@ -366,7 +366,7 @@ function addActionRow(list,action,{portrait=true}={}){
   if(action.progressState==="unknown")details.push("Progression : données indisponibles");
   else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+fmt(action.cap)+" pts");
   if(action.remainingUnits!=null)details.push(fmt(action.soFarUnits)+" / "+fmt(action.capUnits)+" unités");
-  if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
+  if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");\n  else if(action.status==="unknown")details.push("Nombre d’actions restantes indéterminé");
   if(action.reason?.code){
     const rosterText=rosterRequirementText(action.reason.code,action.reason);
     if(rosterText)details.push(rosterText);
@@ -432,7 +432,7 @@ function renderCommandCenterMissions(wrapper){
         :"Les compteurs manquants restent inconnus";
     const row=el("li","action-row"),copy=el("div","action-row__copy");
     copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"?"doable":"unknown"),stateLabel));
-    copy.append(el("span","row-detail",commandCenterPeriodLabel(feeder)+" · "+progress));
+    copy.append(el("span","row-detail",commandCenterPeriodLabel(feeder)+" · "+eventDate(feeder.startTime)+" – "+eventDate(feeder.endTime)+" · "+progress));
     const button=el("button","button button-secondary","Analyser cette série");
     button.type="button";button.dataset.action="select-feeder";button.dataset.eventId=String(feeder.id);
     row.append(copy,button);list.append(row);
@@ -574,7 +574,7 @@ function renderPlan(){
 
   const actions=el("section","panel-card");actions.append(el("h3","","Actions possibles pour gagner des points"));
   const actionable=analysis.actions.filter(action=>action.status!=="done");
-  if(!actionable.length)actions.append(el("p","muted","Aucune action restante n’est reconnue dans les données de calcul des points."));
+  if(!actionable.length)actions.append(el("p","muted",analysis.unparsed.length\n    ?"Aucune action exploitable n’est confirmée; certains objectifs restent à analyser."\n    :"Aucune action restante n’est reconnue dans les données de calcul des points."));
   else{const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,fightsLeft:group.fightsLeft});}actions.append(list);}
   if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");row.append(el("span","action-row__copy",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts`));list.append(row);}actions.append(el("h4","","Améliorations de personnages à envisager"),list);}
   target.append(actions);
