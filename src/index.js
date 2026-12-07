@@ -2,8 +2,9 @@ import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
 import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
 import { getAllianceScopeProbe, allianceScopeRequest } from "./alliance-scope-probes.js";
 import { CAPTAIN_SCOPES } from "./captain-scopes.js";
+import {PLANNER_SCOPE_STRING,hasPlannerRequiredScopes} from "./event-planner-scopes.js";
 import { captainConfigReady } from "./captain-vault.js";
-import { handleCaptainSession, handleCaptainLogout, handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants } from "./captain-session-routes.js";
+import { handleCaptainSession, handleEventPlannerSession, handleCaptainLogout, handleCaptainLanding, handleCaptainRosters, handleCaptainCoverage, renewCaptainGrants } from "./captain-session-routes.js";
 export { CaptainRefreshCoordinator } from "./captain-refresh-coordinator.js";
 export { RosterBatchLock } from "./roster-batch-lock.js";
 export { PersonalEventProgressCache } from "./personal-event-progress.js";
@@ -83,6 +84,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
     return new Response("Not Found", { status: 404 });
   }
 
+  const personalPlannerLogin=url.pathname==="/admin/login/planner";
   const plannerLogin=url.pathname==="/admin/login/captain";
   const oauthObservationLogin=url.pathname==="/admin/login/oauth-observation";
   if(plannerLogin&&url.searchParams.get("returnTo")!=="events-planner")
@@ -94,13 +96,14 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
       return new Response("Accès administrateur refusé",{
         status:403,headers:{"Cache-Control":"no-store"}});
   }
-  const plannerReturn=plannerLogin||url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="events-planner";
+  const plannerReturn=personalPlannerLogin||plannerLogin||url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="events-planner";
   if(plannerReturn){
     const access=await eventPlannerAccessStatus(request,env,fetchImpl);
     if(access!=="allowed")return new Response(access==="disabled"?"Not Found":"Forbidden",{
       status:access==="disabled"?404:403,headers:{"Cache-Control":"private, no-store","X-Robots-Tag":"noindex"}});
   }
   const captainLogin=url.pathname==="/login/captain"||plannerLogin;
+  const personalPlannerMode=personalPlannerLogin;
   const forceCaptainConsent=plannerReturn&&url.searchParams.get("reauthorize")==="1";
 
   if (captainLogin && env?.CAPTAIN_SESSIONS_ENABLED === "true" &&
@@ -109,6 +112,10 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
       status: 503, headers: { "Cache-Control": "no-store" }
     });
   }
+  if(personalPlannerMode&&!captainConfigReady(env))
+    return new Response("Durable personal session storage is not configured",{
+      status:503,headers:{"Cache-Control":"no-store"}
+    });
   const clientId = env?.SCOPELY_CLIENT_ID;
   if (typeof clientId !== "string" || !clientId.trim()) {
     return new Response("OAuth is not configured", {
@@ -141,6 +148,25 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
       });
     }
   }
+  if(personalPlannerMode&&captainConfigReady(env)){
+    const status=await handleEventPlannerSession(request,env);
+    if(status.ok){
+      const current=await status.json();
+      if(current.status==="connected"&&hasPlannerRequiredScopes((current.scopes||[]).join(" "))){
+        const redirect=Response.redirect(origin+"/admin/events-planner",302);
+        const headers=new Headers(redirect.headers);
+        for(const cookie of status.headers.getSetCookie())headers.append("Set-Cookie",cookie);
+        headers.set("Cache-Control","no-store");
+        return new Response(null,{status:302,headers});
+      }
+      if(current.status==="temporarily-unavailable")
+        return new Response("Connexion temporairement indisponible : réessayer plus tard",{
+          status:503,headers:{"Cache-Control":"no-store"}
+        });
+    }else return new Response("Vérification de session indisponible : réessayer plus tard",{
+      status:503,headers:{"Cache-Control":"no-store"}
+    });
+  }
 
   const state = randomBase64Url();
   const codeVerifier = randomBase64Url();
@@ -165,7 +191,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   const allianceProbe = url.pathname === "/login/alliance-test" || rosterScopeProbe;
   const scopes = allianceProbe || allianceScopeProbe || collectionProbe || rosterViewerMode || profilesProbe || coverageProbe || cardTypesProbe || metricsProbe
     ? LOGIN_SCOPES + " m3p.f.ar.pro" : LOGIN_SCOPES;
-  authorize.searchParams.set("scope", captainMode ? CAPTAIN_SCOPES :
+  authorize.searchParams.set("scope", personalPlannerMode ? PLANNER_SCOPE_STRING : captainMode ? CAPTAIN_SCOPES :
     scopeProbe ? allianceScopeRequest(scopeProbe) :
     inventoryProbe ? LOGIN_SCOPES + " m3p.f.pr.inv" :
     (allianceScopeProbe || collectionProbe || rosterViewerMode) ? scopes + " m3p.f.ar.ros" :
@@ -192,7 +218,11 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   if (collectionProbe) headers.append("Set-Cookie", "__Host-losp_oauth_collection_test=" + state + "; " + attributes);
   if (rosterViewerMode) headers.append("Set-Cookie", "__Host-losp_oauth_roster_viewer=" + state + "; " + attributes);
   if (captainMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain=" + state + "; " + attributes);
-  if (plannerReturn) headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + state + "; " + attributes);
+  if (plannerReturn&&!personalPlannerMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + state + "; " + attributes);
+  if(personalPlannerMode){
+    headers.append("Set-Cookie","__Host-losp_oauth_planner="+state+"; "+attributes);
+    headers.append("Set-Cookie","__Host-losp_oauth_planner_return="+state+"; "+attributes);
+  }
   if (oauthObservationLogin) {
     headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + state + "; " + attributes);
     headers.append("Set-Cookie", "__Host-losp_oidc_observation_session=" + randomBase64Url() + "; " + attributes);
@@ -622,7 +652,7 @@ export default {
     if(url.pathname==="/api/public/guest-season-ranks")
       return publicGuestSeasonRanks(request,env);
 
-    if(url.pathname==="/admin/login/captain"||url.pathname==="/admin/login/oauth-observation")
+    if(url.pathname==="/admin/login/captain"||url.pathname==="/admin/login/planner"||url.pathname==="/admin/login/oauth-observation")
       return startLogin(request,env,url);
 
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
@@ -636,6 +666,7 @@ export default {
         url.pathname === "/login/alliance-collection-test" ||
         url.pathname === "/login/rosters" ||
         url.pathname === "/login/captain" || url.pathname === "/admin/login/captain" ||
+        url.pathname === "/admin/login/planner" ||
         url.pathname === "/admin/login/oauth-observation" ||
         url.pathname === "/login/inventory-test" ||
         url.pathname === "/login/profiles-test" ||

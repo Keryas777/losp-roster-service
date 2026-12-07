@@ -25,12 +25,14 @@ Les relevés personnels de stock ne sont pas archivés par le Worker. Une quanti
 |---|---|
 | `/player/v1/events?lang=fr` | événements actifs en français; 8 pages maximum, arrêt dès la dernière page |
 | `/player/v1/events/{eventId}?lang=fr&objRewards=full` | une seule série du poste de commandement sélectionnée; aucune autre fiche détaillée |
-| Ressource `roster` du planificateur | lecture directe de la copie privée R2 `connected-personal-rosters/<session-hash>/latest.json` via le helper LoSP existant; copie absente/expirée = équipe inconnue, aucun appel Scopely |
+| `/player/v1/roster?statsFormat=csv&lang=fr&charInfo=full` | roster du compte OAuth courant via `m3p.f.pr.ros`; tentative non paginée puis pagination bornée si Scopely renvoie une réponse incomplète ou trop volumineuse |
 | `/player/v1/inventory` pour `CONSUMABLE` et `ISOITEM` | stock connu lorsque Scopely renvoie une quantité explicite |
 
 La liste conserve la classification de tous les événements actifs. Les calculs Maddoxx sont appliqués aux événements à jalons avec scoring; la page publique LoSP conserve ses fiches et regroupements existants pour les autres types.
 
-Les scopes manquants sont signalés. L’interface propose la réautorisation par le parcours capitaine existant avec un marqueur de retour à durée limitée, lié au même état OAuth. Aucun chemin de retour fourni par le navigateur n’est accepté librement.
+Le planificateur réutilise d’abord une session capitaine durable qui possède les scopes personnels nécessaires. Sinon, son parcours OAuth dédié demande `openid offline m3p.f.pr.act m3p.f.pr.ros m3p.f.pr.inv`, sans scope d’alliance. `m3p.f.pr.act` et `m3p.f.pr.ros` sont requis; `m3p.f.pr.inv` est facultatif et le stock manuel reste disponible. Aucun chemin de retour fourni librement par le navigateur n’est accepté.
+
+La lecture du roster ne dépend ni du collecteur ni d’une donnée R2. La réponse normalisée reste dans la mémoire du Durable Object déjà lié à la session pendant cinq minutes, est mutualisée lors d’accès simultanés et peut être renouvelée depuis le bouton « Actualiser ». Aucun roster personnel n’est écrit dans R2 ou dans le stockage durable du Durable Object. Les collecteurs, preuves de provenance, manifestes R2 et sessions capitaines restent inchangés.
 
 ## Validation effectuée
 
@@ -38,7 +40,7 @@ Les fixtures de test sont synthétiques. Les tests vérifient le moteur original
 
 Les workflows GitHub Actions valident les adaptations, les profils d’accès et les navigateurs Chromium/WebKit sur un viewport mobile. Sur `main` au SHA `5af430a10cd636badb0f18d9055e44693a96ef90`, la suite générale du Worker échoue déjà sur 15 tests sur 897 (collecteurs, budgets, fixtures temporelles R2 et accès de roster R2). Le même ensemble de 15 échecs apparaît sur la branche; les tests du planificateur passent séparément.
 
-Aucun nouvel appel personnel Scopely n’est déclenché par cette correction. Les données observées lors de la validation propriétaire du 26 novembre servent à corriger la lecture du cache existant; les ID bruts non accessibles ne sont pas extrapolés.
+Les tests de cette architecture utilisent uniquement des réponses synthétiques; aucun compte réel n’est appelé pendant les tests. La récupération en production est autorisée au chargement du planificateur et utilise uniquement le jeton personnel de la session connectée.
 
 ## Exploitation et périmètre
 
@@ -340,3 +342,15 @@ La correction a été fusionnée dans `main` au SHA `7b7f745fd326bd180694773f98e
 Les observations R2 antérieures confirment que les index des 18 sessions durables n’ont aucun tag de membre v2 ni version de composition, et que 11 des 12 manifests récents sont sans `memberBindings`. Le diagnostic iPhone `account-link` signifie que la session ne correspond pas au `collectorSessionTag` de ce manifest; sans `memberTag` et `membershipVersion` valides dans son index, elle échoue avant toute lecture de la ligne personnelle. Les sources R2 et Scopely archivées suffisent à diagnostiquer la forme de donnée erronée; elles ne suffisent pas à attribuer rétroactivement une identité à cette session.
 
 Pour initialiser la preuve de cette connexion historique, le seul mécanisme existant est `/captain/coverage`. Une consultation unique appelle `/player/v1/alliance/card` puis `/player/v1/alliance/members` avec la connexion durable, écrit le HMAC v2 et la version courante dans l’objet d’index R2 déjà existant, sans récupérer de roster ni déclencher de collecte. Elle n’est pas exécutée automatiquement. Un manifest v2 complet apparaîtra lors de la prochaine collecte normale planifiée; aucune migration ni collecte hors calendrier n’est faite.
+
+## Nouvelle stratégie roster personnel direct — 7 décembre 2026
+
+La récupération Maddoxx du roster ne passe plus par account-link, le collecteur d’alliance ou R2. À l’ouverture, l’API du Worker récupère le jeton de la session connectée via le coffre chiffré et le coordinateur de renouvellement existants, puis appelle `/player/v1/roster` avec le scope personnel `m3p.f.pr.ros`. Aucun endpoint d’alliance n’est appelé. La pagination et les contrôles de complétude proviennent du collecteur existant; la sortie ne conserve que les champs du personnage utilisés par le moteur.
+
+Le roster normalisé est gardé cinq minutes en mémoire dans le Durable Object déjà isolé par session. Les lectures simultanées sont mutualisées; les onglets et analyses réutilisent l’état en mémoire du navigateur; « Actualiser » force une nouvelle lecture. Aucun roster n’est ajouté au stockage persistant. Les caches courts déjà utilisés pour événements et inventaire restent inchangés.
+
+Le scope personnel requis pour le fonctionnement est `m3p.f.pr.act` (événements) et `m3p.f.pr.ros` (roster). `m3p.f.pr.inv` complète l’inventaire synchronisé; en son absence, le planificateur reste utilisable avec les quantités manuelles existantes. Une première autorisation dédiée demande ces trois scopes personnels, `openid` et `offline`; elle n’inclut aucun scope `m3p.f.ar.*`. Si une session durable existante a déjà les scopes requis, elle est utilisée sans nouvelle autorisation. La session capitaine et son flux de collecte restent séparés et inchangés.
+
+Cette intégration ne reçoit ni rôle, ni rang, ni alliance du navigateur et ne filtre pas selon la sélection d’un compte collecteur. Le contrôle propriétaire Cloudflare Access reste actif uniquement pour la phase actuelle de développement. Les joueurs autorisés par la future ouverture utiliseront leur propre session et ne recevront que le roster associé à son jeton OAuth.
+
+État au moment de ce point de sauvegarde : les changements sont préparés depuis `main` au SHA `beba986158014d367de70ee3b1a772d182d04751`. Les suites ciblées locales passent (193/193), y compris le planificateur, le stockage durable capitaine, les collecteurs et l’isolation des rosters R2. Les contrôles de syntaxe et `git diff --check` passent. Le binaire WebKit local n’est pas installé; les workflows Chromium/WebKit GitHub restent le contrôle navigateur requis avant fusion. Aucune collecte normale ni requête Scopely réelle n’a été déclenchée par le développement. La PR #739 reste en brouillon.

@@ -219,6 +219,26 @@ async function collectMember(memberId, token, budget, fetchImpl, withInfo = fals
 }
 
 /**
+ * Read only the current OAuth account's personal roster. This deliberately
+ * avoids alliance membership, shared-roster scopes, R2, and provenance data.
+ */
+export async function fetchPersonalRoster(token,fetchImpl=fetch,options={}){
+  if(typeof token!=="string"||!token)return {status:"missing-token",requests:0};
+  const maxRequests=options.maxRequests??MAX_PAGES_PER_MEMBER;
+  if(!Number.isSafeInteger(maxRequests)||maxRequests<1||maxRequests>MAX_PAGES_PER_MEMBER)
+    return {status:"request-budget",requests:0};
+  const budget={used:0,maxRequests};
+  const result=await collectMember("",token,budget,fetchImpl,true,{
+    personal:true,preferSinglePage:true
+  });
+  if(result.status!=="ok")return {status:result.status,requests:budget.used};
+  if(!Array.isArray(result.roster)||!result.roster.length)
+    return {status:"empty-roster",requests:budget.used};
+  return {status:"complete",characters:result.roster,pages:result.pages,
+    requests:budget.used,asOf:result.asOf??null};
+}
+
+/**
  * Full page-by-page reads for a bounded subset of explicitly shared alliance rosters.
  * Not a background sync. Raw rosters remain internal and must not enter public output.
  * The internal collection supports future private storage only after separate approval.

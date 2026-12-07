@@ -766,26 +766,27 @@ function renderConnection(status){
   const box=$("connection");box.replaceChildren();
   if(status.status!=="connected"){
     box.append(el("strong","","Connexion requise"),el("p","row-detail",errorText({body:{reason:status.reason}})));
-    const link=el("a","button","Connecter mon compte MSF");link.href="/admin/login/captain?returnTo=events-planner";box.append(link);return;
+    const link=el("a","button","Connecter mon compte MSF");link.href="/admin/login/planner?returnTo=events-planner";box.append(link);return;
   }
-  const required=["m3p.f.pr.act"],missing=required.filter(scope=>!status.scopes.includes(scope));
-  const line=el("p","",missing.length?"Ton compte MSF ne donne pas accès aux événements.":"Compte MSF connecté.");
+  const required=["m3p.f.pr.act","m3p.f.pr.ros"],missing=required.filter(scope=>!status.scopes.includes(scope));
+  const line=el("p","",missing.length?"Ton compte MSF ne donne pas accès aux données personnelles nécessaires.":"Compte MSF connecté.");
   box.append(line);
-  if(missing.length){const link=el("a","button","Réautoriser l’accès requis");link.href="/admin/login/captain?returnTo=events-planner&reauthorize=1";box.append(link);}
+  if(missing.length){const link=el("a","button","Autoriser l’accès personnel requis");link.href="/admin/login/planner?returnTo=events-planner";box.append(link);}
   if(state.rosterResolved){
-    if(Array.isArray(state.roster))box.append(el("p","row-detail",`Équipe synchronisée ${state.rosterRetrievedAt?`le ${syncDate.format(new Date(state.rosterRetrievedAt))}`:""} · ${state.roster.length} personnages.`));
-    else box.append(el("p","row-detail","Aucune équipe récente n’est disponible dans les données LoSP. Aucune collecte supplémentaire n’a été lancée."));
+    if(Array.isArray(state.roster))box.append(el("p","row-detail",`Roster personnel récupéré ${state.rosterRetrievedAt?`le ${syncDate.format(new Date(state.rosterRetrievedAt))}`:""} · ${state.roster.length} personnages.`));
+    else box.append(el("p","row-detail","Le roster personnel n’est pas disponible pour cette session. Vérifie l’autorisation roster personnelle ou réessaie plus tard."));
   }
   if(!status.scopes.includes("m3p.f.pr.inv"))box.append(el("p","row-detail","Ton compte MSF n’autorise pas l’inventaire; seules les quantités ajoutées sont disponibles."));
   if(state.characters.length===0)box.append(el("p","row-detail","Le catalogue de personnages est indisponible; certains objectifs ne peuvent pas encore être évalués."));
 }
-async function loadOverview(){
+async function loadOverview({refreshRoster=false}={}){
   state.refreshing=false;
   state.rosterResolved=false;
-  // Re-read the scheduled R2 snapshot when the player explicitly refreshes.
-  // This only calls the same-origin read-only roster route; it never collects
-  // from Scopely. Keep the event and inventory request memoization intact.
-  state.personalRequests.delete(new URLSearchParams({resource:"roster",lang:"fr"}).toString());
+  // The explicit page refresh can refresh the in-memory roster cache. Tab
+  // changes and event analysis reuse the current in-memory response.
+  const rosterKey=new URLSearchParams({resource:"roster",lang:"fr"}).toString();
+  const refreshKey=new URLSearchParams({resource:"roster",lang:"fr",refresh:"1"}).toString();
+  if(refreshRoster){state.personalRequests.delete(rosterKey);state.personalRequests.delete(refreshKey);}
   $("refresh").disabled=true;$("event-count").textContent="Chargement des événements personnels…";
   const session=await api({resource:"status"}).catch(error=>({status:"disconnected",reason:error?.body?.reason||error?.body?.error||"session-unavailable"}));
   const namespace=typeof session.storageNamespace==="string"&&SESSION_NAMESPACE_RX.test(session.storageNamespace)?session.storageNamespace:null;
@@ -797,7 +798,7 @@ async function loadOverview(){
   if(state.storageNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
   renderConnection(session);
   const [french,roster,consumables,isoitems]=await Promise.all([
-    personalApi({resource:"events",lang:"fr"}),personalApi({resource:"roster",lang:"fr"}),
+    personalApi({resource:"events",lang:"fr"}),personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"inventory",itemType:"CONSUMABLE",lang:"fr"}),
     personalApi({resource:"inventory",itemType:"ISOITEM",lang:"fr"}),
     Promise.all([loadCatalog(),loadCalendar()])
@@ -824,7 +825,7 @@ async function loadOverview(){
   state.refreshing=false;$("refresh").disabled=false;
 }
 
-$("refresh").addEventListener("click",()=>loadOverview());
+$("refresh").addEventListener("click",()=>loadOverview({refreshRoster:true}));
 document.querySelectorAll(".planner-tabs [role=tab]").forEach(button=>button.addEventListener("click",()=>setTab(button.dataset.tab)));
 $("events-list").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;

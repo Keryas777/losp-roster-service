@@ -1,5 +1,7 @@
 // Shared private cache handler for the existing consent-scoped Durable Object.
 import { API_KEY } from "./player-card.js";
+import {fetchPersonalRoster} from "./roster-collector.js";
+import {normalizePlannerRoster} from "./personal-roster-normalization.js";
 const ROOT="https://api.marvelstrikeforce.com";
 const MAX_BYTES=5_000_000, CACHE_MS=300_000, PAGE_SIZE=100;
 const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store",
@@ -7,7 +9,7 @@ const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control
   "Referrer-Policy":"no-referrer","Vary":"Cookie"};
 const json=(value,status=200)=>Response.json(value,{status,headers:HEADERS});
 const object=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
-const requiredScope={events:"m3p.f.pr.act",detail:"m3p.f.pr.act",inventory:"m3p.f.pr.inv"};
+const requiredScope={events:"m3p.f.pr.act",detail:"m3p.f.pr.act",roster:"m3p.f.pr.ros",inventory:"m3p.f.pr.inv"};
 function providerCode(body){
   const candidates=[body?.errorCode,body?.error_code,body?.code,
     body?.error,body?.error?.code,body?.error?.errorCode,
@@ -114,6 +116,15 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
 
 async function loadResource(input,fetchImpl){
   const {resource,lang="fr",eventId,itemType}=input;
+  if(resource==="roster"){
+    const result=await fetchPersonalRoster(input.token,fetchImpl);
+    if(result.status!=="complete")return {error:result.status,status:null,
+      calls:result.requests||0};
+    let data;
+    try{data=normalizePlannerRoster(result.characters);}
+    catch{return {error:"invalid-provider-response",status:null,calls:result.requests||0};}
+    return {data,calls:result.requests,pages:result.pages,asOf:result.asOf};
+  }
   if(resource==="events"){
     const result=await fetchPaged(input.token,"/player/v1/events",{lang},fetchImpl,8);
     if(result.error)return result;
@@ -139,6 +150,40 @@ async function loadResource(input,fetchImpl){
   return {error:"invalid-request",status:400};
 }
 
+async function handlePersonalRoster(input,fetchImpl,instance){
+  const now=Number.isSafeInteger(input.requestedAt)?input.requestedAt:Date.now();
+  const cached=instance.rosterMemory;
+  if(input.cacheOnly===true){
+    if(!cached||cached.expiresAt<=now)
+      return json({error:"cache-miss",calls:0},404);
+    return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
+  }
+  if(cached&&cached.expiresAt>now&&!input.refresh)
+    return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
+  instance.rosterInflight??=new Map();
+  if(instance.rosterInflight.has("personal"))
+    return (await instance.rosterInflight.get("personal")).clone();
+  const task=(async()=>{
+    const result=await loadResource(input,fetchImpl);
+    if(result.error){
+      const error=result.error==="rate-limited"?"rate-limited":
+        ["forbidden","unauthorized","no-access"].includes(result.error)?"scope-or-access-denied":
+        result.error==="provider-error"?"provider-error":"provider-error";
+      const status=error==="rate-limited"?429:error==="scope-or-access-denied"?403:502;
+      return json({error,calls:result.calls||0},status);
+    }
+    const expiresAt=now+CACHE_MS;
+    const response={status:"ok",resource:"roster",lang:input.lang||"fr",
+      retrievedAt:new Date(now).toISOString(),cache:{hit:false,expiresAt:new Date(expiresAt).toISOString()},
+      upstream:{endpoint:"/player/v1/roster",calls:result.calls,pages:result.pages,
+        asOf:result.asOf??null},data:result.data};
+    instance.rosterMemory={expiresAt,response};
+    return json(response);
+  })();
+  instance.rosterInflight.set("personal",task);
+  try{return (await task).clone();}finally{instance.rosterInflight.delete("personal");}
+}
+
 export async function handleEventPlannerCache(request,fetchImpl=fetch){
   if(request.method!=="POST"||new URL(request.url).pathname!=="/planner")return json({error:"not-found"},404);
   let input;try{input=await request.json();}catch{return json({error:"invalid-request"},400);}
@@ -148,6 +193,7 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     input.resource==="inventory"&&!['CONSUMABLE','ISOITEM'].includes(input.itemType)||
     typeof input.refresh!=="boolean"||
     input.cacheOnly!==undefined&&typeof input.cacheOnly!=="boolean")return json({error:"invalid-request"},400);
+  if(input.resource==="roster")return handlePersonalRoster.call(this,input,fetchImpl,this);
   const suffix=input.resource==="detail"?input.eventId:input.resource==="inventory"?input.itemType:
     input.resource==="events"?input.lang:"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
