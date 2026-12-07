@@ -13,7 +13,7 @@ const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
 const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
 function fmt(value){return value==null?"Données indisponibles":number.format(value);}
@@ -50,6 +50,70 @@ function personalApi(params){
   if(!state.personalRequests.has(key))state.personalRequests.set(key,api(params).catch(error=>({error})));
   return state.personalRequests.get(key);
 }
+function upgradeCostKey(target){return `${target.id}|${target.from}|${target.to}`;}
+function gearUpgradeTargets(levers){
+  const unique=new Map();
+  for(const lever of levers||[]){
+    const target={id:lever?.character?.id,from:lever?.from,to:lever?.to};
+    if(lever?.kind!=="gearTier"||typeof target.id!=="string"||
+       !Number.isSafeInteger(target.from)||!Number.isSafeInteger(target.to)||target.from<0||target.to<=target.from)continue;
+    unique.set(upgradeCostKey(target),target);
+  }
+  return [...unique.values()];
+}
+async function ensureUpgradeCosts(levers){
+  const targets=gearUpgradeTargets(levers).filter(target=>!state.upgradeCosts.has(upgradeCostKey(target)));
+  if(!targets.length)return false;
+  const pending=new Set(),fresh=[];
+  for(const target of targets){
+    const key=upgradeCostKey(target),existing=state.upgradeCostRequests.get(key);
+    if(existing)pending.add(existing);else fresh.push(target);
+  }
+  for(let offset=0;offset<fresh.length;offset+=10){
+    const batch=fresh.slice(offset,offset+10),requestKey=JSON.stringify(batch);
+    const job=api({resource:"upgrade-costs",targets:requestKey}).then(result=>{
+      const rows=Array.isArray(result.results)?result.results:[];
+      for(const target of batch){
+        const key=upgradeCostKey(target),row=rows.find(item=>item.id===target.id&&item.from===target.from&&item.to===target.to);
+        state.upgradeCosts.set(key,row||{...target,status:"unknown",reason:"cost-data-unavailable"});
+      }
+      return true;
+    }).catch(()=>{
+      for(const target of batch)state.upgradeCosts.set(upgradeCostKey(target),{...target,status:"unknown",reason:"cost-data-unavailable"});
+      return false;
+    }).finally(()=>{
+      for(const target of batch){const key=upgradeCostKey(target);if(state.upgradeCostRequests.get(key)===job)state.upgradeCostRequests.delete(key);}
+    });
+    for(const target of batch)state.upgradeCostRequests.set(upgradeCostKey(target),job);
+    pending.add(job);
+  }
+  await Promise.all(pending);
+  return true;
+}
+function appendUpgradeCost(parent,lever){
+  if(lever?.kind!=="gearTier")return;
+  const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
+  if(!cost){parent.append(el("p","row-detail","Coût d’équipement : vérification des données officielles archivées…"));return;}
+  if(cost.status!=="known"){
+    parent.append(el("p","warning","Coût d’équipement indisponible ou incomplet; la faisabilité reste inconnue."));return;
+  }
+  const details=el("details","upgrade-cost"),summary=el("summary","",`Coût d’équipement connu · ${fmt(cost.costs.length)} composant(s)`);
+  details.append(summary);
+  const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true;
+  for(const item of cost.costs){
+    const row=el("li","row-detail",`${fmt(item.quantity)} · ${inventoryItemName({item:{id:item.itemId}},item.itemId)}`);
+    list.append(row);
+    const quantity=state.inventory&&Object.hasOwn(state.inventory,item.itemId)?Number(state.inventory[item.itemId]):NaN;
+    if(!Number.isFinite(quantity)){stockKnown=false;continue;}
+    if(quantity<item.quantity)shortfalls.push({name:inventoryItemName({item:{id:item.itemId}},item.itemId),quantity:item.quantity-quantity});
+  }
+  details.append(list);
+  if(!stockKnown)details.append(el("p","row-detail","Stock partiellement inconnu : seuls les composants présents dans l’inventaire synchronisé sont comparés. Un élément absent n’est pas traité comme zéro."));
+  else if(shortfalls.length)details.append(el("p","warning","Composants manquants : "+shortfalls.map(item=>`${fmt(item.quantity)} ${item.name}`).join(" · ")));
+  else details.append(el("p","ok","Tous les composants sont présents dans l’inventaire synchronisé."));
+  if(cost.storedAt&&Number.isFinite(Date.parse(cost.storedAt)))details.append(el("p","row-detail",`Coûts officiels archivés le ${syncDate.format(new Date(cost.storedAt))}.`));
+  parent.append(details);
+}
 function loadLocal(namespace){
   if(!SESSION_NAMESPACE_RX.test(String(namespace||"")))return;
   state.storageNamespace=namespace;
@@ -67,7 +131,7 @@ function saveLocal(){
 }
 function clearPersonalState(){
   state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
-  state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();
+  state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
@@ -507,10 +571,14 @@ function renderSelected(event,fr,analysis,detailError=null){
   const grouped=el("section","panel-card");grouped.append(el("h3","","Actions et améliorations de personnages"));
   if(analysis.groups.length){const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,doablePoints:group.doablePoints,remaining:representative.remaining,fightsLeft:group.fightsLeft});}grouped.append(list);}
   else grouped.append(el("p","muted","Aucune action n’a pu être identifiée à partir des données de calcul des points."));
-  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${lever.kind} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));li.append(copy);list.append(li);}grouped.append(list);}
+  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${lever.kind} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));appendUpgradeCost(copy,lever);li.append(copy);list.append(li);}grouped.append(list);}
   rows.append(grouped);root.append(rows);
   if(analysis.unparsed.length){const unknown=el("details","panel-card");unknown.append(el("summary","","Lignes non analysées · "+analysis.unparsed.length));const list=el("ul","action-list");for(const item of analysis.unparsed){const li=el("li","action-row");li.append(el("strong","",unparsedObjectiveLabel(item)),el("p","row-detail",reasonLabel(item.reason)+(item.premium?" · Objectif associé au Passe Premium":"")));list.append(li);}unknown.append(list);root.append(unknown);}
   renderObjectives();renderPlan();
+  const costTargets=gearUpgradeTargets(analysis.levers||[]);
+  if(costTargets.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(costTargets).then(changed=>{
+    if(changed&&state.selectedId===String(event.id)){state.analysis=currentAnalysis();renderSelected(event,fr,state.analysis,detailError);}
+  });
 }
 function renderObjectives(){
   const target=$("objectives-view");target.replaceChildren();
@@ -605,12 +673,19 @@ function renderPlan(){
       copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind)} ${item.from} → ${item.to}`));
       copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
       copy.append(el("span","row-detail",item.eventGains.map(event=>`${event.name} : +${fmt(event.points)} pts`).join(" · ")));
-      copy.append(el("span","warning","Coût et faisabilité des améliorations inconnus."));
+      appendUpgradeCost(copy,item);
+      if(item.kind!=="gearTier")copy.append(el("span","warning","Coût et faisabilité de cette amélioration inconnus."));
       row.append(copy);list.append(row);
     }
     sharedPanel.append(list);
   }
   target.append(sharedPanel);
+  const requestedCostLevers=[...shared,...(plan.levers||[])];
+  const neededCosts=gearUpgradeTargets(requestedCostLevers);
+  const selectedAtRequest=state.selectedId;
+  if(neededCosts.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(requestedCostLevers).then(changed=>{
+    if(changed&&state.tab==="plan"&&state.selectedId===selectedAtRequest)renderPlan();
+  });
 
   const actions=el("section","panel-card");actions.append(el("h3","","Actions possibles pour gagner des points"));
   if(analysis.loginResetTimeZone)actions.append(el("p","row-detail",`Les réinitialisations sont calculées à minuit dans le fuseau local du navigateur (${analysis.loginResetTimeZone}). L’état de la connexion d’aujourd’hui n’est pas fourni.`));
@@ -619,7 +694,7 @@ function renderPlan(){
     ?"Aucune action exploitable n’est confirmée; certains objectifs restent à analyser."
     :"Aucune action restante n’est reconnue dans les données de calcul des points."));
   else{const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,fightsLeft:group.fightsLeft});}actions.append(list);}
-  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");row.append(el("span","action-row__copy",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));list.append(row);}actions.append(el("h4","","Améliorations à examiner · coûts non établis"),el("p","row-detail","Les gains affichés sont théoriques. Les coûts des améliorations ne sont pas disponibles; aucun manque de ressources n’est déduit."),list);}
+  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");const copy=el("div","action-row__copy");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));appendUpgradeCost(copy,lever);row.append(copy);list.append(row);}actions.append(el("h4","","Améliorations à examiner"),el("p","row-detail","Les gains restent théoriques. Les coûts d’équipement sont calculés uniquement lorsque les données officielles archivées sont complètes; les autres coûts restent inconnus."),list);}
   target.append(actions);
   if(uncertain){const notes=[];if(event.progressState!=="available")notes.push("le score n’est pas un total confirmé");if(!Array.isArray(state.roster))notes.push("ton équipe n’est pas disponible");if(analysis.unparsed.length)notes.push(`${analysis.unparsed.length} objectif(s) dont les points restent à vérifier`);if(analysis.actions.some(action=>action.status==="unknown"))notes.push("certaines conditions restent inconnues");
     const warning=el("section","plan-warning-group");warning.append(el("strong","","À vérifier avant de viser un palier"));const list=el("ul");for(const note of notes)list.append(el("li","",note));warning.append(list);target.append(warning);}
@@ -794,7 +869,7 @@ async function refreshInventory(){
       const id=inventoryItemId(item),quantity=typeof item?.quantity==="number"?item.quantity:Number(item?.quantity);
       if(id&&Number.isFinite(quantity))state.inventory[id]=quantity;
     }
-    renderStock();if(state.selectedId){state.analysis=currentAnalysis();renderPlan();}
+    renderStock();if(state.selectedId){state.analysis=currentAnalysis();renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),state.analysis);if(state.tab==="plan")renderPlan();}
   }finally{button.disabled=false;}
 }
 function declareStock(key,input,confirm=false){
