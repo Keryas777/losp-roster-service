@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeMilestoneEvent } from "../../public/event-planner/lib/event-analysis.js";
+import { analyzeMilestoneEvent, countDailyResetWindows } from "../../public/event-planner/lib/event-analysis.js";
 
 const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:"",traits:["Avenger"]}];
 const roster=[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}];
@@ -25,6 +25,7 @@ test("missing personal progress and capped counters remain unknown, never zero o
   assert.equal(result.event.currentTier,null);
   assert.equal(result.actions[0].status,"unknown");
   assert.equal(result.actions[0].remaining,null);
+  assert.equal(result.groups[0].fightsLeft,null);
   assert.equal(result.plan.status,"unavailable");
 });
 
@@ -50,6 +51,48 @@ test("known total score does not turn a missing capped counter into zero",()=>{
   assert.equal(result.actions[0].status,"unknown");
   assert.equal(result.actions[0].remaining,null);
   assert.notEqual(result.plan.status,"unavailable");
+});
+
+test("daily login projection counts local reset boundaries across a daylight-saving change",()=>{
+  const login=event({points:0,completedTier:0,claimableTiers:[]},0);
+  const now=Date.parse("2026-03-28T22:30:00Z")/1000;
+  login.endTime=Date.parse("2026-03-29T22:01:00Z")/1000;
+  login.milestone.scoring.cappedScorings[0]={cap:20,soFar:0,methods:[{description:"Daily Login",points:5}]};
+  const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now,timeZone:"Europe/Paris"});
+  assert.equal(result.actions[0].doablePoints,10);
+  assert.equal(result.actions[0].remainingActions,4);
+  assert.equal(result.actions[0].loginResetWindows,2);
+  assert.equal(result.loginResetTimeZone,"Europe/Paris");
+  assert.equal(countDailyResetWindows(now,Date.parse("2026-03-28T23:00:00Z")/1000,"Europe/Paris"),0,
+    "a reset at the exact event expiry is too late");
+});
+
+test("daily login projection excludes today and unknown time zones fail closed",()=>{
+  const now=Date.parse("2026-12-07T22:30:00Z")/1000;
+  const end=Date.parse("2026-12-07T23:30:00Z")/1000;
+  assert.equal(countDailyResetWindows(now,end,"Europe/Paris"),1);
+  assert.equal(countDailyResetWindows(now,end,"Not/A-Timezone"),null);
+});
+
+test("daily login reset windows show all remaining boundaries even when actions are capped lower",()=>{
+  const login=event({points:0,completedTier:0,claimableTiers:[]},0);
+  const now=Date.parse("2026-12-07T10:00:00Z")/1000;
+  login.endTime=Date.parse("2026-12-12T12:00:00Z")/1000;
+  login.milestone.scoring.cappedScorings[0]={cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]};
+  const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now,timeZone:"UTC"});
+  assert.equal(result.actions[0].remainingActions,4);
+  assert.equal(result.actions[0].loginResetWindows,5);
+  assert.equal(result.actions[0].doablePoints,4);
+});
+
+test("a completed daily login stays completed when no reset window remains",()=>{
+  const login=event({points:0,completedTier:0,claimableTiers:[]},0);
+  const now=Date.parse("2026-12-07T10:00:00Z")/1000;
+  login.endTime=Date.parse("2026-12-07T11:00:00Z")/1000;
+  login.milestone.scoring.cappedScorings[0]={cap:5,soFar:5,methods:[{description:"Daily Login",points:1}]};
+  const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now,timeZone:"UTC"});
+  assert.equal(result.actions[0].loginResetWindows,0);
+  assert.equal(result.actions[0].status,"done");
 });
 
 test("premium flag is preserved as information on parsed and unparsed capped objectives",()=>{

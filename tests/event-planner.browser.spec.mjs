@@ -11,9 +11,9 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
-  milestone:{type:"solo",scoring:{methods:[],cappedScorings:[
-    {cap:10,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
-    {cap:1,soFar:1,methods:[{description:"Daily Login",points:1}]},
+  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50}],cappedScorings:[
+    {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
+    {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
     {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]}
   ]},brackets:[{id:"default",objective:{progress:{points:10,completedTier:1,claimableTiers:[]},tiers:{
@@ -22,6 +22,7 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
 const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
+  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
@@ -134,6 +135,9 @@ try{
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
   await page.getByRole("tab",{name:"Objectifs"}).click();
   assert.ok(await page.locator("#objectives-view").getByText("Captain America",{exact:false}).count()>0,`${browserName} English scoring actions are evaluated against the personal roster`);
+  const loginGroup=page.locator("#objectives-view details.objective-group").filter({hasText:/4 connexions restantes ·/}).first();
+  if(!(await loginGroup.evaluate(group=>group.open)))await loginGroup.locator("summary").click();
+  await loginGroup.locator(".row-detail:visible").filter({hasText:/4 connexions restantes · \d+ réinitialisations? avant la fin/}).waitFor();
   assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
@@ -165,7 +169,8 @@ try{
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
-  await page.getByText("Faisabilité inconnue",{exact:true}).waitFor();
+  await page.getByText("Potentiel théorique · coût des améliorations inconnu",{exact:true}).waitFor();
+  await page.getByText(/Les coûts des améliorations ne sont pas disponibles/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} must not mark a tier attainable when the required resource is absent`);
   await page.getByRole("button",{name:"Retour à la fiche"}).click();
@@ -225,6 +230,7 @@ try{
   await unknownProgressRow.getByText(/7\/8 étoiles jaunes/).waitFor();
   assert.equal(await unknownProgressRow.getByRole("progressbar").count(),0,`${browserName} unknown objective progress is not rendered as a zero-valued bar`);
   assert.equal(await page.locator("#objectives-view .objective-group-portrait").count(),1,`${browserName} multiple objectives share one character portrait`);
+  await page.locator("#objectives-view details").evaluateAll(details=>details.forEach(detail=>{detail.open=true;}));
   await page.locator("#objectives-view [role=progressbar]").first().waitFor();await checkMobileWidths("Objectifs");await capture("objectifs");
   await page.getByRole("tab",{name:"Planifier"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();await checkMobileWidths("Planifier");await capture("planifier");

@@ -194,6 +194,7 @@ footer a{color:var(--muted)}
 .objective-completed-summary{font-size:12px;color:var(--muted);padding:.4rem 0}
 .objective-progress{height:6px;margin-top:7px;border-radius:6px;background:var(--panel2);overflow:hidden}
 .objective-progress span{display:block;height:100%;border-radius:inherit;background:var(--planner-blue,#75baff)}
+@media(max-width:560px){.command-center-missions .action-row{flex-direction:column;align-items:stretch}.command-center-missions .action-row__copy{width:100%}.command-center-missions .action-row>.button{width:100%;white-space:normal}.command-center-missions .status{display:block;margin-top:3px}.command-center-missions .row-detail{display:block;line-height:1.45}.plan-tier-head{flex-direction:column;align-items:stretch}.plan-tier-state{margin-left:0;white-space:normal;overflow-wrap:anywhere}}
 .inventory-controls{display:grid;grid-template-columns:1fr;gap:5px;margin:.6rem 0}
 .inventory-controls label{font-size:11px;color:var(--muted)}
 .inventory-controls input,.inventory-controls select{width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--text)}

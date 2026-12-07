@@ -13,6 +13,51 @@ const isoTierLevel = (value) => {
     return { isoTier, isoLevel: value - (isoTier - 1) * ISO_LEVELS_PER_TIER };
 };
 
+const partsInZone = (formatter, epochMs) => Object.fromEntries(formatter.formatToParts(new Date(epochMs))
+    .filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)]));
+
+function localMidnightEpoch(year, month, day, formatter) {
+    const target = Date.UTC(year, month - 1, day);
+    let guess = target;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+        const parts = partsInZone(formatter, guess);
+        const represented = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+        const correction = target - represented;
+        if (correction === 0) return guess;
+        guess += correction;
+    }
+    const check = partsInZone(formatter, guess);
+    return check.year === year && check.month === month && check.day === day && check.hour === 0 && check.minute === 0 ? guess : null;
+}
+
+// Scopely refreshes at midnight in the player's local time zone. Count boundaries strictly before expiry;
+// the current day's login is deliberately excluded because its completion state is not in this response.
+export function countDailyResetWindows(nowSeconds, endSeconds, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', limit = 366) {
+    if (!Number.isFinite(nowSeconds) || !Number.isFinite(endSeconds) || endSeconds <= nowSeconds) return 0;
+    let formatter;
+    try {
+        formatter = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' });
+    } catch {
+        return null;
+    }
+    const nowMs = nowSeconds * 1000;
+    const endMs = endSeconds * 1000;
+    const current = partsInZone(formatter, nowMs);
+    const nextDate = new Date(Date.UTC(current.year, current.month - 1, current.day + 1));
+    let next = localMidnightEpoch(nextDate.getUTCFullYear(), nextDate.getUTCMonth() + 1, nextDate.getUTCDate(), formatter);
+    if (next == null) return null;
+    let count = 0;
+    const maximum = Math.min(366, Math.max(0, Math.ceil(Number(limit) || 0)));
+    while (next < endMs && count < maximum) {
+        count += 1;
+        const afterBoundary = partsInZone(formatter, next + 1000);
+        const followingDate = new Date(Date.UTC(afterBoundary.year, afterBoundary.month - 1, afterBoundary.day + 1));
+        next = localMidnightEpoch(followingDate.getUTCFullYear(), followingDate.getUTCMonth() + 1, followingDate.getUTCDate(), formatter);
+        if (next == null) return null;
+    }
+    return count;
+}
+
 const cleanText = (value = '') => String(value).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
 // Niveau ISO continu d'un personnage du roster : niveau de sa classe active (0 sans classe)
@@ -75,7 +120,7 @@ function uniqueScoringRows(rows) {
  * (/player/v1/roster), le catalogue [{ id, nameEn, nameFr, portrait, traits }], l'heure courante (secondes) et le module
  * lib/msf-events déjà chargé, le stock connu (facultatif). Sortie { supported: false } si l'événement n'a ni progression ni sources de points.
  */
-export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), msfEvents = msfEventLibrary, stock = null }) {
+export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null }) {
     const milestone = eventEn?.milestone;
     const scoring = milestone?.scoring || {};
     const bracketIndex = (milestone?.brackets || []).findIndex((bracket) => bracket?.objective && typeof bracket.objective === 'object');
@@ -105,7 +150,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const reportedActionPoints = knownScoringRows.length ? knownScoringRows.reduce((total, entry) => total + entry.soFar, 0) : null;
     const completedTierKnown = typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
     const claimableTiersKnown = Array.isArray(progress.claimableTiers);
-    const daysLeft = Math.max(0, Math.ceil((Number(eventEn.endTime) - now) / DAY_SECONDS));
+    const eventEnd = Number(eventEn.endTime);
+    const eventLoginActions = capped.some(({ entry }) => (entry.methods || []).some((method) => classifyObjective(method.description).kind === 'login'));
+    const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
     const unparsed = [];
 
     const characterRef = (id) => {
@@ -127,6 +174,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const remaining = capKnown && progressKnown ? Math.max(0, cap - progressSoFar) : null;
         const parsed = mergeClassified(entryMethods.map((method) => classifyObjective(method.description)));
         const pointsPerAction = Math.max(0, ...entryMethods.map((method) => Number(method.points) || 0));
+        const remainingActions = parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null;
+        const loginResetWindows = parsed.kind === 'login' && Number.isFinite(eventEnd) ? countDailyResetWindows(now, eventEnd, timeZone, 366) : null;
         // Maddoxx expose isPremium comme indication de la ligne; cela ne décide pas si elle est faisable gratuitement.
         const premium = Boolean(entry.isPremium);
         const skip = (reason) => unparsed.push({ source: 'capped', index, label, labelEn, reason, premium });
@@ -163,9 +212,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
 
         const isSpend = parsed.kind === 'spend' || parsed.kind === 'spendEnergy';
         // resource : dépense dont la faisabilité dépend des ressources (inconnues ici), hors points faisables
-        const status = remaining === null || unmet?.code === 'rosterUnavailable' ? 'unknown' : remaining === 0 ? 'done' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
+        const status = remaining === 0 ? 'done' : remaining === null || unmet?.code === 'rosterUnavailable' || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
         const doablePoints = status !== 'doable' ? 0
-            : parsed.kind === 'login' ? Math.min(remaining, daysLeft * pointsPerAction) : remaining;
+            : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction) : remaining;
         // Dépenses : progression aussi en unités de la ressource (soFar arrondi en dessous, reste et plafond au-dessus)
         const units = isSpend && pointsPerAction > 0 && remaining !== null ? {
             soFarUnits: Math.floor(progressSoFar / pointsPerAction), capUnits: Math.ceil(cap / pointsPerAction), remainingUnits: Math.ceil(remaining / pointsPerAction)
@@ -173,7 +222,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         actions.push({
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             requirements: parsed.requirements || {}, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
-            fightsLeft: remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
+            remainingActions, loginResetWindows,
+            fightsLeft: parsed.kind !== 'login' && remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
             doablePoints, status, reason: ['blocked', 'unknown'].includes(status) ? unmet : null,
             confidence: assumptions.length ? 'estimate' : 'sure', assumptions
         });
@@ -200,7 +250,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                 : group.actions.every((index) => actionByIndex.get(index).status === 'done') ? 'done'
                 : group.actions.some((index) => actionByIndex.get(index).status === 'resource') ? 'resource' : 'blocked',
             nextFightValue: doable.reduce((total, action) => total + action.pointsPerAction, 0),
-            fightsLeft: doable.length ? Math.max(...doable.map((action) => action.fightsLeft || 0)) : 0,
+            fightsLeft: doable.length ? Math.max(...doable.map((action) => action.fightsLeft || 0))
+                : group.actions.some((index) => actionByIndex.get(index).status === 'unknown') ? null : 0,
             doablePoints: doable.reduce((total, action) => total + action.doablePoints, 0)
         };
     }).sort((a, b) => (b.nextFightValue - a.nextFightValue) || (b.doablePoints - a.doablePoints));
@@ -289,7 +340,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         levers: levers.slice(0, MAX_LEVERS),
         uncappedResources,
         offRoster,
-        unparsed
+        unparsed,
+        loginResetTimeZone: eventLoginActions ? timeZone : null
     };
     // Plan (étapes 2 et 3) : palier assuré, besoins des paliers suivants, limités par le stock connu ({ [ressource]: { value, source } })
     result.plan = pointTotalKnown ? msfEvents.planEvent(result, { now, stock })

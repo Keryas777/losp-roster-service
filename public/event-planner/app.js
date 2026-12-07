@@ -366,7 +366,13 @@ function addActionRow(list,action,{portrait=true}={}){
   if(action.progressState==="unknown")details.push("Progression : données indisponibles");
   else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+fmt(action.cap)+" pts");
   if(action.remainingUnits!=null)details.push(fmt(action.soFarUnits)+" / "+fmt(action.capUnits)+" unités");
-  if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
+  if(action.kind==="login"&&action.remainingActions!=null&&action.loginResetWindows!=null){
+    const remaining=action.remainingActions,windows=action.loginResetWindows;
+    details.push(`${fmt(remaining)} connexion${remaining===1?"":"s"} restante${remaining===1?"":"s"} · ${fmt(windows)} réinitialisation${windows===1?"":"s"} avant la fin`);
+    if(windows===0)details.push("La connexion d’aujourd’hui n’est pas fournie par le compteur.");
+  }
+  else if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
+  else if(action.status==="unknown")details.push("Nombre d’actions restantes indéterminé");
   if(action.reason?.code){
     const rosterText=rosterRequirementText(action.reason.code,action.reason);
     if(rosterText)details.push(rosterText);
@@ -432,7 +438,7 @@ function renderCommandCenterMissions(wrapper){
         :"Les compteurs manquants restent inconnus";
     const row=el("li","action-row"),copy=el("div","action-row__copy");
     copy.append(el("strong","",displayName(localized)),el("span","status status--"+(summary.status==="complete-lines"?"done":summary.status==="open-lines"?"doable":"unknown"),stateLabel));
-    copy.append(el("span","row-detail",commandCenterPeriodLabel(feeder)+" · "+progress));
+    copy.append(el("span","row-detail",`${commandCenterPeriodLabel(feeder)} · ${eventDate(feeder.startTime)} – ${eventDate(feeder.endTime)} · ${progress}`));
     const button=el("button","button button-secondary","Analyser cette série");
     button.type="button";button.dataset.action="select-feeder";button.dataset.eventId=String(feeder.id);
     row.append(copy,button);list.append(row);
@@ -556,14 +562,15 @@ function renderPlan(){
   if(!plan.steps.length)tierPanel.append(el("p","muted","Aucun palier supérieur n’est présent dans les données reçues."));
   for(const step of plan.steps){
     const stepUnknown=uncertain||Number(step.uncovered||0)>0;
-    const ready=!stepUnknown&&(step.coveredByLevers||step.verdict==="feasible");
-    const potential=!ready&&!stepUnknown&&(step.verdict==="need"||step.verdict==="short"||step.spends?.length||step.shortfall?.length);
+    const needsUnverifiedUpgrades=Number(step.leverPoints||0)>0;
+    const ready=!stepUnknown&&!needsUnverifiedUpgrades&&step.verdict==="feasible";
+    const potential=!ready&&!stepUnknown&&(needsUnverifiedUpgrades||step.verdict==="need"||step.verdict==="short"||step.spends?.length||step.shortfall?.length);
     const uncovered=Number(step.uncovered||0)>0;
     const stateKey=ready?"ready":uncovered?"unknown":potential?"potential":"unknown";
-    const status=ready?"Atteignable avec les données connues":uncovered?"Points non couverts · action non identifiée":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
+    const status=ready?"Atteignable avec les données connues":uncovered?"Points non couverts · action non identifiée":needsUnverifiedUpgrades?"Potentiel théorique · coût des améliorations inconnu":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
     const box=el("article","plan-tier"),head=el("div","plan-tier-head");head.append(el("strong","",`Palier ${step.tier} · ${fmt(step.goal)} pts`),el("span","plan-tier-state plan-tier-state--"+stateKey,status));box.append(head);
     box.append(el("p","",`${fmt(step.missing)} points manquent après les actions gratuites identifiées.`));
-    if(step.leverPoints)box.append(el("p","",`Tes personnages peuvent apporter jusqu’à ${fmt(step.leverPoints)} pts par les améliorations listées.`));
+    if(step.leverPoints)box.append(el("p","",`Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts. Leur coût et leur faisabilité ne sont pas établis.`));
     for(const spend of step.spends||[])box.append(el("p","row-detail",`${spend.fromStock?"Pris en compte dans le stock connu : ":"Ressource nécessaire : "}${resourcePlanLabel(spend)}`));
     for(const spend of step.shortfall||[])box.append(el("p","row-detail",`À prévoir : ${resourcePlanLabel(spend)}`));
     for(const alternative of step.alternatives||[])box.append(el("p","row-detail",`Alternative : ${resourcePlanLabel(alternative)}`));
@@ -573,10 +580,13 @@ function renderPlan(){
   target.append(tierPanel);
 
   const actions=el("section","panel-card");actions.append(el("h3","","Actions possibles pour gagner des points"));
+  if(analysis.loginResetTimeZone)actions.append(el("p","row-detail",`Les réinitialisations sont calculées à minuit dans le fuseau local du navigateur (${analysis.loginResetTimeZone}). L’état de la connexion d’aujourd’hui n’est pas fourni.`));
   const actionable=analysis.actions.filter(action=>action.status!=="done");
-  if(!actionable.length)actions.append(el("p","muted","Aucune action restante n’est reconnue dans les données de calcul des points."));
+  if(!actionable.length)actions.append(el("p","muted",analysis.unparsed.length
+    ?"Aucune action exploitable n’est confirmée; certains objectifs restent à analyser."
+    :"Aucune action restante n’est reconnue dans les données de calcul des points."));
   else{const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,fightsLeft:group.fightsLeft});}actions.append(list);}
-  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");row.append(el("span","action-row__copy",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts`));list.append(row);}actions.append(el("h4","","Améliorations de personnages à envisager"),list);}
+  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");row.append(el("span","action-row__copy",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));list.append(row);}actions.append(el("h4","","Améliorations à examiner · coûts non établis"),el("p","row-detail","Les gains affichés sont théoriques. Les coûts des améliorations ne sont pas disponibles; aucun manque de ressources n’est déduit."),list);}
   target.append(actions);
   if(uncertain){const notes=[];if(event.progressState!=="available")notes.push("le score n’est pas un total confirmé");if(!Array.isArray(state.roster))notes.push("ton équipe n’est pas disponible");if(analysis.unparsed.length)notes.push(`${analysis.unparsed.length} objectif(s) dont les points restent à vérifier`);if(analysis.actions.some(action=>action.status==="unknown"))notes.push("certaines conditions restent inconnues");
     const warning=el("section","plan-warning-group");warning.append(el("strong","","À vérifier avant de viser un palier"));const list=el("ul");for(const note of notes)list.append(el("li","",note));warning.append(list);target.append(warning);}
