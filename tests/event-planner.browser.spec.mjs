@@ -135,7 +135,7 @@ try{
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
   await page.getByRole("tab",{name:"Objectifs"}).click();
   assert.ok(await page.locator("#objectives-view").getByText("Captain America",{exact:false}).count()>0,`${browserName} English scoring actions are evaluated against the personal roster`);
-  await page.getByText("4 connexion(s) restante(s) · 1 réalisable(s) avant la fin",{exact:true}).waitFor();
+  await page.getByText("4 connexions restantes · 1 réinitialisation avant la fin",{exact:true}).waitFor();
   assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
