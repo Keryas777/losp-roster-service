@@ -188,7 +188,8 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   if(request.method!=="POST"||new URL(request.url).pathname!=="/planner")return json({error:"not-found"},404);
   let input;try{input=await request.json();}catch{return json({error:"invalid-request"},400);}
   if(!object(input)||typeof input.token!=="string"||!input.token||!requiredScope[input.resource]||
-    input.lang!=="fr"&&['events','detail','inventory'].includes(input.resource)||
+    (input.resource==="events"&&!['en','fr'].includes(input.lang))||
+    (['detail','inventory'].includes(input.resource)&&input.lang!=="fr")||
     input.resource==="detail"&&!/^[A-Za-z0-9_-]{1,128}$/.test(input.eventId||"")||
     input.resource==="inventory"&&!['CONSUMABLE','ISOITEM'].includes(input.itemType)||
     typeof input.refresh!=="boolean"||

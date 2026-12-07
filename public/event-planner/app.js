@@ -137,7 +137,10 @@ function rewardsFrom(event){
   return rewards;
 }
 function buildObservations(){
-  state.observations=activeEvents().map(event=>observeEvent(event,state.rewardDetails.get(String(event.id))||rewardsFrom(event)));
+  state.observations=activeEvents().map(event=>{
+    const source=getEvent(event.id,"en")||event;
+    return observeEvent(source,state.rewardDetails.get(String(event.id))||rewardsFrom(event));
+  });
   for(const resource of Object.keys(state.stock)){
     if(state.stock[resource]?.ledger)state.stock[resource].ledger=refreshResource(state.stock[resource].ledger,resource,state.observations);
   }
@@ -186,11 +189,10 @@ function effectiveStock(){
 function currentAnalysis(){
   if(!state.selectedId)return null;
   const detail=state.details.get(String(state.selectedId))||{};
-  const eventData=detail.fr||getEvent(state.selectedId,"fr");
-  if(!eventData)return null;
-  // A French-only response may contain text the English classifier cannot verify.
-  // Such rows remain unknown; numeric progress is still read from the same source.
-  return analyzeMilestoneEvent({eventEn:eventData,eventFr:eventData,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,stock:effectiveStock()});
+  const eventEn=detail.en||getEvent(state.selectedId,"en");
+  const eventFr=detail.fr||getEvent(state.selectedId,"fr");
+  if(!eventEn)return null;
+  return analyzeMilestoneEvent({eventEn,eventFr,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,stock:effectiveStock()});
 }
 function renderEvents(){
   const groups=calendarView(),events=Object.values(groups).flat();
@@ -797,17 +799,18 @@ async function loadOverview({refreshRoster=false}={}){
   }
   if(state.storageNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
   renderConnection(session);
-  const [french,roster,consumables,isoitems]=await Promise.all([
-    personalApi({resource:"events",lang:"fr"}),personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
+  const [french,english,roster,consumables,isoitems]=await Promise.all([
+    personalApi({resource:"events",lang:"fr"}),personalApi({resource:"events",lang:"en"}),
+    personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"inventory",itemType:"CONSUMABLE",lang:"fr"}),
     personalApi({resource:"inventory",itemType:"ISOITEM",lang:"fr"}),
     Promise.all([loadCatalog(),loadCalendar()])
   ]);
   if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
-  // The Maddoxx adapter expects an English-named source and French display copy.
-  // Here both point to the sole authorized French response; unrecognized text stays unknown.
-  state.eventsEn=state.eventsFr;
+  // The action classifier consumes the English API copy; French stays the source
+  // for labels and event presentation.
+  state.eventsEn=Array.isArray(english.data)?english.data:state.eventsFr;
   state.roster=Array.isArray(roster.data)?roster.data:null;state.rosterRetrievedAt=roster.retrievedAt||null;state.rosterResolved=true;
   const invOk=[consumables,isoitems].some(result=>!result.error);
   state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||null;
