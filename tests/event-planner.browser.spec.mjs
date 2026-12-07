@@ -11,7 +11,7 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
-  milestone:{type:"solo",scoring:{methods:[],cappedScorings:[
+  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade Captain America to 8 Yellow Stars",points:50}],cappedScorings:[
     {cap:10,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:1,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
@@ -22,6 +22,7 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
 const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
+  methods:[{description:"Améliorer Captain America à 8 étoiles jaunes",points:50}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
@@ -166,6 +167,8 @@ try{
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
   await page.getByText("Faisabilité inconnue",{exact:true}).waitFor();
+  await page.getByText("Potentiel théorique · coût des améliorations inconnu",{exact:true}).waitFor();
+  await page.getByText(/Les coûts des améliorations ne sont pas disponibles/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} must not mark a tier attainable when the required resource is absent`);
   await page.getByRole("button",{name:"Retour à la fiche"}).click();
