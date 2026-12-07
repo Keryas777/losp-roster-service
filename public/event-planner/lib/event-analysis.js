@@ -175,7 +175,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const parsed = mergeClassified(entryMethods.map((method) => classifyObjective(method.description)));
         const pointsPerAction = Math.max(0, ...entryMethods.map((method) => Number(method.points) || 0));
         const remainingActions = parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null;
-        const loginResetWindows = parsed.kind === 'login' && Number.isFinite(eventEnd) ? countDailyResetWindows(now, eventEnd, timeZone, remainingActions ?? 366) : null;
+        const loginResetWindows = parsed.kind === 'login' && Number.isFinite(eventEnd) ? countDailyResetWindows(now, eventEnd, timeZone, 366) : null;
         // Maddoxx expose isPremium comme indication de la ligne; cela ne décide pas si elle est faisable gratuitement.
         const premium = Boolean(entry.isPremium);
         const skip = (reason) => unparsed.push({ source: 'capped', index, label, labelEn, reason, premium });
