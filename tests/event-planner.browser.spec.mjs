@@ -11,7 +11,7 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
-  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade Captain America to 8 Yellow Stars",points:50}],cappedScorings:[
+  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50}],cappedScorings:[
     {cap:10,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
@@ -22,7 +22,7 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
 const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
-  methods:[{description:"Améliorer Captain America à 8 étoiles jaunes",points:50}],
+  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
