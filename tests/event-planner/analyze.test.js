@@ -85,6 +85,16 @@ test("daily login reset windows show all remaining boundaries even when actions 
   assert.equal(result.actions[0].doablePoints,4);
 });
 
+test("a completed daily login stays completed when no reset window remains",()=>{
+  const login=event({points:0,completedTier:0,claimableTiers:[]},0);
+  const now=Date.parse("2026-12-07T10:00:00Z")/1000;
+  login.endTime=Date.parse("2026-12-07T11:00:00Z")/1000;
+  login.milestone.scoring.cappedScorings[0]={cap:5,soFar:5,methods:[{description:"Daily Login",points:1}]};
+  const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now,timeZone:"UTC"});
+  assert.equal(result.actions[0].loginResetWindows,0);
+  assert.equal(result.actions[0].status,"done");
+});
+
 test("premium flag is preserved as information on parsed and unparsed capped objectives",()=>{
   const known=event({points:0,completedTier:0,claimableTiers:[]},0);
   known.milestone.scoring.cappedScorings[0].isPremium=true;
