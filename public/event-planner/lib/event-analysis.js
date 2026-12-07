@@ -105,7 +105,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const reportedActionPoints = knownScoringRows.length ? knownScoringRows.reduce((total, entry) => total + entry.soFar, 0) : null;
     const completedTierKnown = typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
     const claimableTiersKnown = Array.isArray(progress.claimableTiers);
-    // Only complete 24 h windows are safe for daily-login projection without a reset timestamp.\n    const eventEnd = Number(eventEn.endTime);\n    const loginOpportunities = Number.isFinite(eventEnd) ? Math.max(0, Math.floor((eventEnd - now) / DAY_SECONDS)) : 0;\n    const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
+    // Only complete 24 h windows are safe for daily-login projection without a reset timestamp.
+    const eventEnd = Number(eventEn.endTime);\n    const loginOpportunities = Number.isFinite(eventEnd) ? Math.max(0, Math.floor((eventEnd - now) / DAY_SECONDS)) : 0;\n    const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
     const unparsed = [];
 
     const characterRef = (id) => {
