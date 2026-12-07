@@ -25,6 +25,7 @@ test("missing personal progress and capped counters remain unknown, never zero o
   assert.equal(result.event.currentTier,null);
   assert.equal(result.actions[0].status,"unknown");
   assert.equal(result.actions[0].remaining,null);
+  assert.equal(result.groups[0].fightsLeft,null);
   assert.equal(result.plan.status,"unavailable");
 });
 
@@ -58,6 +59,8 @@ test("daily login projection counts only complete windows before event expiry",(
   login.milestone.scoring.cappedScorings[0]={cap:20,soFar:0,methods:[{description:"Daily Login",points:5}]};
   const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now:1_900_000_000});
   assert.equal(result.actions[0].doablePoints,10);
+  assert.equal(result.actions[0].remainingActions,4);
+  assert.equal(result.actions[0].fightsLeft,2);
 });
 
 test("premium flag is preserved as information on parsed and unparsed capped objectives",()=>{
