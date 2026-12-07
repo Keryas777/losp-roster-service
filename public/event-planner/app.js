@@ -137,7 +137,10 @@ function rewardsFrom(event){
   return rewards;
 }
 function buildObservations(){
-  state.observations=activeEvents().map(event=>observeEvent(event,state.rewardDetails.get(String(event.id))||rewardsFrom(event)));
+  state.observations=activeEvents().map(event=>{
+    const source=getEvent(event.id,"en")||event;
+    return observeEvent(source,state.rewardDetails.get(String(event.id))||rewardsFrom(event));
+  });
   for(const resource of Object.keys(state.stock)){
     if(state.stock[resource]?.ledger)state.stock[resource].ledger=refreshResource(state.stock[resource].ledger,resource,state.observations);
   }
