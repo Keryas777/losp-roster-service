@@ -105,7 +105,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const reportedActionPoints = knownScoringRows.length ? knownScoringRows.reduce((total, entry) => total + entry.soFar, 0) : null;
     const completedTierKnown = typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
     const claimableTiersKnown = Array.isArray(progress.claimableTiers);
-    // Only complete 24 h windows are safe for daily-login projection without a reset timestamp.
+    // Login objectives reset on the game’s daily boundary, not at midnight UTC
+    // and not at the event’s fractional day. Without a per-counter reset time,
+    // only complete 24 h windows are safe to project; never round up an extra login.
     const eventEnd = Number(eventEn.endTime);
     const loginOpportunities = Number.isFinite(eventEnd) ? Math.max(0, Math.floor((eventEnd - now) / DAY_SECONDS)) : 0;
     const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
@@ -176,6 +178,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         actions.push({
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             requirements: parsed.requirements || {}, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
+            remainingActions: parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null,
             fightsLeft: remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
             doablePoints, status, reason: ['blocked', 'unknown'].includes(status) ? unmet : null,
             confidence: assumptions.length ? 'estimate' : 'sure', assumptions
