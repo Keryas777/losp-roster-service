@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import worker from "../src/index.js";
 import { handleCallback } from "../src/oauth-callback.js";
 import {
-  CAPTAIN_PREFIX, CAPTAIN_MAX_AGE, newCaptainSessionId, captainSessionKey,
+  CAPTAIN_PREFIX, PLANNER_PREFIX, CAPTAIN_MAX_AGE, newCaptainSessionId, captainSessionKey,plannerSessionKey,
   captainConfigReady, getCaptainRecord, putCaptainRecord
 } from "../src/captain-vault.js";
+import {PLANNER_SCOPE_STRING} from "../src/event-planner-scopes.js";
 import { CaptainRefreshCoordinator } from "../src/captain-refresh-coordinator.js";
 import {readConnectedPersonalRoster} from "../src/connected-personal-rosters.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
@@ -173,6 +174,72 @@ test("planner reauthorization is owner-only and round-trips only opaque session 
   assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_oauth_captain_return=; Max-Age=0")));
   assert.doesNotMatch(JSON.stringify([...callback.headers]),/PRIVATE_PLANNER_(ACCESS|REFRESH)|PRIVATE_CODE/);
   assert.equal(captainSessionCount(bucket),1); // replacement keeps one active consent
+});
+
+test("personal planner consent is owner-only, uses only personal scopes and preserves captain grants",async()=>{
+  const {env,bucket}=setup();
+  Object.assign(env,{EVENT_PLANNER_ENABLED:"true",PERSONAL_EVENT_LAB_ADMIN_EMAIL:ACCESS_OWNER,
+    MSF_ADMIN_ENABLED:"true",CF_ACCESS_TEAM_DOMAIN:"planner-test.cloudflareaccess.com",CF_ACCESS_AUD:"a".repeat(32),
+    MSF_ADMIN_EMAILS:ACCESS_OWNER});
+  const prior=newCaptainSessionId();await store(env,prior);
+  const ownerJwt=await accessJwt(ACCESS_OWNER),previousFetch=globalThis.fetch;
+  globalThis.fetch=accessFetch();
+  let start;
+  try{
+    start=await worker.fetch(new Request(origin+"/admin/login/planner?returnTo=events-planner",{
+      headers:{"Cf-Access-Jwt-Assertion":ownerJwt,"Cookie":"__Host-losp_captain_session="+prior}
+    }),env);
+  }finally{globalThis.fetch=previousFetch;}
+  assert.equal(start.status,302);
+  const authorize=new URL(start.headers.get("location"));
+  assert.equal(authorize.hostname,"hydra-public.prod.m3.scopelypv.com");
+  assert.equal(authorize.searchParams.get("scope"),PLANNER_SCOPE_STRING);
+  assert.doesNotMatch(authorize.searchParams.get("scope"),/m3p\.f\.ar\./);
+  const state=authorize.searchParams.get("state"),cookies=start.headers.getSetCookie();
+  const cookieValue=name=>cookies.find(value=>value.startsWith(name+"="))?.split(";",1)[0];
+  const callbackCookies=["__Host-losp_oauth_state","__Host-losp_oauth_verifier",
+    "__Host-losp_oauth_planner","__Host-losp_oauth_planner_return"]
+    .map(name=>cookieValue(name)).concat("__Host-losp_captain_session="+prior).join("; ");
+  assert.ok(callbackCookies.includes("__Host-losp_oauth_planner_return="+state));
+  const providerCalls=[];
+  const callback=await handleCallback(new Request(origin+"/oauth/callback?state="+state+"&code=PRIVATE_CODE",{
+    headers:{Cookie:callbackCookies}
+  }),env,async url=>{
+    providerCalls.push(new URL(url).pathname);
+    if(url.endsWith("/oauth2/token"))return fakeResponse({...token("PRIVATE_PERSONAL_ACCESS","PRIVATE_PERSONAL_REFRESH"),
+      scope:"openid offline m3p.f.pr.act m3p.f.pr.ros m3p.f.pr.inv"});
+    throw Error("Personal planner OAuth must not call alliance APIs or collect data");
+  });
+  assert.equal(callback.status,303);assert.equal(callback.headers.get("location"),origin+"/admin/events-planner");
+  const responseCookies=callback.headers.getSetCookie();
+  const plannerCookie=responseCookies.find(value=>value.startsWith("__Host-losp_planner_session="));
+  assert.ok(plannerCookie);assert.equal(responseCookies.some(value=>value.startsWith("__Host-losp_captain_session=")),false);
+  assert.match(plannerCookie,/HttpOnly; SameSite=Lax/);
+  assert.ok(responseCookies.some(value=>value.startsWith("__Host-losp_oauth_planner_return=; Max-Age=0")));
+  assert.deepEqual(providerCalls,["/oauth2/token"]);
+  assert.doesNotMatch(JSON.stringify([...callback.headers]),/PRIVATE_PERSONAL_(ACCESS|REFRESH)|PRIVATE_CODE/);
+  assert.equal([...bucket.map.keys()].filter(key=>key.startsWith(PLANNER_PREFIX)).length,1);
+  assert.equal(captainSessionCount(bucket),2,"the new planner grant coexists with the existing captain grant");
+  assert.equal([...bucket.map.keys()].some(key=>key.startsWith(PLANNER_PREFIX)&&/^oauth-captains\/v1\/planner\/[a-f0-9]{64}$/.test(key)),true);
+
+  globalThis.fetch=accessFetch();
+  let returning;
+  try{returning=await worker.fetch(new Request(origin+"/admin/login/planner?returnTo=events-planner",{
+    headers:{"Cf-Access-Jwt-Assertion":ownerJwt,
+      Cookie:plannerCookie.split(";",1)[0]}
+  }),env);}finally{globalThis.fetch=previousFetch;}
+  assert.equal(returning.status,302);
+  assert.equal(returning.headers.get("location"),origin+"/admin/events-planner",
+    "a durable personal planner session returns without another OAuth authorization");
+  assert.equal(returning.headers.getSetCookie().some(value=>value.startsWith("__Host-losp_oauth_state=")),false);
+
+  const intruderJwt=await accessJwt("intruder@example.com"),before=bucket.map.size;
+  globalThis.fetch=accessFetch();
+  let denied;
+  try{denied=await worker.fetch(new Request(origin+"/admin/login/planner",{
+    headers:{"Cf-Access-Jwt-Assertion":intruderJwt}
+  }),env);}finally{globalThis.fetch=previousFetch;}
+  assert.equal(denied.status,403);assert.equal(bucket.map.size,before);
 });
 
 test("external captain login archives SELF roster only; never requests another member",async()=>{

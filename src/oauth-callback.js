@@ -8,8 +8,9 @@ import { probeAllianceRoster, probeOwnRoster, renderAllianceProbe } from "./alli
 import { collectAllianceRosterSample, renderRosterCollectionSample } from "./roster-collector.js";
 import { renderLiveRosterViewer } from "./roster-viewer.js";
 import { auditCaptainScopes } from "./captain-scopes.js";
-import { saveCaptainConsent } from "./captain-session-routes.js";
+import { saveCaptainConsent,savePlannerConsent } from "./captain-session-routes.js";
 import { captainConfigReady } from "./captain-vault.js";
+import {hasPlannerDurableScopes} from "./event-planner-scopes.js";
 import { discoverAlliance } from "./alliance-coverage.js";
 import { readApproval } from "./roster-sync-preflight.js";
 import { ALLIANCE_SCOPE_PROBES, auditAllianceScopeProbe, renderAllianceScopeProbe } from "./alliance-scope-probes.js";
@@ -41,11 +42,15 @@ function equalStates(left, right) {
 }
 
 function clearOAuthCookies(headers, plannerReturn = false,
-  observationFlow = false, keepObservationBinding = false) {
+  observationFlow = false, keepObservationBinding = false, personalPlannerReturn = false) {
   const attributes = "; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   headers.append("Set-Cookie", COOKIE_STATE + "=" + attributes);
   headers.append("Set-Cookie", COOKIE_VERIFIER + "=" + attributes);
   if(plannerReturn)headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + attributes);
+  if(personalPlannerReturn){
+    headers.append("Set-Cookie","__Host-losp_oauth_planner="+attributes);
+    headers.append("Set-Cookie","__Host-losp_oauth_planner_return="+attributes);
+  }
   if(observationFlow){
     headers.append("Set-Cookie", "__Host-losp_oauth_observation_return=" + attributes);
     if(!keepObservationBinding)
@@ -148,6 +153,10 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     readCookie(cookies, "__Host-losp_oauth_roster_viewer"), expectedState);
   const captainMode = equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain"), expectedState);
+  const personalPlannerMode=equalStates(
+    readCookie(cookies,"__Host-losp_oauth_planner"),expectedState);
+  const personalPlannerReturn=personalPlannerMode&&equalStates(
+    readCookie(cookies,"__Host-losp_oauth_planner_return"),expectedState);
   const eventPlannerReturn = captainMode && equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain_return"), expectedState);
   const oauthObservationReturn = equalStates(observationState, expectedState);
@@ -303,6 +312,22 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     if (scopeProbe) {
       return renderAllianceScopeProbe(scopeProbe,
         auditAllianceScopeProbe(scopeProbe, result.scope));
+    }
+
+    if(personalPlannerMode){
+      if(!personalPlannerReturn)return backToStatus("planner-state-invalid");
+      if(!captainConfigReady(env))return backToStatus("planner-session-unavailable",503);
+      if(!hasPlannerDurableScopes(result.scope)||typeof result.refresh_token!=="string"||
+         !result.refresh_token||!Number.isInteger(result.expires_in)||result.expires_in<60)
+        return backToStatus("planner-scope-insufficient");
+      try{
+        const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner",
+          "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
+        const saved=await savePlannerConsent(redirect,result,env,request);
+        const headers=new Headers(saved.headers);
+        clearOAuthCookies(headers,false,false,false,true);
+        return new Response(null,{status:saved.status,headers});
+      }catch{return backToStatus("planner-session-unavailable");}
     }
 
     // Full captain consent. Persist only after R2 + serialized refresh are

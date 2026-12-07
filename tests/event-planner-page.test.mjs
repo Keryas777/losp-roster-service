@@ -31,7 +31,7 @@ function envFor(status="active"){
     ASSETS:{fetch:async request=>{assetCalls++;return new Response("<!doctype html><h1>Planner asset</h1><script type=module src=\"/admin/events-planner/app.js\"></script>",{headers:{"Content-Type":"text/html"}});}}}};
 }
 
-test("planner shell requires owner Access and an existing captain session before serving assets",async()=>{
+test("planner shell requires owner Access and an existing durable player session before serving assets",async()=>{
   const f=envFor("active");
   const anonymous=await handleEventPlannerPage(new Request(ORIGIN+"/admin/events-planner"),f.env,accessFetch());
   assert.equal(anonymous.status,403);assert.equal(f.assetCalls(),0);
@@ -39,7 +39,7 @@ test("planner shell requires owner Access and an existing captain session before
     headers:{"Cf-Access-Jwt-Assertion":OWNER_JWT}}),f.env,accessFetch());
   assert.equal(noCaptain.status,200);
   const noCaptainText=await noCaptain.text();assert.match(noCaptainText,/Aucun compte MSF n’est connecté/);assert.match(noCaptainText,/<title>Planificateur d’événements LoSP<\/title>/);assert.doesNotMatch(noCaptainText,/Scopely|OAuth|jeton/i);
-  assert.match(noCaptainText,/admin\/login\/captain\?returnTo=events-planner/);
+  assert.match(noCaptainText,/admin\/login\/planner\?returnTo=events-planner/);
   assert.equal(f.assetCalls(),0);
   assert.equal(noCaptain.headers.get("Cache-Control"),"private, no-store, max-age=0");
 });

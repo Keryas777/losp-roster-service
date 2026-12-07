@@ -3,391 +3,288 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {handleEventPlannerApi} from "../src/event-planner-api.js";
 import {PersonalEventProgressCache} from "../src/personal-event-progress.js";
-import {captainSessionKey} from "../src/captain-vault.js";
-import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
-import {GUEST_APPROVAL_KEY} from "../src/guest-alliance-approvals.js";
+import {captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
+import {analyzeMilestoneEvent} from "../public/event-planner/lib/event-analysis.js";
 import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
-import {
-  accountLinkTag,memberBindingTag,memberContextTag
-} from "../src/account-link-provenance.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER_JWT=await accessJwt(ACCESS_OWNER);
 const accessFetcher=accessFetch();globalThis.fetch=accessFetcher;
 const ID="a".repeat(43),COOKIE="__Host-losp_captain_session="+ID;
-const ALL_SCOPES="openid m3p.f.pr.pro m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act offline";
-const event={id:"event-1",type:"milestone",milestone:{scoring:{methods:[]},brackets:[]}};
-function setup(provider,scope=ALL_SCOPES){
-  const values=new Map(),rosterValues=new Map(),calls=[],r2Reads=[];
-  const storage={get:async key=>values.get(key),put:async(key,value)=>values.set(key,value)};
-  const object=new PersonalEventProgressCache({storage},{});let internalCalls=0;
+const OTHER_ID="b".repeat(43),OTHER_COOKIE="__Host-losp_captain_session="+OTHER_ID;
+const PERSONAL_SCOPES="openid offline m3p.f.pr.act m3p.f.pr.ros m3p.f.pr.inv";
+const event={id:"event-1",type:"milestone",milestone:{scoring:{methods:[],brackets:[]},brackets:[]}};
+
+function setup(provider,scopeForKey=()=>PERSONAL_SCOPES,tokenForKey=()=>"private-test-token"){
+  const calls=[],instances=new Map(),storageByKey=new Map(),r2Reads=[];let internalCalls=0;
   const env={EVENT_PLANNER_ENABLED:"true",PERSONAL_EVENT_LAB_ADMIN_EMAIL:ACCESS_OWNER,MSF_ADMIN_ENABLED:"true",
     CF_ACCESS_TEAM_DOMAIN:"planner-test.cloudflareaccess.com",CF_ACCESS_AUD:"a".repeat(32),MSF_ADMIN_EMAILS:ACCESS_OWNER,
-    CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64),CAPTAIN_BUCKET:{put(){},get:async key=>{r2Reads.push(key);const raw=rosterValues.get(key);return raw?{size:raw.length,text:async()=>raw}:null;},delete(){}},
-    CAPTAIN_REFRESH_COORDINATOR:{idFromName:key=>key,get:()=>({fetch:async()=>Response.json({status:"active",scope,accessToken:"private-test-token"})})},
-    PERSONAL_EVENT_CACHE:{idFromName:key=>key,get:()=>({fetch:request=>{internalCalls++;return object.fetch(request,async(url,options)=>{calls.push({url:new URL(url),options});return provider(url,options,calls);});}})}};
-  const request=(path,origin=ORIGIN,cookie=COOKIE,access=true)=>new Request(ORIGIN+path,{headers:{...(access?{"Cf-Access-Jwt-Assertion":OWNER_JWT}:{}),...(origin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{})}});
-  return {env,calls,request,values,rosterValues,r2Reads,get internalCalls(){return internalCalls;}};
+    CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64),
+    CAPTAIN_BUCKET:{put(){},get:async key=>{r2Reads.push(key);return null;},delete(){}},
+    CAPTAIN_REFRESH_COORDINATOR:{idFromName:key=>key,get:key=>({fetch:async()=>Response.json({
+      status:"active",scope:scopeForKey(key),accessToken:tokenForKey(key)})})},
+    PERSONAL_EVENT_CACHE:{idFromName:key=>key,get:key=>({fetch:request=>{
+      internalCalls++;
+      if(!instances.has(key)){
+        const values=new Map();storageByKey.set(key,values);
+        const storage={get:async name=>values.get(name),put:async(name,value)=>values.set(name,value),
+          list:async({prefix=""}={})=>new Map([...values].filter(([name])=>name.startsWith(prefix))),
+          setAlarm:async()=>{},deleteAlarm:async()=>{},delete:async name=>values.delete(name)};
+        instances.set(key,new PersonalEventProgressCache({storage},{}));
+      }
+      return instances.get(key).fetch(request,async(url,options)=>{
+        calls.push({url:new URL(url),options,identity:key});
+        if(!provider)throw Error("No provider request expected");
+        return provider(url,options,calls);
+      });
+    }})}
+  };
+  const request=(path,origin=ORIGIN,cookie=COOKIE,access=true)=>new Request(ORIGIN+path,{
+    headers:{...(access?{"Cf-Access-Jwt-Assertion":OWNER_JWT}:{}),...(origin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{})}});
+  return {env,calls,request,storageByKey,r2Reads,get internalCalls(){return internalCalls;}};
 }
-const payload=(data,meta={})=>Response.json({data,meta:{page:1,perPage:100,perTotal:Array.isArray(data)?data.length:undefined,asOf:"version-1",...meta}});
+const payload=(data,meta={})=>Response.json({data,meta:{page:1,perPage:100,
+  ...(Array.isArray(data)?{perTotal:data.length}:{}),asOf:"version-1",...meta}});
+const char=(id,extra={})=>({id,power:123456,level:90,gearTier:19,activeYellow:7,activeRed:4,
+  basic:7,special:7,ultimate:7,passive:5,iso8:{active:"raider",raider:15},...extra});
 
 test("anonymous and cross-origin reads are denied before provider access",async()=>{
   const f=setup(()=>{throw Error("provider must not be reached");});
   const anonymous=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events",ORIGIN,null,false),f.env);
-  assert.equal(anonymous.status,403);assert.equal(await anonymous.text(),"Forbidden");
+  assert.equal(anonymous.status,403);
   const cross=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events","https://attacker.example"),f.env);
   assert.equal(cross.status,403);assert.equal(f.calls.length,0);
 });
 
 test("status exposes an opaque per-session namespace without credentials",async()=>{
-  const f=setup(()=>{throw Error("status must not query Scopely");});
+  const f=setup();
   const first=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=status"),f.env);
   const firstBody=await first.json();
   assert.equal(first.status,200);assert.match(firstBody.storageNamespace,/^[a-f0-9]{64}$/);
   assert.doesNotMatch(JSON.stringify(firstBody),new RegExp(ID));
   assert.doesNotMatch(JSON.stringify(firstBody),/private-test-token|Bearer|accessToken/i);
-  const otherCookie="__Host-losp_captain_session="+"b".repeat(43);
-  const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=status",ORIGIN,otherCookie),f.env);
+  const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=status",ORIGIN,OTHER_COOKIE),f.env);
   assert.notEqual((await second.json()).storageNamespace,firstBody.storageNamespace);
   assert.equal(f.calls.length,0);
 });
 
-test("missing roster scope is explicit and makes no Scopely request",async()=>{
-  const f=setup(()=>{throw Error("provider must not be reached");},"openid m3p.f.pr.act");
+test("personal roster scope is required and alliance scopes are not",async()=>{
+  const f=setup(()=>{throw Error("provider must not be reached");},()=>"openid offline m3p.f.pr.act");
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env);
-  assert.equal(response.status,403);assert.equal((await response.json()).requiredScope,"m3p.f.pr.ros");assert.equal(f.calls.length,0);
-});
-
-test("roster language is validated before an upstream call",async()=>{
-  const f=setup(()=>{throw Error("provider must not be reached");});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=none"),f.env);
-  assert.equal(response.status,400);assert.equal(f.calls.length,0);
-});
-
-test("planner rejects English personal reads outside the authorized French scope",async()=>{
-  const f=setup(()=>{throw Error("English reads are outside this validation's authorization");});
-  for(const path of [
-    "/admin/api/event-planner?resource=events&lang=en",
-    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=en",
-    "/admin/api/event-planner?resource=inventory&itemType=ISOITEM&lang=en"
-  ]){
-    const response=await handleEventPlannerApi(f.request(path),f.env);
-    assert.equal(response.status,400);
-  }
+  assert.equal(response.status,403);assert.equal((await response.json()).requiredScope,"m3p.f.pr.ros");
   assert.equal(f.calls.length,0);
 });
 
-async function seedScheduledRoster(f,now,{guest=false,missingHint=false,missingSelf=false,
-    ownerProof=true,memberTag=null,memberBindings=null,contextTag=null,
-    membershipVersion="v1",indexMembershipVersion=membershipVersion}={}){
-  const fp=guest?"c".repeat(64):"b".repeat(64),key=await captainSessionKey(ID);
-  const sessionTag=ownerProof?await accountLinkTag("a".repeat(64),"collector-session",key):null;
-  const hash=key.slice("oauth-captains/v1/".length),runId="11111111-2222-4333-8444-555555555555";
-  const capturedAt=new Date(now-120_000).toISOString(),expiresAt=new Date(now+3_600_000).toISOString();
-  const root=`roster-batches/v1/${fp}/`;
-  f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:guest?[]:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
-  f.rosterValues.set(GUEST_APPROVAL_KEY,JSON.stringify({version:1,alliances:guest?[{fingerprint:fp,allianceKey:"guest-test"}]:[]}));
-  f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
-    fingerprint:fp,name:guest?"Synthetic guest":"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
-    ...(memberTag?{memberTag,memberBindingVersion:2,
-      membershipVersion:indexMembershipVersion,
-      memberObservedAt:new Date(now-30_000).toISOString()}:{})}));
-  f.rosterValues.set(`roster-session-hint/v1/${fp}.json`,JSON.stringify({version:1,key:missingHint?await captainSessionKey("b".repeat(43)):key}));
-  f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
-    membershipDigest:"d".repeat(64),total:1,coMembers:0,observedMembers:1,includesPersonal:true,
-    coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,
-    ...(sessionTag?{collectorSessionTag:sessionTag}:{}),
-    ...(memberBindings?{memberBindingVersion:2,membershipContextTag:contextTag,
-      membershipVersion,
-      memberBindings}:{})}));
-  if(!missingSelf)f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,
-    kind:"private-staged-personal-roster",allianceFingerprint:fp,runId,memberIndex:"self",
-    name:"Synthetic Captain",volatileMemberId:"fixture-member-id",capturedAt:new Date(now-180_000).toISOString(),
-    expiresAt,asOf:"synthetic-roster-version",
-    characters:[{id:"CaptainAmerica",power:123456,
-      level:90,gearTier:19,activeYellow:7,activeRed:4,iso8:{active:"raider",raider:5}}]}));
-  return {fp,key,root,runId};
-}
+test("a personal-only member session reads its complete roster without alliance access or R2",async()=>{
+  const roster=[char("CaptainAmerica"),{id:"IronMan",activeYellow:6,gearTier:5}];
+  const f=setup((url,options)=>{
+    const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/roster");
+    assert.equal(options.headers.Authorization,"Bearer private-test-token");
+    assert.equal(parsed.searchParams.get("statsFormat"),"csv");
+    assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("charInfo"),"full");
+    assert.equal(parsed.searchParams.has("page"),false);assert.equal(parsed.searchParams.has("perPage"),false);
+    return payload(roster,{perPage:2,perTotal:2,asOf:"roster-v7"});
+  });
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,10_000);
+  const body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.retrievedAt,new Date(10_000).toISOString());
+  assert.equal(body.upstream.endpoint,"/player/v1/roster");assert.equal(body.upstream.calls,1);
+  assert.equal(body.data.length,2);assert.equal(body.data[0].gearTier,19);assert.equal(body.data[0].iso8.raider,15);
+  assert.equal(Object.hasOwn(body.data[1],"power"),false,"an optional combat-power field cannot drop an owned character");
+  assert.equal(f.calls.length,1);assert.deepEqual(f.r2Reads,[]);
+  assert.equal(f.calls.some(({url})=>url.pathname.includes("/alliance/")||url.pathname.includes("/roster/member/")),false);
+  assert.doesNotMatch(JSON.stringify(body),/private-test-token|Bearer|sessionKey|memberTag|HMAC/);
+  assert.equal([...f.storageByKey.values()].flatMap(values=>[...values.keys()]).some(key=>key.includes("roster")),false,
+    "the personal roster stays only in the DO instance memory");
+});
 
-test("planner reads only the latest scheduled private self roster for LoSP and guest approvals",async()=>{
-  for(const guest of [false,true]){
-    const f=setup(()=>{throw Error("scheduled roster reads must not call Scopely");});
-    const now=Date.now(),fixture=await seedScheduledRoster(f,now,{guest});
-    const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-    const body=await response.json();
-    assert.equal(response.status,200);assert.equal(body.resource,"roster");
-    assert.equal(body.retrievedAt,new Date(now-180_000).toISOString());
-    assert.equal(body.upstream.calls,0);assert.equal(body.upstream.asOf,"synthetic-roster-version");
-    assert.equal(body.data[0].id,"CaptainAmerica");assert.equal(body.data[0].gearTier,19);
-    assert.equal(body.data[0].iso8.raider,5);
-    assert.ok(f.r2Reads.includes(fixture.root+fixture.runId+"/member-self.json"));
-    assert.equal(f.r2Reads.some(key=>/member-(?:0|1|2)\.json$/.test(key)),false);
-    assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+test("personal roster fallback paginates all characters and discards the incomplete unpaged response",async()=>{
+  const all=Array.from({length:201},(_,index)=>char("char-"+String(index).padStart(3,"0")));
+  const f=setup((url)=>{
+    const parsed=new URL(url),page=parsed.searchParams.get("page");
+    if(!page)return payload(all.slice(0,2),{perPage:200,perTotal:201});
+    assert.equal(parsed.searchParams.get("perPage"),"200");
+    if(page==="1")return payload(all.slice(0,200),{page:1,perPage:200,perTotal:201,asOf:"roster-v8"});
+    assert.equal(page,"2");return payload(all.slice(200),{page:2,perPage:200,perTotal:201,asOf:"roster-v8"});
+  });
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,20_000);
+  const body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.data.length,201);assert.equal(body.data.at(-1).id,"char-200");
+  assert.equal(body.upstream.pages,2);assert.equal(body.upstream.calls,3);assert.equal(f.calls.length,3);
+  assert.deepEqual(f.r2Reads,[]);
+});
+
+test("normalized direct roster reaches the Maddoxx analysis with owned-character requirements evaluable",async()=>{
+  const f=setup(()=>payload([char("CaptainAmerica")],{perPage:1,perTotal:1}));
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,30_000);
+  const roster=(await response.json()).data;
+  const event={id:"e",endTime:2_000_000_000,milestone:{scoring:{methods:[],cappedScorings:[{
+    cap:5,soFar:0,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]}]},
+    brackets:[{objective:{progress:{points:0},tiers:{}}}]}};
+  const analysis=analyzeMilestoneEvent({eventEn:event,eventFr:event,roster,rosterKnown:true,
+    characters:[{id:"CaptainAmerica",nameEn:"Captain America",traits:[]}],now:1_900_000_000});
+  assert.equal(analysis.supported,true);assert.equal(analysis.actions[0].status,"doable");
+  assert.equal(analysis.actions[0].doablePoints,5);assert.equal(analysis.actions[0].reason,null);
+});
+
+test("same-player roster is cached in memory, diagnostics are cache-only, and explicit refresh refetches",async()=>{
+  let call=0;
+  const f=setup(()=>{call++;return payload([char("CaptainAmerica")],{perPage:1,perTotal:1,asOf:"v"+call});});
+  const path="/admin/api/event-planner?resource=roster&lang=fr";
+  const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
+  const second=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
+  assert.equal((await first.json()).cache.hit,false);assert.equal((await second.json()).cache.hit,true);
+  assert.equal(f.calls.length,1);
+  const diagnostics=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,10_002);
+  const report=await diagnostics.json();assert.equal(report.roster.status,"available");
+  assert.equal(report.roster.characterCount,1);assert.equal(f.calls.length,1);
+  const refreshed=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
+  const refreshedBody=await refreshed.json();assert.equal(refreshed.status,200);
+  assert.equal(refreshedBody.cache.hit,false);assert.equal(refreshedBody.upstream.asOf,"v2");assert.equal(f.calls.length,2);
+  assert.deepEqual(f.r2Reads,[]);
+});
+
+test("simultaneous roster requests share one upstream read",async()=>{
+  let resolve;const gate=new Promise(done=>{resolve=done;});
+  const f=setup(async()=>{await gate;return payload([char("CaptainAmerica")],{perPage:1,perTotal:1});});
+  const path="/admin/api/event-planner?resource=roster";
+  const first=handleEventPlannerApi(f.request(path),f.env,accessFetcher,1000);
+  const second=handleEventPlannerApi(f.request(path),f.env,accessFetcher,1000);
+  await new Promise(done=>setTimeout(done,0));resolve();
+  const [a,b]=await Promise.all([first,second]);
+  assert.equal(a.status,200);assert.equal(b.status,200);assert.equal(f.calls.length,1);
+});
+
+test("different OAuth sessions can never receive each other's personal roster",async()=>{
+  const firstKey=await captainSessionKey(ID),secondKey=await captainSessionKey(OTHER_ID);
+  const f=setup((url,options)=>payload([char(options.headers.Authorization==="Bearer token-a"?"PlayerACharacter":"PlayerBCharacter")],{perPage:1,perTotal:1}),
+    ()=>PERSONAL_SCOPES,key=>key===firstKey?"token-a":"token-b");
+  const path="/admin/api/event-planner?resource=roster";
+  const [a,b]=await Promise.all([
+    handleEventPlannerApi(f.request(path,ORIGIN,COOKIE),f.env,accessFetcher,1000),
+    handleEventPlannerApi(f.request(path,ORIGIN,OTHER_COOKIE),f.env,accessFetcher,1000)
+  ]);
+  const [bodyA,bodyB]=await Promise.all([a.json(),b.json()]);
+  assert.equal(bodyA.data[0].id,"PlayerACharacter");assert.equal(bodyB.data[0].id,"PlayerBCharacter");
+  assert.notEqual(f.calls[0].identity,f.calls[1].identity);assert.equal(f.calls.length,2);
+});
+
+test("the personal roster route has no alliance-rank or collector-selection dependency",async()=>{
+  const scenarios=["captain-selected","captain-not-selected","officer","ordinary-member",
+    "LoSP-member","authorized-invited-member","first-time-personal-session","existing-durable-session"];
+  const f=setup(()=>payload([char("OwnCharacter")],{perPage:1,perTotal:1}));
+  for(let index=0;index<scenarios.length;index++){
+    const id=String(index).repeat(43),cookie="__Host-losp_captain_session="+id;
+    const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster",ORIGIN,cookie),
+      f.env,accessFetcher,10_000+index);
+    assert.equal(response.status,200,scenarios[index]);
+    assert.equal((await response.json()).data[0].id,"OwnCharacter",scenarios[index]);
   }
+  assert.equal(f.calls.length,scenarios.length);
+  assert.equal(f.calls.some(({url})=>url.pathname.includes("/alliance/")),false);
+  assert.deepEqual(f.r2Reads,[]);
 });
 
-test("collector session reads its provenance-bound self snapshot even when the mutable hint differs",async()=>{
-  const f=setup(()=>{throw Error("roster reads must stay R2-only");}),now=Date.now();
-  await seedScheduledRoster(f,now,{missingHint:true});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  const body=await response.json();
-  assert.equal(response.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+test("inventory remains optional; missing inventory scope does not block the personal roster",async()=>{
+  const scope="openid offline m3p.f.pr.act m3p.f.pr.ros";
+  const f=setup(()=>payload([char("CaptainAmerica")],{perPage:1,perTotal:1}),()=>scope);
+  const roster=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,1000);
+  assert.equal(roster.status,200);
+  const inventory=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=ISOITEM"),f.env,accessFetcher,1001);
+  assert.equal(inventory.status,403);assert.equal((await inventory.json()).requiredScope,"m3p.f.pr.inv");
+  const diagnostics=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,1002);
+  const report=await diagnostics.json();
+  assert.equal(diagnostics.status,200);assert.equal(report.roster.status,"available");
+  assert.deepEqual(report.inventories.map(row=>row.status),["scope-insufficient","scope-insufficient"]);
+  assert.equal(f.calls.length,1);
 });
 
-test("durable non-collector session resolves only the matching consented member snapshot",async()=>{
-  const f=setup(()=>{throw Error("roster reads must stay R2-only");}),now=Date.now();
-  const fp="b".repeat(64),key=await captainSessionKey(ID),hash=key.slice("oauth-captains/v1/".length);
-  const secret="a".repeat(64);
-  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
-    {id:"current-member-id",isSelf:false,card:{rosterShare:true}},
-    {id:"collector-member-id",isSelf:true,card:{rosterShare:false}}
-  ]);
-  const memberTag=await memberBindingTag(secret,contextTag,"current-member-id");
-  const collectorTag=await accountLinkTag("a".repeat(64),"collector-session",await captainSessionKey("b".repeat(43)));
-  const runId="11111111-2222-4333-8444-555555555555",root=`roster-batches/v1/${fp}/`;
-  const capturedAt=new Date(now-120_000).toISOString(),expiresAt=new Date(now+3_600_000).toISOString();
-  f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
-  f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+hash,JSON.stringify({version:1,
-    fingerprint:fp,name:"Synthetic LoSP",observedAt:new Date(now-60_000).toISOString(),
-    memberTag,memberBindingVersion:2,membershipVersion:"v1",
-    memberObservedAt:new Date(now-30_000).toISOString()}));
-  f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,
-    membershipDigest:"d".repeat(64),total:2,coMembers:1,observedMembers:2,includesPersonal:true,
-    coverage:"all-members",notSharedCount:0,capturedAt,expiresAt,collectorSessionTag:collectorTag,
-    memberBindingVersion:2,membershipContextTag:contextTag,membershipVersion:"v1",
-    memberBindings:[{index:0,tag:memberTag},{index:"self",
-      tag:await memberBindingTag(secret,contextTag,"collector-member-id")}]}));
-  const chars=id=>[{id,power:123456,level:90,gearTier:19}];
-  f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,
-    kind:"private-staged-personal-roster",allianceFingerprint:fp,runId,memberIndex:"self",
-    name:"Collector",volatileMemberId:"collector-member-id",capturedAt,expiresAt,
-    characters:chars("CollectorCharacter")}));
-  f.rosterValues.set(root+runId+"/member-0.json",JSON.stringify({version:1,
-    kind:"private-staged-microbatch",allianceFingerprint:fp,runId,memberIndex:0,
-    name:"Current Captain",volatileMemberId:"current-member-id",capturedAt,expiresAt,
-    characters:chars("OwnCharacter")}));
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  const body=await response.json();
-  assert.equal(response.status,200);assert.equal(body.data[0].id,"OwnCharacter");
-  assert.ok(f.r2Reads.includes(root+runId+"/member-0.json"));
-  assert.equal(f.r2Reads.includes(root+runId+"/member-self.json"),false,
-    "a non-collector must not read the collector's private self roster");
-  assert.equal(f.r2Reads.some(key=>/member-(?:1|2)\.json$/.test(key)),false);
-  assert.doesNotMatch(JSON.stringify(body),/current-member-id|collector-member-id|memberTag|collectorSessionTag/);
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+test("roster and event language/query parameters are validated before provider access",async()=>{
+  const f=setup(()=>{throw Error("invalid requests must not reach Scopely");});
+  for(const path of [
+    "/admin/api/event-planner?resource=roster&lang=none",
+    "/admin/api/event-planner?resource=events&lang=en",
+    "/admin/api/event-planner?resource=roster&refresh=yes",
+    "/admin/api/event-planner?resource=roster&extra=x"
+  ])assert.equal((await handleEventPlannerApi(f.request(path),f.env)).status,400);
+  assert.equal(f.calls.length,0);
 });
 
-test("missing or mismatched member proof fails closed without falling back to the hint",async()=>{
-  const secret="a".repeat(64);
-  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
-    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
-  ]);
-  const snapshotTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
-  for(const memberTag of [null,await memberBindingTag(secret,
-      await memberContextTag(secret,"synthetic-alliance","v2",[
-        {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
-      ]),"fixture-member-id")]){
-    const f=setup(()=>{throw Error("no provider call or fallback is permitted");}),now=Date.now();
-    await seedScheduledRoster(f,now,{ownerProof:false,memberTag,contextTag,
-      memberBindings:[{index:"self",tag:snapshotTag}]});
-    const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-    assert.equal(response.status,404);assert.equal((await response.json()).error,"roster-unavailable");
-    assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
-  }
-  const f=setup(()=>{throw Error("missing snapshots must not be fetched");}),now=Date.now();
-  await seedScheduledRoster(f,now,{ownerProof:false,missingSelf:true,
-    memberTag:snapshotTag,contextTag,memberBindings:[{index:"self",tag:snapshotTag}]});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  assert.equal(response.status,404);assert.equal(f.calls.length,0);
-});
-
-test("another valid session can match the snapshot self row by the same verified member proof",async()=>{
-  const f=setup(()=>{throw Error("no provider call or collection is permitted");}),now=Date.now();
-  const secret="a".repeat(64);
-  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
-    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
-  ]);
-  const memberTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
-  await seedScheduledRoster(f,now,{ownerProof:false,memberTag,
-    contextTag,memberBindings:[{index:"self",tag:memberTag}]});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  const body=await response.json();
-  assert.equal(response.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
-  assert.doesNotMatch(JSON.stringify(body),/fixture-member-id|memberTag/);
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
-});
-
-test("member proof is rejected when the connected alliance version differs from the roster version",async()=>{
-  const f=setup(()=>{throw Error("a version mismatch must stay R2-only and fail closed");}),now=Date.now();
-  const secret="a".repeat(64);
-  const contextTag=await memberContextTag(secret,"synthetic-alliance","v1",[
-    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
-  ]);
-  const memberTag=await memberBindingTag(secret,contextTag,"fixture-member-id");
-  await seedScheduledRoster(f,now,{ownerProof:false,memberTag,contextTag,
-    memberBindings:[{index:"self",tag:memberTag}],
-    membershipVersion:"v1",indexMembershipVersion:"v2"});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  assert.equal(response.status,404);
-  assert.equal(f.r2Reads.some(key=>/member-(?:self|\d+)\.json$/.test(key)),false);
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
-});
-
-test("legacy snapshots without exact member bindings are not scanned for another session",async()=>{
-  const f=setup(()=>{throw Error("legacy rows must not be read for account discovery");}),now=Date.now();
-  const contextTag=await memberContextTag("a".repeat(64),"synthetic-alliance","v1",[
-    {id:"fixture-member-id",isSelf:true,card:{rosterShare:false}}
-  ]);
-  const memberTag=await memberBindingTag("a".repeat(64),contextTag,"fixture-member-id");
-  await seedScheduledRoster(f,now,{ownerProof:false,memberTag});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  assert.equal(response.status,404);
-  assert.equal(f.r2Reads.some(key=>/member-(?:self|\d+)\.json$/.test(key)),false);
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
-});
-
-test("admin diagnostics read only the already valid inventory cache and expose no data to the player page",async()=>{
-  const f=setup(()=>{throw Error("cache-only diagnostics must not call Scopely");}),now=Date.now();
-  await seedScheduledRoster(f,now);
-  f.values.set("planner:inventory:ISOITEM",{expiresAt:now+60_000,response:{status:"ok",resource:"inventory",
-    retrievedAt:new Date(now-30_000).toISOString(),upstream:{asOf:"inventory-version"},
-    data:[{item:"ISOITEM_BLUE_SUPPORT_HEALTH_6",quantity:4}]}});
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,now);
-  const body=await response.json();assert.equal(response.status,200);
-  assert.equal(body.roster.characterCount,1);
-  assert.equal(body.inventories.find(row=>row.itemType==="ISOITEM").rows[0].id,"ISOITEM_BLUE_SUPPORT_HEALTH_6");
-  assert.equal(f.calls.length,0);assert.equal(f.internalCalls,2);
-});
-
-test("admin diagnostics consume signed OAuth observation metadata without exposing claims or tokens",async()=>{
-  const f=setup(()=>{throw Error("OAuth diagnostics must not call Scopely");}),now=Date.now();
-  await seedScheduledRoster(f,now);
+test("diagnostics expose no ID-token claims and do not refetch the roster",async()=>{
+  const f=setup();
   const token=`${Buffer.from(JSON.stringify({alg:"RS256",kid:"private-key"})).toString("base64url")}.${Buffer.from(JSON.stringify({iss:"private-issuer",sub:"private-subject",aud:"private-client"})).toString("base64url")}.synthetic-signature`;
   const signed=await attachOAuthObservationCookie(new Response(null),observeIdToken(token),f.env,ID);
   const cookie=signed.headers.getSetCookie().find(value=>value.startsWith("__Host-losp_oidc_observation="))
     .split(";",1)[0];
-  const response=await handleEventPlannerApi(f.request(
-    "/admin/api/event-planner?resource=diagnostics",ORIGIN,
-    COOKIE+"; __Host-losp_oidc_observation_session="+ID+"; "+cookie),
-    f.env,accessFetcher,now);
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics",ORIGIN,
+    COOKIE+"; __Host-losp_oidc_observation_session="+ID+"; "+cookie),f.env,accessFetcher,1000);
   const body=await response.json(),serialized=JSON.stringify(body);
   assert.equal(body.oauthObservation.idTokenReceived,"yes");
   assert.equal(body.oauthObservation.identityAvailable,"claims-present-unverified");
   assert.equal(body.oauthObservation.cryptographicallyVerified,false);
-  assert.equal(body.oauthObservation.stability,"not-verifiable");
+  assert.equal(body.roster.status,"cache-miss");assert.equal(body.roster.characterCount,0);
   assert.match(response.headers.getSetCookie().join(" "),/__Host-losp_oidc_observation=; Max-Age=0/);
   assert.doesNotMatch(serialized,/private-key|private-issuer|private-subject|private-client|synthetic-signature|accessToken/);
-  assert.equal(f.calls.length,0);
+  assert.equal(f.calls.length,0);assert.deepEqual(f.r2Reads,[]);
 });
 
-test("event list follows Maddoxx's default first page and Scopely pagination metadata",async()=>{
+test("event list follows provider pagination and caches the result",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
-    assert.equal(parsed.searchParams.get("lang"),"fr");
-    assert.equal(parsed.searchParams.get("eventInfo"),null);assert.equal(parsed.searchParams.get("objRewards"),null);
-    if(f.calls.length===1){
-      assert.equal(parsed.searchParams.get("page"),null);assert.equal(parsed.searchParams.get("perPage"),null);
-      return payload(Array.from({length:2},(_,index)=>({...event,id:`event-${index}`})),{perPage:2,perTotal:3});
-    }
+    assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("eventInfo"),null);
+    if(f.calls.length===1){assert.equal(parsed.searchParams.get("page"),null);
+      return payload([{...event,id:"event-0"},{...event,id:"event-1"}],{perPage:2,perTotal:3});}
     assert.equal(parsed.searchParams.get("page"),"2");assert.equal(parsed.searchParams.get("perPage"),"2");
     return payload([{...event,id:"event-2"}],{page:2,perPage:2,perTotal:3});
   });
   const first=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_000);
-  const firstBody=await first.json();assert.equal(first.status,200);assert.equal(firstBody.data.length,3);assert.equal(firstBody.cache.hit,false);
+  assert.equal((await first.json()).data.length,3);
   const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_001);
   assert.equal((await second.json()).cache.hit,true);assert.equal(f.calls.length,2);
-  assert.equal(first.headers.get("cache-control"),"private, no-store, max-age=0");
 });
 
-test("event failures return a safe provider diagnostic without response text or credentials",async()=>{
+test("event errors return safe provider diagnostics",async()=>{
   const f=setup(()=>Response.json({error:{code:"event-list-unavailable",message:"private account detail"}},{status:502}));
   const originalWarn=console.warn;console.warn=()=>{};
   try{
     const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env);
     const body=await response.json(),serialized=JSON.stringify(body);
     assert.equal(response.status,502);assert.equal(body.diagnostic.endpoint,"/player/v1/events");
-    assert.equal(body.diagnostic.httpStatus,502);assert.equal(body.diagnostic.providerCode,"event-list-unavailable");
-    assert.equal(body.diagnostic.lang,"fr");assert.equal(body.diagnostic.page,1);
+    assert.equal(body.diagnostic.providerCode,"event-list-unavailable");
     assert.doesNotMatch(serialized,/private account detail|private-test-token|Authorization|Bearer/);
   }finally{console.warn=originalWarn;}
 });
 
-test("nested event detail envelopes and the scheduled personal roster are unwrapped",async()=>{
-  const f=setup(url=>{
-    const parsed=new URL(url);
-    if(parsed.pathname==="/player/v1/events/event-1")return Response.json({data:{data:event},meta:{asOf:"detail"}});
-    return new Response("not found",{status:404});
-  });
-  const detail=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=detail&eventId=event-1&lang=fr"),f.env);
-  assert.equal((await detail.json()).data.id,"event-1");
-  const now=Date.now();
-  const fixture=await seedScheduledRoster(f,now);
-  const roster=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  const body=await roster.json();
-  assert.equal(body.data[0].id,"CaptainAmerica");
-  assert.equal(body.retrievedAt,new Date(now-180_000).toISOString());
-  assert.equal(body.upstream.calls,0);
-  assert.ok(f.r2Reads.includes(fixture.root+fixture.runId+"/member-self.json"));
-  assert.equal(f.calls.length,1,"only the previously selected event detail may contact Scopely");
-  assert.equal(f.internalCalls,1,"scheduled roster comes directly from R2, without a second cache or collection");
+test("nested event details are unwrapped only after selecting the event",async()=>{
+  const f=setup(url=>new URL(url).pathname==="/player/v1/events/event-1"
+    ?Response.json({data:{data:event},meta:{asOf:"detail"}}):new Response("not found",{status:404}));
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=detail&eventId=event-1&lang=fr"),f.env);
+  assert.deepEqual((await response.json()).data,event);assert.equal(f.calls.length,1);
 });
 
-test("event detail stays upstream while the personal roster is read only from its proven R2 snapshot",async()=>{
-  const f=setup(url=>{
-    const parsed=new URL(url);
-    if(parsed.pathname==="/player/v1/events/event-1")return Response.json({data:{data:event},meta:{asOf:"detail"}});
-    throw Error("personal roster reads must not call Scopely");
-  });
-  const now=Date.now(),fp="b".repeat(64),runId="11111111-2222-4333-8444-555555555555";
-  const key=await captainSessionKey(ID),tag=await accountLinkTag("a".repeat(64),"collector-session",key);
-  const root=`roster-batches/v1/${fp}/`,capturedAt=new Date(now-60_000).toISOString(),expiresAt=new Date(now+3600_000).toISOString();
-  f.rosterValues.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[{fingerprint:fp,name:"Synthetic LoSP"}]}));
-  f.rosterValues.set("roster-batches/v1/connected-alliances/sessions/"+key.slice("oauth-captains/v1/".length),JSON.stringify({
-    version:1,fingerprint:fp,name:"Synthetic LoSP",observedAt:new Date(now-30_000).toISOString()}));
-  f.rosterValues.set(root+"latest-complete.json",JSON.stringify({version:1,fingerprint:fp,runId,membershipDigest:"d".repeat(64),
-    total:1,coMembers:0,observedMembers:1,includesPersonal:true,coverage:"all-members",notSharedCount:0,
-    capturedAt,expiresAt,collectorSessionTag:tag}));
-  f.rosterValues.set(root+runId+"/member-self.json",JSON.stringify({version:1,kind:"private-staged-personal-roster",
-    allianceFingerprint:fp,runId,memberIndex:"self",name:"Synthetic captain",volatileMemberId:"volatile-test-id",
-    capturedAt,expiresAt,asOf:"roster-v1",characters:[{id:"CaptainAmerica",power:123456,level:90,gearTier:19,activeYellow:7}]}));
-  const detail=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=detail&eventId=event-1&lang=fr"),f.env);
-  assert.equal((await detail.json()).data.id,"event-1");
-  const roster=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster&lang=fr"),f.env,accessFetcher,now);
-  const body=await roster.json();
-  assert.equal(roster.status,200);assert.equal(body.data[0].id,"CaptainAmerica");
-  assert.equal(body.retrievedAt,capturedAt);assert.equal(body.upstream.calls,0);assert.equal(body.upstream.asOf,"roster-v1");
-  assert.equal(f.calls.length,1);assert.ok(f.r2Reads.includes(root+runId+"/member-self.json"));
-  assert.doesNotMatch(JSON.stringify(body),/volatile-test-id|collectorSessionTag|memberTag/);
-});
-
-test("inventory type is allowlisted and explicit missing items are not synthesized",async()=>{
+test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async()=>{
+  let call=0;
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/inventory");
     assert.equal(parsed.searchParams.get("itemType"),"CONSUMABLE");
-    return payload([{item:"CONSUMABLE_GOLD",quantity:0}],{perTotal:1});
-  });
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=fr"),f.env);
-  const body=await response.json();assert.equal(body.data[0].quantity,0);
-  assert.equal(f.calls[0].url.searchParams.get("lang"),"fr");
-  const bad=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=PLAYER"),f.env);
-  assert.equal(bad.status,400);assert.equal(f.calls.length,1);
-});
-
-test("inventory refresh paginates and reuses the last complete list on Scopely 344",async()=>{
-  let call=0;
-  const f=setup(async url=>{
-    const parsed=new URL(url);assert.equal(parsed.searchParams.get("itemType"),"CONSUMABLE");assert.equal(parsed.searchParams.get("lang"),"fr");
-    if(call++===0){assert.equal(parsed.searchParams.get("page"),"1");assert.equal(parsed.searchParams.get("perPage"),"100");
-      return payload([{item:"SC",quantity:25}],{perTotal:1,asOf:"inventory-v1"});}
-    assert.equal(parsed.searchParams.get("since"),"inventory-v1");
-    return new Response(null,{status:344});
+    if(call++===0)return payload([{item:"SC",quantity:0}],{perTotal:1,asOf:"inventory-v1"});
+    assert.equal(parsed.searchParams.get("since"),"inventory-v1");return new Response(null,{status:344});
   });
   const path="/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=fr";
   const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
-  assert.equal((await first.json()).data[0].quantity,25);
+  assert.equal((await first.json()).data[0].quantity,0);
   const second=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
-  const body=await second.json();
-  assert.equal(second.status,200);assert.equal(body.data[0].item,"SC");assert.equal(body.upstream.unchanged,true);
-  assert.equal(call,2);
+  const body=await second.json();assert.equal(second.status,200);assert.equal(body.data[0].item,"SC");
+  assert.equal(body.upstream.unchanged,true);assert.equal(call,2);
+  const bad=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=PLAYER"),f.env);
+  assert.equal(bad.status,400);assert.equal(call,2);
+});
+
+test("planner cookie session is accepted independently from the captain-cookie namespace",async()=>{
+  const plannerId="p".repeat(43),plannerCookie="__Host-losp_planner_session="+plannerId;
+  const plannerKey=await plannerSessionKey(plannerId);
+  const f=setup(()=>payload([char("PlannerCharacter")],{perPage:1,perTotal:1}),
+    key=>key===plannerKey?PERSONAL_SCOPES:"openid offline m3p.f.ar.ros");
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster",ORIGIN,plannerCookie),f.env,accessFetcher,1000);
+  assert.equal(response.status,200);assert.equal((await response.json()).data[0].id,"PlannerCharacter");
 });

@@ -1,7 +1,9 @@
 import {
   CAPTAIN_PREFIX,CAPTAIN_COOKIE_AGE,newCaptainSessionId,
-  captainSessionKey,captainConfigReady,validCaptainKey
+  captainSessionKey,plannerSessionKey,captainConfigReady,
+  validCaptainKey,validDurableGrantKey
 } from "./captain-vault.js";
+import {hasPlannerDurableScopes} from "./event-planner-scopes.js";
 import { collectAllianceRosterSample } from "./roster-collector.js";
 import { renderLiveRosterViewer } from "./roster-viewer.js";
 import { discoverAlliance, readAllianceCoverage } from "./alliance-coverage.js";
@@ -10,13 +12,14 @@ import {captureConnectedPersonalRoster} from "./connected-personal-rosters.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const COOKIE="__Host-losp_captain_session";
+const PLANNER_COOKIE="__Host-losp_planner_session";
 const COOKIE_RX=/^[A-Za-z0-9_-]{43}$/;
 const attributes="; Path=/; Secure; HttpOnly; SameSite=Lax";
 // Sliding cookie: refresh only after a verified, active session. Never extend
 // cookies after revocation, invalid_grant or temporary refresh errors.
-function renewBrowserCookie(response,id){
+function renewBrowserCookie(response,id,name=COOKIE){
   const headers=new Headers(response.headers);
-  headers.append("Set-Cookie",COOKIE+"="+id+"; Max-Age="+CAPTAIN_COOKIE_AGE+attributes);
+  headers.append("Set-Cookie",name+"="+id+"; Max-Age="+CAPTAIN_COOKIE_AGE+attributes);
   return new Response(response.body,{status:response.status,headers});
 }
 function response(data,status=200){
@@ -26,13 +29,23 @@ function response(data,status=200){
   }});
 }
 function readCookie(request){
+  return readCookieNamed(request,COOKIE);
+}
+function readCookieNamed(request,name){
   const raw=request.headers.get("Cookie") || "";
   const matches=raw.split(";").map(s=>s.trim())
-    .filter(s=>s.startsWith(COOKIE+"=")).map(s=>s.slice(COOKIE.length+1));
+    .filter(s=>s.startsWith(name+"=")).map(s=>s.slice(name.length+1));
   return matches.length===1 && COOKIE_RX.test(matches[0]) ? matches[0] : null;
 }
+function plannerSession(request){
+  const plannerId=readCookieNamed(request,PLANNER_COOKIE);
+  if(plannerId)return {id:plannerId,key:plannerSessionKey(plannerId),cookie:PLANNER_COOKIE,type:"planner"};
+  const captainId=readCookie(request);
+  if(captainId)return {id:captainId,key:captainSessionKey(captainId),cookie:COOKIE,type:"captain"};
+  return null;
+}
 async function coordinate(env,key,action,record){
-  if(!captainConfigReady(env) || !validCaptainKey(key))throw Error("Captain sessions disabled");
+  if(!captainConfigReady(env) || !validDurableGrantKey(key))throw Error("Durable sessions disabled");
   const id=env.CAPTAIN_REFRESH_COORDINATOR.idFromName(key);
   const stub=env.CAPTAIN_REFRESH_COORDINATOR.get(id);
   const result=await stub.fetch(new Request("https://captain-coordinator.internal/",{
@@ -41,6 +54,27 @@ async function coordinate(env,key,action,record){
   }));
   if(!result.ok)throw Error("Captain coordinator not available");
   return result.json();
+}
+export async function savePlannerConsent(res,token,env,request){
+  if(!captainConfigReady(env))throw Error("Planner session storage not available");
+  if(typeof token?.scope!=="string"||!hasPlannerDurableScopes(token.scope))
+    throw Error("Personal planner scopes were not granted");
+  // Replace only a prior planner-only grant. Captain consent remains intact.
+  const previous=readCookieNamed(request,PLANNER_COOKIE);
+  if(previous){
+    const oldKey=await plannerSessionKey(previous);
+    const result=await coordinate(env,oldKey,"logout");
+    if(result.status!=="disconnected")throw Error("Old planner consent could not be revoked");
+  }
+  const id=newCaptainSessionId(),key=await plannerSessionKey(id);
+  const stored=await coordinate(env,key,"store",{
+    accessToken:token.access_token,refreshToken:token.refresh_token,
+    expiresIn:token.expires_in,scope:token.scope
+  });
+  if(stored.status!=="stored")throw Error("Planner grant was not persisted");
+  const headers=new Headers(res.headers);
+  headers.append("Set-Cookie",PLANNER_COOKIE+"="+id+"; Max-Age="+CAPTAIN_COOKIE_AGE+attributes);
+  return new Response(res.body,{status:res.status,headers});
 }
 export async function saveCaptainConsent(res,token,env,request,fetchImpl=null){
   if(!captainConfigReady(env))throw Error("Captain storage not available");
@@ -82,27 +116,43 @@ export async function handleCaptainSession(request,env){
     return s.status==="active"?renewBrowserCookie(result,id):result;
   }catch{return response({status:"temporarily-unavailable"},503);}
 }
+export async function handleEventPlannerSession(request,env){
+  if(request.method!=="GET")return response({status:"method-not-allowed"},405);
+  if(!captainConfigReady(env))return response({status:"not-configured"},503);
+  const session=plannerSession(request);
+  if(!session)return response({status:"disconnected"});
+  try{
+    const s=await coordinate(env,await session.key,"status");
+    const result=response({status:s.status==="active"?"connected":
+      ["absent","revoked","reconnect-required"].includes(s.status)?"disconnected":"temporarily-unavailable",
+      ...(s.status==="active"?{scopes:typeof s.scope==="string"?s.scope.trim().split(/\s+/).filter(Boolean):[]}:{})});
+    return s.status==="active"?renewBrowserCookie(result,session.id,session.cookie):result;
+  }catch{return response({status:"temporarily-unavailable"},503);}
+}
 export async function handleCaptainLogout(request,env){
   if(request.method!=="POST")return response({status:"method-not-allowed"},405);
   // SameSite=Lax is insufficient as sole CSRF defense.
   if(request.headers.get("Origin")!==ORIGIN) return response({status:"forbidden"},403);
   if(!captainConfigReady(env))return response({status:"not-configured"},503);
-  const id=readCookie(request);
+  const plannerId=readCookieNamed(request,PLANNER_COOKIE);
+  const id=plannerId||readCookie(request);
+  const type=plannerId?"planner":"captain";
+  const key=id?(type==="planner"?await plannerSessionKey(id):await captainSessionKey(id)):null;
   if(id){
     try{
-      const s=await coordinate(env,await captainSessionKey(id),"logout");
+      const s=await coordinate(env,key,"logout");
       if(s.status!=="disconnected")return response({status:"temporarily-unavailable"},503);
-      await removeConnectedAlliance(env,await captainSessionKey(id));
+      if(type==="captain")await removeConnectedAlliance(env,key);
     }catch{return response({status:"temporarily-unavailable"},503);}
   }
   const acceptsHtml=(request.headers.get("Accept")||"").includes("text/html");
   const res=acceptsHtml
     ? new Response(null,{status:303,headers:{
-        Location:ORIGIN+"/captain","Cache-Control":"no-store",
+        Location:ORIGIN+(type==="planner"?"/admin/events-planner":"/captain"),"Cache-Control":"no-store",
         "Referrer-Policy":"no-referrer"
       }})
     : response({status:"disconnected"});
-  res.headers.append("Set-Cookie",COOKIE+"=; Max-Age=0"+attributes);
+  res.headers.append("Set-Cookie",(type==="planner"?PLANNER_COOKIE:COOKIE)+"=; Max-Age=0"+attributes);
   return res;
 }
 

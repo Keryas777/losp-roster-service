@@ -1,12 +1,12 @@
 // On-demand personal event progression. No scheduled work and no public archive.
 import {captainConfigReady} from "./captain-vault.js";
-import {captainSessionKey} from "./captain-vault.js";
+import {captainSessionKey,plannerSessionKey} from "./captain-vault.js";
 import {eventPlannerAccessStatus,eventPlannerAccessResponse} from "./event-planner-auth.js";
 import {API_KEY} from "./player-card.js";
 import {handleEventPlannerCache} from "./event-planner-cache.js";
 
 const ROOT="https://api.marvelstrikeforce.com";
-const COOKIE="__Host-losp_captain_session";
+const COOKIE="__Host-losp_captain_session",PLANNER_COOKIE="__Host-losp_planner_session";
 const COOKIE_RX=/^[A-Za-z0-9_-]{43}$/;
 const EVENT_SCOPE="m3p.f.pr.act";
 const MAX_PAGES=8, PER_PAGE=100, MAX_BYTES=2_000_000, CACHE_MS=300_000;
@@ -18,12 +18,18 @@ const json=(value,status=200)=>Response.json(value,{status,headers:HEADERS});
 const isObject=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const scopes=value=>typeof value==="string"?new Set(value.trim().split(/\s+/)):new Set();
 
-function cookieId(request){
+function cookieValue(request,name){
   const rows=(request.headers.get("Cookie")||"").split(";").map(x=>x.trim())
-    .filter(x=>x.startsWith(COOKIE+"="));
-  if(rows.length!==1)return null;
-  const value=rows[0].slice(COOKIE.length+1);
-  return COOKIE_RX.test(value)?value:null;
+    .filter(x=>x.startsWith(name+"="));
+  if(rows.length!==1)return {present:rows.length>0,id:null};
+  const value=rows[0].slice(name.length+1);
+  return {present:true,id:COOKIE_RX.test(value)?value:null};
+}
+function session(request){
+  const planner=cookieValue(request,PLANNER_COOKIE);
+  if(planner.present)return planner.id?{id:planner.id,type:"planner"}:null;
+  const captain=cookieValue(request,COOKIE);
+  return captain.id?{id:captain.id,type:"captain"}:null;
 }
 
 async function coordinate(env,key){
@@ -41,17 +47,20 @@ async function coordinate(env,key){
 
 export async function getPersonalEventGrant(request,env,requiredScope=EVENT_SCOPE){
   if(!captainConfigReady(env))return {error:"not-configured",status:503};
-  const id=cookieId(request);
-  if(!id)return {error:"not-connected",status:401};
+  const current=session(request);
+  if(!current)return {error:"not-connected",status:401};
+  const key=current.type==="planner"?await plannerSessionKey(current.id):
+    await captainSessionKey(current.id);
   let grant;
-  try{grant=await coordinate(env,await captainSessionKey(id));}
+  try{grant=await coordinate(env,key);}
   catch{return {error:"authorization-unavailable",status:503};}
   if(grant.status!=="active"||typeof grant.accessToken!=="string")
     return {error:grant.status==="revoked"||grant.status==="absent"?"consent-revoked":"authorization-unavailable",
       status:grant.status==="revoked"||grant.status==="absent"?401:503};
   if(requiredScope&&!scopes(grant.scope).has(requiredScope))
     return {error:"scope-insufficient",requiredScope,status:403};
-  return {accessToken:grant.accessToken,scope:grant.scope,
+  return {accessToken:grant.accessToken,scope:grant.scope,sessionKey:key,
+    sessionId:current.id,sessionType:current.type,
     ...(grant.oauthObservation?{oauthObservation:grant.oauthObservation}:{})};
 }
 
@@ -156,7 +165,7 @@ export async function handlePersonalEventProgress(request,env,fetchImpl=fetch,no
     return json({error:"invalid-request"},400);
   const grant=await getPersonalEventGrant(request,env,EVENT_SCOPE);
   if(grant.error)return json({error:grant.error,...(grant.requiredScope?{requiredScope:grant.requiredScope}:{})},grant.status);
-  const key=await captainSessionKey(cookieId(request));
+  const key=grant.sessionKey;
   try{
     const stub=env.PERSONAL_EVENT_CACHE.get(env.PERSONAL_EVENT_CACHE.idFromName(key));
     const internal=await stub.fetch(new Request("https://personal-event-cache.internal/progress",{

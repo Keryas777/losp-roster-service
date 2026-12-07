@@ -1,6 +1,6 @@
 // Same-origin private shell for the event planner. A GitHub Pages page cannot
 // reliably use the Worker’s SameSite=Lax session cookie in a cross-site fetch.
-import { handleCaptainSession } from "./captain-session-routes.js";
+import { handleEventPlannerSession } from "./captain-session-routes.js";
 import {eventPlannerAccessStatus,eventPlannerAccessResponse} from "./event-planner-auth.js";
 
 const ROOT="/admin/events-planner";
@@ -25,7 +25,7 @@ export async function handleEventPlannerPage(request,env,fetchImpl=fetch){
   const suffix=url.pathname.slice(ROOT.length).replace(/^\//,"");
   const asset=suffix==="diagnostics"?"diagnostics.html":suffix||"index.html";
   if(!ASSETS.has(asset)||asset.includes(".."))return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex"}});
-  const status=await handleCaptainSession(request,env);
+  const status=await handleEventPlannerSession(request,env);
   let session={status:"temporarily-unavailable"};
   if(status.ok){try{session=await status.json();}catch{}}
   if(session.status!=="connected"){
@@ -33,7 +33,7 @@ export async function handleEventPlannerPage(request,env,fetchImpl=fetch){
     const body=session.status==="temporarily-unavailable"
       ? "La connexion est temporairement indisponible. Réessaie dans un instant."
       : "Aucun compte MSF n’est connecté dans ce navigateur.";
-    return signedInShell(body,"/admin/login/captain?returnTo=events-planner","Connecter mon compte MSF");
+    return signedInShell(body,"/admin/login/planner?returnTo=events-planner","Connecter mon compte MSF");
   }
   if(!env?.ASSETS?.fetch)return new Response("Planificateur indisponible",{status:503,headers:{"Cache-Control":"no-store","X-Robots-Tag":"noindex"}});
   let response;

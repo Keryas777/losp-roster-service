@@ -256,7 +256,7 @@ try{
   assert.equal(apiCalls.filter(call=>call.resource==="inventory").length,inventoryCallsBeforeRepaint,`${browserName} inventory repaint reuses the first read instead of requesting again`);
   const width=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
   assert.ok((await page.locator("#tab-events").getAttribute("class")).includes("ev-stat"));
-  assert.equal(await page.getByText(/Équipe synchronisée le/).count(),1,`${browserName} displays the roster's last synchronization time in French`);
+  assert.equal(await page.getByText(/Roster personnel récupéré le/).count(),1,`${browserName} displays the direct roster retrieval time in French`);
   assert.deepEqual(consoleErrors,[],`${browserName} console errors before simulated provider failure`);
   await page.getByRole("tab",{name:"Mon inventaire"}).click();
   const manualInput=page.locator("#stock-view input[data-stock-key]").first();
@@ -291,8 +291,9 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.locator(".planner-event-card").first().waitFor();
-  await page.getByText("Aucune équipe récente n’est disponible dans les données LoSP. Aucune collecte supplémentaire n’a été lancée.",{exact:true}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh re-reads only the existing R2 roster route`);
+  await page.getByText("Le roster personnel n’est pas disponible pour cette session. Vérifie l’autorisation roster personnelle ou réessaie plus tard.",{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
+  assert.equal(apiCalls.filter(call=>call.resource==="roster").at(-1).refresh,"1",`${browserName} explicit refresh bypasses only the short in-memory roster cache`);
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
   await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
   await page.getByRole("tab",{name:"Objectifs"}).click();
@@ -300,7 +301,7 @@ try{
   await page.getByRole("tab",{name:"Planifier"}).click();
   await page.locator("#plan-view").getByText(/ton équipe n’est pas disponible/i).first().waitFor();
   assert.equal(await page.getByText("Aucune ressource de stock n’est requise",{exact:true}).count(),0,`${browserName} unavailable roster is never misrepresented as a zero-resource plan`);
-  assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} missing R2 roster exposes no technical diagnostic in the player view`);
+  assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} unavailable roster exposes no technical diagnostic in the player view`);
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#selected-event button[data-action="back-list"]').click();

@@ -1,7 +1,7 @@
 import {auditCaptainEvent} from "./captain-audit.js";
 import {observeRefreshIdToken} from "./oauth-identity-observation.js";
 import {
-  CAPTAIN_MAX_AGE, validCaptainKey, getCaptainRecord, putCaptainRecord,
+  CAPTAIN_MAX_AGE, validDurableGrantKey, durableGrantScopeValid, getCaptainRecord, putCaptainRecord,
   deleteCaptainRecord
 } from "./captain-vault.js";
 
@@ -16,10 +16,6 @@ function safeResponse(obj,status=200){
 }
 function isToken(s){return typeof s==="string" && s.length>0 && s.length<=16384;}
 function validExpiry(value){return Number.isInteger(value) && value>=60 && value<=30*86400;}
-function hasPersistentReadScope(scope){
-  const scopes=new Set(typeof scope==="string"?scope.split(/\s+/):[]);
-  return scopes.has("offline")&&scopes.has("m3p.f.ar.ros");
-}
 function basicAuth(env){
   const id=env.SCOPELY_CLIENT_ID, secret=env.SCOPELY_CLIENT_SECRET;
   if(typeof id!=="string" || !id || typeof secret!=="string" || !secret) throw Error("OAuth secrets missing");
@@ -45,7 +41,7 @@ export class CaptainRefreshCoordinator {
     if(request.method!=="POST")return safeResponse({status:"forbidden"},405);
     let payload;
     try{payload=await request.json();}catch{return safeResponse({status:"invalid"},400);}
-    if(!validCaptainKey(payload?.key))return safeResponse({status:"invalid"},400);
+    if(!validDurableGrantKey(payload?.key))return safeResponse({status:"invalid"},400);
     // The queue survives asynchronous I/O interleaving, unlike a bare DO fetch.
     const operation=()=>this.dispatch(payload,fetchImpl);
     const current=this.queue.then(operation,operation);
@@ -61,7 +57,7 @@ export class CaptainRefreshCoordinator {
       const value=payload.record;
       if(!value || !isToken(value.accessToken) || !isToken(value.refreshToken) ||
         !validExpiry(value.expiresIn) || typeof value.scope!=="string" ||
-        !hasPersistentReadScope(value.scope))
+        !durableGrantScopeValid(payload.key,value.scope))
         return safeResponse({status:"invalid"},400);
       // Refuse to overwrite an unreadable encrypted grant (wrong key/rotation).
       if(await bucket.get(payload.key))
@@ -132,7 +128,7 @@ export class CaptainRefreshCoordinator {
       }
       const issuedScope=typeof data.scope==="string" ? data.scope : record.scope;
       const scopes=new Set(issuedScope.trim().split(/\s+/));
-      if(!hasPersistentReadScope(issuedScope)){
+      if(!durableGrantScopeValid(payload.key,issuedScope)){
         await auditCaptainEvent(this.env,payload.key,"failed","missing-scope");
         await deleteCaptainRecord(bucket,payload.key);
         await auditCaptainEvent(this.env,payload.key,"deleted","missing-scope");

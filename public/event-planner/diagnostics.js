@@ -7,9 +7,9 @@ const quantity=value=>Number.isSafeInteger(value)&&value>=0?new Intl.NumberForma
 
 function renderRoster(roster){
   const target=$("roster");target.replaceChildren();
-  const rows=[["Résolution",roster.stage||roster.status],
-    ["Dernière synchronisation",date(roster.retrievedAt)],
-    ["Expiration",date(roster.expiresAt)],
+  const rows=[["Lecture du roster",roster.stage||roster.status],
+    ["Dernière récupération",date(roster.retrievedAt)],
+    ["Fin du cache en mémoire",date(roster.expiresAt)],
     ["Personnages reçus",roster.characterCount]];
   for(const [label,value] of rows){const row=el("div","diag-row");row.append(el("span","",label),el("strong","",value));target.append(row);}
 }
@@ -72,14 +72,14 @@ async function renderCatalog(){
   }catch{target.append(el("p","muted","Catalogue statique indisponible."));}
 }
 async function load(){
-  $("status").textContent="Lecture des données privées en cache…";
+  $("status").textContent="Lecture des données personnelles déjà en mémoire…";
   try{
     const response=await fetch("/admin/api/event-planner?resource=diagnostics",{credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
     const body=await response.json();
     if(!response.ok||body.status!=="ok")throw Error("diagnostics-unavailable");
     renderRoster(body.roster);renderOAuthObservation(body.oauthObservation);
     renderInventories(body.inventories);await renderCatalog();
-    $("status").textContent="Données lues. Aucun appel de collecte n’a été déclenché.";
+    $("status").textContent="Diagnostic terminé. Cette page ne relit pas le roster auprès de Scopely.";
   }catch{$("status").textContent="Les diagnostics ne sont pas disponibles. Vérifie la session administrateur et le compte MSF connecté.";}
 }
 $("reload").addEventListener("click",load);
