@@ -212,7 +212,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
 
         const isSpend = parsed.kind === 'spend' || parsed.kind === 'spendEnergy';
         // resource : dépense dont la faisabilité dépend des ressources (inconnues ici), hors points faisables
-        const status = remaining === null || unmet?.code === 'rosterUnavailable' || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : remaining === 0 ? 'done' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
+        const status = remaining === 0 ? 'done' : remaining === null || unmet?.code === 'rosterUnavailable' || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
         const doablePoints = status !== 'doable' ? 0
             : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction) : remaining;
         // Dépenses : progression aussi en unités de la ressource (soFar arrondi en dessous, reste et plafond au-dessus)
