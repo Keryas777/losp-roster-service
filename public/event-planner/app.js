@@ -366,7 +366,11 @@ function addActionRow(list,action,{portrait=true}={}){
   if(action.progressState==="unknown")details.push("Progression : données indisponibles");
   else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+fmt(action.cap)+" pts");
   if(action.remainingUnits!=null)details.push(fmt(action.soFarUnits)+" / "+fmt(action.capUnits)+" unités");
-  if(action.kind==="login"&&action.remainingActions!=null&&action.fightsLeft!=null)details.push(fmt(action.remainingActions)+" connexion(s) restante(s) · "+fmt(action.fightsLeft)+" réalisable(s) avant la fin");
+  if(action.kind==="login"&&action.remainingActions!=null&&action.loginResetWindows!=null){
+    const remaining=action.remainingActions,windows=action.loginResetWindows;
+    details.push(`${fmt(remaining)} connexion${remaining===1?"":"s"} restante${remaining===1?"":"s"} · ${fmt(windows)} réinitialisation${windows===1?"":"s"} avant la fin`);
+    if(windows===0)details.push("La connexion d’aujourd’hui n’est pas fournie par le compteur.");
+  }
   else if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+" action(s) restante(s)");
   else if(action.status==="unknown")details.push("Nombre d’actions restantes indéterminé");
   if(action.reason?.code){
@@ -576,6 +580,7 @@ function renderPlan(){
   target.append(tierPanel);
 
   const actions=el("section","panel-card");actions.append(el("h3","","Actions possibles pour gagner des points"));
+  if(analysis.loginResetTimeZone)actions.append(el("p","row-detail",`Les réinitialisations sont calculées à minuit dans le fuseau local du navigateur (${analysis.loginResetTimeZone}). L’état de la connexion d’aujourd’hui n’est pas fourni.`));
   const actionable=analysis.actions.filter(action=>action.status!=="done");
   if(!actionable.length)actions.append(el("p","muted",analysis.unparsed.length
     ?"Aucune action exploitable n’est confirmée; certains objectifs restent à analyser."
