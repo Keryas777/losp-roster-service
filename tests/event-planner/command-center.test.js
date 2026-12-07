@@ -37,6 +37,14 @@ test("all capped line counters must be known to confirm their completion state",
     {status:"complete-lines",total:2,known:2,completed:2});
 });
 
+test("same-title command-center series remain distinct by identity and period",()=>{
+  const daily=feeder("daily",{startTime:NOW-10,endTime:NOW+3600});
+  const monthly=feeder("monthly",{startTime:wrapper.startTime,endTime:wrapper.endTime});
+  const found=commandCenterFeeders(wrapper,[daily,monthly],NOW);
+  assert.deepEqual(found.map(event=>event.id),["daily","monthly"]);
+  assert.notEqual(commandCenterPeriod(found[0]),commandCenterPeriod(found[1]));
+});
+
 test("period labels follow duration but preserve unknown dates",()=>{
   assert.equal(commandCenterPeriod(feeder("daily",{startTime:NOW-1,endTime:NOW+86400})),"day");
   assert.equal(commandCenterPeriod(feeder("weekly",{startTime:NOW-1,endTime:NOW+7*86400})),"week");
