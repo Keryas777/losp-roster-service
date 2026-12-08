@@ -131,6 +131,9 @@ try{
   assert.equal(await page.getByText("Jalon passé",{exact:true}).count(),0);
   assert.equal(await page.getByText("First S.T.R.I.K.E.",{exact:true}).count(),0);
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
+  await page.waitForTimeout(250);
+  const plannerDebugText=await page.locator("#selected-event").innerText();
+  console.log("MADOXX_UPGRADE_COST_DEBUG "+JSON.stringify({upgradeCostCalls,hasUpgradeSection:plannerDebugText.includes("Améliorations possibles"),panelText:plannerDebugText.slice(-1800)}));
   await page.locator("#selected-event").getByText("Coût d’équipement connu",{exact:false}).waitFor();
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
   assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
