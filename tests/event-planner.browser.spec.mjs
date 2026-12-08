@@ -144,6 +144,17 @@ try{
   assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
   assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
+  const gearCostDetails=page.locator("#selected-event details.upgrade-cost").first();
+  await gearCostDetails.locator("summary").click();
+  const manualGearInput=gearCostDetails.locator('input[data-gear-stock-id="MAT_UPGRADE_UNKNOWN"]');
+  await manualGearInput.fill("1");
+  await manualGearInput.press("Tab");
+  await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
+  assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
+  assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
+  const savedGearState=await page.evaluate(()=>JSON.parse(localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64))||"{}"));
+  assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,`${browserName} manual gear quantities are not persisted in browser storage`);
+
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
   assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
