@@ -576,7 +576,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   if(analysis.unparsed.length){const unknown=el("details","panel-card");unknown.append(el("summary","","Lignes non analysées · "+analysis.unparsed.length));const list=el("ul","action-list");for(const item of analysis.unparsed){const li=el("li","action-row");li.append(el("strong","",unparsedObjectiveLabel(item)),el("p","row-detail",reasonLabel(item.reason)+(item.premium?" · Objectif associé au Passe Premium":"")));list.append(li);}unknown.append(list);root.append(unknown);}
   renderObjectives();renderPlan();
   const costTargets=gearUpgradeTargets(analysis.levers||[]);
-  if(costTargets.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(costTargets).then(changed=>{
+  if(costTargets.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(analysis.levers||[]).then(changed=>{
     if(changed&&state.selectedId===String(event.id)){state.analysis=currentAnalysis();renderSelected(event,fr,state.analysis,detailError);}
   });
 }
