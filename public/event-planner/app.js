@@ -594,6 +594,47 @@ function resourcePlanLabel(item){
   return `${fmt(item.units)} ${names}${item.perDay?` · ${fmt(item.perDay)} par jour`:""}${item.points?` · ${fmt(item.points)} pts`:""}`;
 }
 function upgradeKindLabel(kind){return ({yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"palier d’équipement",level:"niveau",iso8:"ISO-8"})[kind]||"amélioration du personnage";}
+function stepUpgradeCostAssessment(step,plan){
+  let remaining=Number(step.leverPoints)||0;
+  if(remaining<=0)return {status:"none",materials:[],unknownStock:[],shortfalls:[]};
+  const selected=[];
+  for(const lever of plan.levers||[]){
+    if(remaining<=0)break;
+    selected.push(lever);remaining-=Number(lever.points)||0;
+  }
+  if(remaining>0||!selected.length)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[]};
+  const materials=new Map();
+  for(const lever of selected){
+    if(lever.kind!=="gearTier")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[]};
+    const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
+    if(cost?.status!=="known")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[]};
+    for(const item of cost.costs||[]){
+      const current=materials.get(item.itemId)||{itemId:item.itemId,quantity:0};
+      current.quantity+=item.quantity;materials.set(item.itemId,current);
+    }
+  }
+  if(!materials.size)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[]};
+  const unknownStock=[],shortfalls=[];
+  for(const item of materials.values()){
+    const quantity=state.inventory&&Object.hasOwn(state.inventory,item.itemId)?Number(state.inventory[item.itemId]):NaN;
+    item.name=inventoryItemName({item:{id:item.itemId}},item.itemId);
+    if(!Number.isFinite(quantity)){unknownStock.push(item.name);continue;}
+    if(quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-quantity});
+  }
+  return {status:unknownStock.length?"unknown":shortfalls.length?"short":"available",
+    materials:[...materials.values()],unknownStock,shortfalls};
+}
+function appendStepUpgradeCosts(parent,assessment){
+  for(const item of assessment.materials||[])parent.append(el("p","row-detail",`Coût estimé : ${fmt(item.quantity)} · ${item.name}`));
+  if(assessment.status==="unknown"&&assessment.unknownStock?.length)
+    parent.append(el("p","warning",`Stock inconnu pour ${assessment.unknownStock.join(" · ")}; les composants absents ne sont pas traités comme zéro.`));
+  else if(assessment.status==="unknown")
+    parent.append(el("p","warning","Le coût d’au moins une amélioration n’est pas disponible; sa faisabilité reste inconnue."));
+  else if(assessment.status==="short")
+    parent.append(el("p","warning","Composants manquants dans le stock synchronisé : "+assessment.shortfalls.map(item=>`${fmt(item.quantity)} ${item.name}`).join(" · ")));
+  else if(assessment.status==="available")
+    parent.append(el("p","ok","Les composants d’équipement nécessaires sont présents dans le stock synchronisé."));
+}
 function renderPlan(){
   const target=$("plan-view");target.replaceChildren();const analysis=state.analysis;
   const selected=state.selectedId&&(localizedCalendarEvent(state.selectedId,"fr")||localizedCalendarEvent(state.selectedId,"en")||activeEvents().find(item=>String(item.id)===String(state.selectedId)));
@@ -640,16 +681,22 @@ function renderPlan(){
   const tierPanel=el("section","panel-card");tierPanel.append(el("h3","","Paliers supplémentaires envisageables"));
   if(!plan.steps.length)tierPanel.append(el("p","muted","Aucun palier supérieur n’est présent dans les données reçues."));
   for(const step of plan.steps){
+    const upgradeCost=stepUpgradeCostAssessment(step,plan);
     const stepUnknown=uncertain||Number(step.uncovered||0)>0;
-    const needsUnverifiedUpgrades=Number(step.leverPoints||0)>0;
-    const ready=!stepUnknown&&!needsUnverifiedUpgrades&&step.verdict==="feasible";
-    const potential=!ready&&!stepUnknown&&(needsUnverifiedUpgrades||step.verdict==="need"||step.verdict==="short"||step.spends?.length||step.shortfall?.length);
+    const needsUnverifiedUpgrades=upgradeCost.status==="unknown";
+    const missingUpgradeMaterials=upgradeCost.status==="short";
+    const ready=!stepUnknown&&!needsUnverifiedUpgrades&&!missingUpgradeMaterials&&
+      (step.coveredByLevers||step.verdict==="feasible");
+    const potential=!ready&&!stepUnknown&&(needsUnverifiedUpgrades||missingUpgradeMaterials||step.verdict==="need"||step.verdict==="short"||step.spends?.length||step.shortfall?.length);
     const uncovered=Number(step.uncovered||0)>0;
     const stateKey=ready?"ready":uncovered?"unknown":potential?"potential":"unknown";
-    const status=ready?"Atteignable avec les données connues":uncovered?"Points non couverts · action non identifiée":needsUnverifiedUpgrades?"Potentiel théorique · coût des améliorations inconnu":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
+    const status=ready?"Atteignable avec les données connues":uncovered?"Points non couverts · action non identifiée":
+      needsUnverifiedUpgrades?"Potentiel théorique · coût ou stock d’équipement inconnu":
+      missingUpgradeMaterials?"Potentiel · composants d’équipement manquants":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
     const box=el("article","plan-tier"),head=el("div","plan-tier-head");head.append(el("strong","",`Palier ${step.tier} · ${fmt(step.goal)} pts`),el("span","plan-tier-state plan-tier-state--"+stateKey,status));box.append(head);
     box.append(el("p","",`${fmt(step.missing)} points manquent après les actions gratuites identifiées.`));
-    if(step.leverPoints)box.append(el("p","",`Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts. Leur coût et leur faisabilité ne sont pas établis.`));
+    if(step.leverPoints)box.append(el("p","","Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts."));
+    appendStepUpgradeCosts(box,upgradeCost);
     for(const spend of step.spends||[])box.append(el("p","row-detail",`${spend.fromStock?"Pris en compte dans le stock connu : ":"Ressource nécessaire : "}${resourcePlanLabel(spend)}`));
     for(const spend of step.shortfall||[])box.append(el("p","row-detail",`À prévoir : ${resourcePlanLabel(spend)}`));
     for(const alternative of step.alternatives||[])box.append(el("p","row-detail",`Alternative : ${resourcePlanLabel(alternative)}`));
