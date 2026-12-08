@@ -148,6 +148,7 @@ try{
   await gearCostDetails.locator("summary").click();
   const manualGearInput=gearCostDetails.locator('input[data-gear-stock-id="MAT_UPGRADE_UNKNOWN"]');
   await manualGearInput.fill("1");
+  await manualGearInput.press("Tab");
   await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
   assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
   assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
