@@ -626,12 +626,12 @@ function stepUpgradeCostAssessment(step,plan){
 }
 function appendStepUpgradeCosts(parent,assessment){
   for(const item of assessment.materials||[])parent.append(el("p","row-detail",`Coût estimé : ${fmt(item.quantity)} · ${item.name}`));
-  if(assessment.status==="unknown"&&assessment.unknownStock?.length)
-    parent.append(el("p","warning",`Stock inconnu pour ${assessment.unknownStock.join(" · ")}; les composants absents ne sont pas traités comme zéro.`));
-  else if(assessment.status==="unknown")
-    parent.append(el("p","warning","Le coût d’au moins une amélioration n’est pas disponible; sa faisabilité reste inconnue."));
-  else if(assessment.status==="short")
+  if(assessment.shortfalls?.length)
     parent.append(el("p","warning","Composants manquants dans le stock synchronisé : "+assessment.shortfalls.map(item=>`${fmt(item.quantity)} ${item.name}`).join(" · ")));
+  if(assessment.unknownStock?.length)
+    parent.append(el("p","warning",`Stock inconnu pour ${assessment.unknownStock.join(" · ")}; les composants absents ne sont pas traités comme zéro.`));
+  if(assessment.status==="unknown"&&!assessment.unknownStock?.length)
+    parent.append(el("p","warning","Le coût d’au moins une amélioration n’est pas disponible; sa faisabilité reste inconnue."));
   else if(assessment.status==="available")
     parent.append(el("p","ok","Les composants d’équipement nécessaires sont présents dans le stock synchronisé."));
 }
