@@ -13,7 +13,7 @@ const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
 const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
 function fmt(value){return value==null?"Données indisponibles":number.format(value);}
@@ -90,6 +90,26 @@ async function ensureUpgradeCosts(levers){
   await Promise.all(pending);
   return true;
 }
+function upgradeMaterialName(itemId){
+  const known=inventoryItemName({item:{id:itemId}},itemId);
+  if(known!=="Ressource à identifier")return known;
+  const ids=[...new Set([...state.upgradeCosts.values()]
+    .filter(cost=>cost?.status==="known")
+    .flatMap(cost=>Array.isArray(cost.costs)?cost.costs.map(item=>item.itemId):[]))].sort();
+  const index=ids.indexOf(itemId);
+  return index>=0?"Composant d’équipement "+(index+1):"Composant d’équipement à identifier";
+}
+function gearStockValue(itemId){
+  if(state.inventory&&Object.hasOwn(state.inventory,itemId)){
+    const quantity=Number(state.inventory[itemId]);
+    return Number.isFinite(quantity)?{quantity,source:"synchronized"}:null;
+  }
+  if(state.manualGearStock.has(itemId)){
+    const quantity=state.manualGearStock.get(itemId);
+    return Number.isSafeInteger(quantity)&&quantity>=0?{quantity,source:"declared"}:null;
+  }
+  return null;
+}
 function appendUpgradeCost(parent,lever){
   if(lever?.kind!=="gearTier")return;
   const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
@@ -97,21 +117,31 @@ function appendUpgradeCost(parent,lever){
   if(cost.status!=="known"){
     parent.append(el("p","warning","Coût d’équipement indisponible ou incomplet; la faisabilité reste inconnue."));return;
   }
-  const details=el("details","upgrade-cost"),summary=el("summary","",`Coût d’équipement connu · ${fmt(cost.costs.length)} composant(s)`);
+  const details=el("details","upgrade-cost"),summary=el("summary","","Coût d’équipement connu · "+fmt(cost.costs.length)+" composant(s)");
   details.append(summary);
-  const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true;
+  const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true,hasManual=false;
   for(const item of cost.costs){
-    const row=el("li","row-detail",`${fmt(item.quantity)} · ${inventoryItemName({item:{id:item.itemId}},item.itemId)}`);
-    list.append(row);
-    const quantity=state.inventory&&Object.hasOwn(state.inventory,item.itemId)?Number(state.inventory[item.itemId]):NaN;
-    if(!Number.isFinite(quantity)){stockKnown=false;continue;}
-    if(quantity<item.quantity)shortfalls.push({name:inventoryItemName({item:{id:item.itemId}},item.itemId),quantity:item.quantity-quantity});
+    const name=upgradeMaterialName(item.itemId);
+    list.append(el("li","row-detail",fmt(item.quantity)+" · "+name));
+    const stock=gearStockValue(item.itemId);
+    if(!stock){
+      stockKnown=false;
+      const label=el("label","row-detail","Stock détenu (saisie temporaire)");
+      const input=el("input","gear-stock-input");input.type="number";input.min="0";input.step="1";
+      input.inputMode="numeric";input.autocomplete="off";input.dataset.gearStockId=item.itemId;
+      input.setAttribute("aria-label",name+" · stock détenu");
+      input.value=state.manualGearStock.has(item.itemId)?String(state.manualGearStock.get(item.itemId)):"";
+      label.append(input);list.append(label);
+      continue;
+    }
+    if(stock.source==="declared")hasManual=true;
+    if(stock.quantity<item.quantity)shortfalls.push({name,quantity:item.quantity-stock.quantity});
   }
   details.append(list);
-  if(!stockKnown)details.append(el("p","row-detail","Stock partiellement inconnu : seuls les composants présents dans l’inventaire synchronisé sont comparés. Un élément absent n’est pas traité comme zéro."));
-  else if(shortfalls.length)details.append(el("p","warning","Composants manquants : "+shortfalls.map(item=>`${fmt(item.quantity)} ${item.name}`).join(" · ")));
-  else details.append(el("p","ok","Tous les composants sont présents dans l’inventaire synchronisé."));
-  if(cost.storedAt&&Number.isFinite(Date.parse(cost.storedAt)))details.append(el("p","row-detail",`Coûts officiels archivés le ${syncDate.format(new Date(cost.storedAt))}.`));
+  if(!stockKnown)details.append(el("p","row-detail","Stock partiellement inconnu : les quantités synchronisées et celles saisies ici sont comparées. La saisie reste en mémoire pendant cette ouverture uniquement; un composant absent n’est jamais ramené à zéro."));
+  else if(shortfalls.length)details.append(el("p","warning","Composants manquants : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
+  else details.append(el("p","ok",hasManual?"Les quantités synchronisées et saisies couvrent les composants.":"Les composants sont présents dans l’inventaire synchronisé."));
+  if(cost.storedAt&&Number.isFinite(Date.parse(cost.storedAt)))details.append(el("p","row-detail","Coûts officiels archivés le "+syncDate.format(new Date(cost.storedAt))+"."));
   parent.append(details);
 }
 function loadLocal(namespace){
@@ -131,7 +161,7 @@ function saveLocal(){
 }
 function clearPersonalState(){
   state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
-  state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();
+  state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.manualGearStock.clear();
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
@@ -596,44 +626,45 @@ function resourcePlanLabel(item){
 function upgradeKindLabel(kind){return ({yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"palier d’équipement",level:"niveau",iso8:"ISO-8"})[kind]||"amélioration du personnage";}
 function stepUpgradeCostAssessment(step,plan){
   let remaining=Number(step.leverPoints)||0;
-  if(remaining<=0)return {status:"none",materials:[],unknownStock:[],shortfalls:[]};
+  if(remaining<=0)return {status:"none",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
   const selected=[];
   for(const lever of plan.levers||[]){
     if(remaining<=0)break;
     selected.push(lever);remaining-=Number(lever.points)||0;
   }
-  if(remaining>0||!selected.length)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[]};
+  if(remaining>0||!selected.length)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
   const materials=new Map();
   for(const lever of selected){
-    if(lever.kind!=="gearTier")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[]};
+    if(lever.kind!=="gearTier")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
     const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
-    if(cost?.status!=="known")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[]};
+    if(cost?.status!=="known")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
     for(const item of cost.costs||[]){
       const current=materials.get(item.itemId)||{itemId:item.itemId,quantity:0};
       current.quantity+=item.quantity;materials.set(item.itemId,current);
     }
   }
-  if(!materials.size)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[]};
-  const unknownStock=[],shortfalls=[];
+  if(!materials.size)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
+  const unknownStock=[],shortfalls=[];let declaredStock=false;
   for(const item of materials.values()){
-    const quantity=state.inventory&&Object.hasOwn(state.inventory,item.itemId)?Number(state.inventory[item.itemId]):NaN;
-    item.name=inventoryItemName({item:{id:item.itemId}},item.itemId);
-    if(!Number.isFinite(quantity)){unknownStock.push(item.name);continue;}
-    if(quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-quantity});
+    const stock=gearStockValue(item.itemId);
+    item.name=upgradeMaterialName(item.itemId);
+    if(!stock){unknownStock.push(item.name);continue;}
+    if(stock.source==="declared")declaredStock=true;
+    if(stock.quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-stock.quantity});
   }
   return {status:unknownStock.length?"unknown":shortfalls.length?"short":"available",
-    materials:[...materials.values()],unknownStock,shortfalls};
+    materials:[...materials.values()],unknownStock,shortfalls,declaredStock};
 }
 function appendStepUpgradeCosts(parent,assessment){
-  for(const item of assessment.materials||[])parent.append(el("p","row-detail",`Coût estimé : ${fmt(item.quantity)} · ${item.name}`));
+  for(const item of assessment.materials||[])parent.append(el("p","row-detail","Coût estimé : "+fmt(item.quantity)+" · "+item.name));
   if(assessment.shortfalls?.length)
-    parent.append(el("p","warning","Composants manquants dans le stock synchronisé : "+assessment.shortfalls.map(item=>`${fmt(item.quantity)} ${item.name}`).join(" · ")));
+    parent.append(el("p","warning",(assessment.declaredStock?"Composants manquants selon le stock connu (synchronisé ou saisi) : ":"Composants manquants dans le stock synchronisé : ")+assessment.shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
   if(assessment.unknownStock?.length)
-    parent.append(el("p","warning",`Stock inconnu pour ${assessment.unknownStock.join(" · ")}; les composants absents ne sont pas traités comme zéro.`));
+    parent.append(el("p","warning","Stock inconnu pour "+assessment.unknownStock.join(" · ")+"; les composants absents ne sont pas traités comme zéro."));
   if(assessment.status==="unknown"&&!assessment.unknownStock?.length)
     parent.append(el("p","warning","Le coût d’au moins une amélioration n’est pas disponible; sa faisabilité reste inconnue."));
   else if(assessment.status==="available")
-    parent.append(el("p","ok","Les composants d’équipement nécessaires sont présents dans le stock synchronisé."));
+    parent.append(el("p","ok",assessment.declaredStock?"Les quantités d’équipement saisies couvrent le coût estimé.":"Les composants d’équipement nécessaires sont présents dans le stock synchronisé."));
 }
 function renderPlan(){
   const target=$("plan-view");target.replaceChildren();const analysis=state.analysis;
@@ -690,7 +721,7 @@ function renderPlan(){
     const potential=!ready&&!stepUnknown&&(needsUnverifiedUpgrades||missingUpgradeMaterials||step.verdict==="need"||step.verdict==="short"||step.spends?.length||step.shortfall?.length);
     const uncovered=Number(step.uncovered||0)>0;
     const stateKey=ready?"ready":uncovered?"unknown":potential?"potential":"unknown";
-    const status=ready?"Atteignable avec les données connues":uncovered?"Points non couverts · action non identifiée":
+    const status=ready?(upgradeCost.declaredStock?"Atteignable selon le stock saisi":"Atteignable avec les données connues"):uncovered?"Points non couverts · action non identifiée":
       needsUnverifiedUpgrades?"Potentiel théorique · coût ou stock d’équipement inconnu":
       missingUpgradeMaterials?"Potentiel · composants d’équipement manquants":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
     const box=el("article","plan-tier"),head=el("div","plan-tier-head");head.append(el("strong","",`Palier ${step.tier} · ${fmt(step.goal)} pts`),el("span","plan-tier-state plan-tier-state--"+stateKey,status));box.append(head);
@@ -1014,6 +1045,14 @@ $("refresh-ledger").addEventListener("click",refreshLedger);
 $("refresh-inventory").addEventListener("click",refreshInventory);
 $("plan-back").addEventListener("click",()=>setTab("events"));
 $("stock-view").addEventListener("input",event=>{const input=event.target.closest("[data-stock-key]");if(input)state.drafts[input.dataset.stockKey]=input.value;});
+document.addEventListener("change",event=>{
+  const input=event.target.closest("[data-gear-stock-id]");if(!input)return;
+  const id=input.dataset.gearStockId,value=input.value.trim();
+  if(!/^(?:0|[1-9]\d*)$/.test(value)||!Number.isSafeInteger(Number(value)))state.manualGearStock.delete(id);
+  else state.manualGearStock.set(id,Number(value));
+  if(state.tab==="plan")renderPlan();
+  else if(state.selectedId)renderSelected();
+});
 $("stock-view").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
   const key=button.dataset.resource;
