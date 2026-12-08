@@ -1051,7 +1051,7 @@ document.addEventListener("change",event=>{
   if(!/^(?:0|[1-9]\d*)$/.test(value)||!Number.isSafeInteger(Number(value)))state.manualGearStock.delete(id);
   else state.manualGearStock.set(id,Number(value));
   if(state.tab==="plan")renderPlan();
-  else if(state.selectedId)renderSelected();
+  else if(state.selectedId)renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),currentAnalysis());
 });
 $("stock-view").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
