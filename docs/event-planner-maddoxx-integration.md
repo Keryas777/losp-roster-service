@@ -445,3 +445,20 @@ La projection de palier exploite maintenant les leviers réellement retenus par 
 - La suite générale « Worker OAuth tests » #966 échoue sur 19 tests. Comparaison des noms d’échec avec le run de référence #952 sur le main de base `d90529c4e19445d55dd2af458679b6f9f5c4d9c0` : 19/19 identiques, aucun nouvel échec. Aucun code OAuth n’est modifié par #242.
 - Les tests de navigateur utilisent des données simulées pour les coûts et stocks; aucune session personnelle ni requête Scopely n’est utilisée.
 - La route reste derrière les contrôles d’accès existants. Aucun scope, consentement, stockage personnel, cron ou collecte ne change. La PR #739 demeure en brouillon.
+
+
+### Faisabilité des coûts d’équipement avec stock temporaire — PR #243 — 8 décembre 2026
+
+Le propriétaire peut maintenant saisir dans le planificateur une quantité de composant d’équipement lorsque l’inventaire synchronisé n’en fournit pas. Le moteur distingue les valeurs synchronisées, les valeurs saisies pour cette ouverture et les valeurs toujours inconnues. Les coûts vérifiés sont comparés au stock explicite; les manques restent visibles et la faisabilité ne devient positive que lorsque chaque quantité requise est connue. Les valeurs synchronisées gardent la priorité.
+
+Les quantités saisies sont uniquement en mémoire dans l’onglet. Elles ne sont ni sauvegardées dans localStorage, ni envoyées à un service, ni écrites dans R2; elles sont effacées au changement de compte. Un composant absent reste inconnu jusqu’à saisie. Les identifiants techniques ne sont pas affichés; les matériaux sans libellé ont un nom de secours stable pendant l’analyse.
+
+- PR #243 fusionnée dans main : `e87a7007d0393865aace9de6a26979f859d6bc92`.
+- Event planner tests #175 / run `47957079228` : réussite.
+- Event planner mobile browsers #185 / run `47957079191` : Chromium et WebKit réussis.
+- Worker OAuth tests #973 / run `47957079295` : 19 échecs, mêmes 19 intitulés que le run précédent #972 / `47956695199`; aucun fichier OAuth n’est modifié.
+- Cloudflare Worker `losp-roster-service` : version #283 `2dde89cb-04da-4cdb-9cc9-48557cae92b4`, déploiement `498c62f9-6ff9-442d-b791-39fb3b317b43`, 100 % du trafic.
+- Comparaison avec la version #282 : 33/33 bindings identiques, migration et routage d’assets inchangés; `EVENT_PLANNER_ENABLED=true`, `PERSONAL_EVENT_LAB_ENABLED=false`, sessions capitaines activées. Le code de l’accès propriétaire et les mécanismes historiques ne sont pas modifiés.
+- La PR #739 reste ouverte en brouillon.
+
+Cette passe ne fait aucun nouvel appel Scopely, ne change aucun scope, consentement, cache personnel, collecte ou cron. La validation CI utilise des inventaires et coûts synthétiques; la vérification réelle des composants proposés reste regroupée avec la prochaine validation fonctionnelle du propriétaire.
