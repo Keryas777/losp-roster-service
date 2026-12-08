@@ -151,6 +151,8 @@ try{
   await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
   assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
   assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
+  const savedGearState=await page.evaluate(()=>JSON.parse(localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64))||"{}"));
+  assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,\x60${browserName} manual gear quantities are not persisted in browser storage\x60);
 
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
