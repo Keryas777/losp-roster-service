@@ -15,6 +15,7 @@ on:
       - "public/event-planner/**"
       - "tests/event-planner/**"
       - "tests/event-planner-api.test.mjs"
+      - "tests/event-planner-upgrade-costs.test.mjs"
       - "tests/event-planner-roster.test.mjs"
       - "tests/event-planner-page.test.mjs"
       - "tests/event-planner.browser.spec.mjs"
@@ -41,6 +42,7 @@ jobs:
         run: >-
           node --test tests/event-planner/*.test.js
           tests/event-planner-api.test.mjs
+          tests/event-planner-upgrade-costs.test.mjs
           tests/event-planner-roster.test.mjs
           tests/event-planner-page.test.mjs
           tests/personal-event-progress.test.mjs

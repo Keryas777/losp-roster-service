@@ -50,6 +50,7 @@ const hiddenEvents=[
 const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,trial,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[trial.id,trial],...hiddenEvents.map(item=>[item.id,item])]);
 const apiCalls=[];
+const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
 const captureScreenshots=process.env.CAPTURE_SCREENSHOTS==="1";
 if(captureScreenshots)await mkdir(resolve("artifacts","planner-tabs"),{recursive:true});
@@ -62,7 +63,8 @@ const server=createServer(async(req,res)=>{
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
   if(pathname.startsWith("/admin/api/event-planner")){
     const params=new URL(req.url,"http://localhost").searchParams,resource=params.get("resource");
-    apiCalls.push({resource,lang:params.get("lang"),itemType:params.get("itemType"),eventId:params.get("eventId"),refresh:params.get("refresh")});
+    if(resource==="upgrade-costs")upgradeCostCalls.push({targets:params.get("targets")});
+    else apiCalls.push({resource,lang:params.get("lang"),itemType:params.get("itemType"),eventId:params.get("eventId"),refresh:params.get("refresh")});
     let body;
     if(resource==="status")body=currentConnected?{status:"connected",storageNamespace:currentNamespace,scopes:["m3p.f.pr.act","m3p.f.pr.ros","m3p.f.pr.inv"]}:{status:"disconnected",reason:"session-revoked"};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
@@ -70,7 +72,8 @@ const server=createServer(async(req,res)=>{
     else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]};
-    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
+    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
+    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const item=privateById.get(params.get("eventId"))||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -94,9 +97,17 @@ const browser=await browserType.launch(launchOptions);
 try{
   await new Promise(resolveListen=>server.listen(0,"127.0.0.1",resolveListen));
   const address=server.address(),context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  const page=await context.newPage(),runtimeErrors=[],consoleErrors=[];
+  const page=await context.newPage(),runtimeErrors=[],consoleErrors=[],upgradeResponses=[];
+  page.on("response",response=>{if(response.url().includes("resource=upgrade-costs"))upgradeResponses.push({status:response.status(),url:response.url()});});
   page.on("pageerror",error=>runtimeErrors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text());});
+  const resourceCatalog=JSON.parse(await readFile(join(root,"data","msf-resource-catalog.json"),"utf8"));
+  resourceCatalog.items.push(
+    {id:"MAT_UPGRADE_TEST",names:{fr:"Composant d’équipement"},group:"gear",priority:false,sortOrder:100},
+    {id:"MAT_UPGRADE_UNKNOWN",names:{fr:"Composant inconnu"},group:"gear",priority:false,sortOrder:101}
+  );
+  await page.route("**/admin/events-planner/data/msf-resource-catalog.json",route=>
+    route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(resourceCatalog)}));
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
     if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"Captain America",nameEn:"Captain America",nameFr:"Captain America",portraitUrl:art,player_Character:true}];
@@ -128,6 +139,11 @@ try{
   assert.equal(await page.getByText("Jalon passé",{exact:true}).count(),0);
   assert.equal(await page.getByText("First S.T.R.I.K.E.",{exact:true}).count(),0);
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
+  await page.waitForTimeout(250);
+  await page.locator("#selected-event").getByText("Coût d’équipement connu",{exact:false}).waitFor();
+  assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
+  assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
+  assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
   assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
@@ -146,7 +162,7 @@ try{
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} filtered event deep links never fetch personal details`);
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
-  const callsBeforeTabChanges=apiCalls.length;
+  const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.getByRole("tab",{name:"Planifier"}).click();
   await page.getByText("Sélectionne un événement pour afficher ton plan.",{exact:true}).waitFor();
@@ -154,6 +170,7 @@ try{
   await page.getByRole("tab",{name:"Mon inventaire"}).click();
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(apiCalls.length,callsBeforeTabChanges,`${browserName} changing tabs does not repeat personal reads`);
+  assert.equal(upgradeCostCalls.length,upgradeCostsBeforeTabChanges,`${browserName} changing tabs does not repeat archived cost reads`);
   await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
   const selectButton=page.locator('button[data-action="select"][data-event-id="planner-test"]');
   await selectButton.scrollIntoViewIfNeeded();
@@ -169,8 +186,12 @@ try{
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
-  await page.getByText("Potentiel théorique · coût des améliorations inconnu",{exact:true}).waitFor();
-  await page.getByText(/Les coûts des améliorations ne sont pas disponibles/).waitFor();
+  await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
+  await page.getByText(/Stock inconnu pour/).waitFor();
+  await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
+  await page.getByText(/Composants manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
+  assert.equal(await page.locator("#plan-view").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the planner");
+  assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the event details");
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} must not mark a tier attainable when the required resource is absent`);
   await page.getByRole("button",{name:"Retour à la fiche"}).click();
