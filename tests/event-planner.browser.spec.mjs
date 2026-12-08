@@ -149,8 +149,8 @@ try{
   const manualGearInput=gearCostDetails.locator('input[data-gear-stock-id="MAT_UPGRADE_UNKNOWN"]');
   await manualGearInput.fill("1");
   await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
-  assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,\x60${browserName} temporary gear stock is used to calculate known shortages\x60);
-  assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,\x60${browserName} raw gear item IDs stay hidden\x60);
+  assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
+  assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
 
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
