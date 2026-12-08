@@ -182,6 +182,7 @@ try{
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
   await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
   await page.getByText(/Stock inconnu pour/).waitFor();
+  console.log("MADOXX_PLAN_COST_DEBUG "+JSON.stringify({planText:await page.locator("#plan-view").innerText(),selectedText:(await page.locator("#selected-event").innerText()).slice(-900),upgradeCostCalls}));
   await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
   await page.getByText(/Composants manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
