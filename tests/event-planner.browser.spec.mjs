@@ -72,8 +72,8 @@ const server=createServer(async(req,res)=>{
     else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]};
-    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3}],storedAt:new Date().toISOString()}))};
-    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
+    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
+    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const item=privateById.get(params.get("eventId"))||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -111,7 +111,8 @@ try{
       {id:"HC",names:{fr:"Noyaux d’énergie"},group:"cores",priority:true,sortOrder:2,categoryLabelFr:"Monnaie"},
       {id:"CONSUMABLE_XPLVL80",names:{fr:"Module d’entraînement N4"},group:"training",priority:true,sortOrder:3,icon:"https://assets.marvelstrikeforce.com/imgs/ICON_CONSUMABLE_XPLVL80_4ae2e7af.png",categoryLabelFr:"Progression"},
       {id:"ISO8-TIER-0-CURRENCY",names:{fr:"Ions P1"},group:"iso8Ions",priority:true,sortOrder:4,categoryLabelFr:"Ions ISO-8"},
-      {id:"ISO8-TIER-1-A-CURRENCY",names:{fr:"Ions P2 niveau 1"},group:"iso8Ions",priority:true,sortOrder:5,categoryLabelFr:"Ions ISO-8"}
+      {id:"ISO8-TIER-1-A-CURRENCY",names:{fr:"Ions P2 niveau 1"},group:"iso8Ions",priority:true,sortOrder:5,categoryLabelFr:"Ions ISO-8"},
+      {id:"MAT_UPGRADE_TEST",names:{fr:"Composant d’équipement"},group:"gear",priority:true,sortOrder:6,categoryLabelFr:"Équipement"}
     ]};}
     else body={characters:{}};
     return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body),headers:{"Access-Control-Allow-Origin":"*"}});
@@ -181,6 +182,8 @@ try{
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
   await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
   await page.getByText(/Stock inconnu pour/).waitFor();
+  await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
+  await page.getByText(/Composants manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} must not mark a tier attainable when the required resource is absent`);
   await page.getByRole("button",{name:"Retour à la fiche"}).click();
