@@ -97,7 +97,8 @@ const browser=await browserType.launch(launchOptions);
 try{
   await new Promise(resolveListen=>server.listen(0,"127.0.0.1",resolveListen));
   const address=server.address(),context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  const page=await context.newPage(),runtimeErrors=[],consoleErrors=[];
+  const page=await context.newPage(),runtimeErrors=[],consoleErrors=[],upgradeResponses=[];
+  page.on("response",response=>{if(response.url().includes("resource=upgrade-costs"))upgradeResponses.push({status:response.status(),url:response.url()});});
   page.on("pageerror",error=>runtimeErrors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text());});
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
@@ -133,7 +134,7 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.waitForTimeout(250);
   const plannerDebugText=await page.locator("#selected-event").innerText();
-  console.log("MADOXX_UPGRADE_COST_DEBUG "+JSON.stringify({upgradeCostCalls,hasUpgradeSection:plannerDebugText.includes("Améliorations possibles"),panelText:plannerDebugText.slice(-1800)}));
+  console.log("MADOXX_UPGRADE_COST_DEBUG "+JSON.stringify({upgradeCostCalls,upgradeResponses,runtimeErrors,consoleErrors,hasUpgradeSection:plannerDebugText.includes("Améliorations possibles"),panelText:plannerDebugText.slice(-1800)}));
   await page.locator("#selected-event").getByText("Coût d’équipement connu",{exact:false}).waitFor();
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
   assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
