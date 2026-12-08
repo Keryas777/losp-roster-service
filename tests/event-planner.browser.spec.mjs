@@ -101,6 +101,13 @@ try{
   page.on("response",response=>{if(response.url().includes("resource=upgrade-costs"))upgradeResponses.push({status:response.status(),url:response.url()});});
   page.on("pageerror",error=>runtimeErrors.push(error.message));
   page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text());});
+  const resourceCatalog=JSON.parse(await readFile(join(root,"data","msf-resource-catalog.json"),"utf8"));
+  resourceCatalog.items.push(
+    {id:"MAT_UPGRADE_TEST",names:{fr:"Composant d’équipement"},group:"gear",priority:false,sortOrder:100},
+    {id:"MAT_UPGRADE_UNKNOWN",names:{fr:"Composant inconnu"},group:"gear",priority:false,sortOrder:101}
+  );
+  await page.route("**/admin/events-planner/data/msf-resource-catalog.json",route=>
+    route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(resourceCatalog)}));
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
     if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"Captain America",nameEn:"Captain America",nameFr:"Captain America",portraitUrl:art,player_Character:true}];
@@ -182,7 +189,6 @@ try{
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
   await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
   await page.getByText(/Stock inconnu pour/).waitFor();
-  console.log("MADOXX_PLAN_COST_DEBUG "+JSON.stringify({planText:await page.locator("#plan-view").innerText(),selectedText:(await page.locator("#selected-event").innerText()).slice(-900),upgradeCostCalls}));
   await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
   await page.getByText(/Composants manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
