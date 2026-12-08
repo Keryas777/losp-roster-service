@@ -710,7 +710,7 @@ function renderPlan(){
     roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000)
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
-  sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Le gain reste théorique tant que le coût et les ressources nécessaires ne sont pas établis."));
+  sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Les coûts vérifiés et les stocks connus sont détaillés lorsqu’ils sont disponibles; les composants manquants restent inconnus."));
   if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
   else{
     const list=el("ul","action-list");
