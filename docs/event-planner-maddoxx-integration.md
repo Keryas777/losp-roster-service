@@ -433,3 +433,15 @@ Le planificateur lit désormais, via la route existante réservée au propriéta
 Le navigateur affiche ces composants dans la fiche d’événement et dans le plan, et compare uniquement les quantités déjà présentes dans l’inventaire personnel chargé. Un composant absent de cet inventaire reste inconnu; le planificateur ne conclut à une pénurie que pour les quantités explicitement connues. Les résultats restent en mémoire pendant la page, sans nouvelle conservation personnelle. La lecture ne fait aucun appel Scopely, aucune écriture R2 et ne demande aucun scope OAuth supplémentaire. Les autres familles d’amélioration ne sont pas encore chiffrées et restent clairement inconnues.
 
 Validation locale avant PR : 203/203 suites Worker et moteur Maddoxx ciblées passent, y compris les contrôles de reçu, d’intégrité, de fraîcheur, de session propriétaire et d’absence d’appel Scopely. Le navigateur Playwright local ne dispose pas du binaire WebKit; la validation Chromium/WebKit est confiée aux workflows GitHub de la PR. La PR #739 reste en brouillon et l’accès Maddoxx reste propriétaire uniquement.
+
+
+### Validation navigateur et comparaison finale — PR #242 — 8 décembre 2026
+
+La projection de palier exploite maintenant les leviers réellement retenus par le plan. Pour les améliorations d’équipement, elle cumule les composants connus et les compare aux seules quantités présentes dans l’inventaire chargé. Elle affiche séparément les quantités connues insuffisantes et les composants dont le stock est inconnu; elle ne marque pas le palier atteignable lorsque le score ou les ressources restent incertains. Les identifiants de composants restent masqués dans la fiche et le plan.
+
+- Head validé avant cette mise à jour documentaire : `da633bf1392af5d1cd0c9f3a6320d381a1d18aea`.
+- GitHub Actions « Event planner tests » #169 : réussite.
+- GitHub Actions « Event planner mobile browsers » #179 : Chromium et WebKit réussis. Les quatre onglets et les scénarios de coût/stock ont été vérifiés; les tests contrôlent l’absence de débordement horizontal à 320, 360, 390 et 430 px.
+- La suite générale « Worker OAuth tests » #966 échoue sur 19 tests. Comparaison des noms d’échec avec le run de référence #952 sur le main de base `d90529c4e19445d55dd2af458679b6f9f5c4d9c0` : 19/19 identiques, aucun nouvel échec. Aucun code OAuth n’est modifié par #242.
+- Les tests de navigateur utilisent des données simulées pour les coûts et stocks; aucune session personnelle ni requête Scopely n’est utilisée.
+- La route reste derrière les contrôles d’accès existants. Aucun scope, consentement, stockage personnel, cron ou collecte ne change. La PR #739 demeure en brouillon.
