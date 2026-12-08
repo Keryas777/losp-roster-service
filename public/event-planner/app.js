@@ -695,7 +695,7 @@ function renderPlan(){
       missingUpgradeMaterials?"Potentiel · composants d’équipement manquants":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
     const box=el("article","plan-tier"),head=el("div","plan-tier-head");head.append(el("strong","",`Palier ${step.tier} · ${fmt(step.goal)} pts`),el("span","plan-tier-state plan-tier-state--"+stateKey,status));box.append(head);
     box.append(el("p","",`${fmt(step.missing)} points manquent après les actions gratuites identifiées.`));
-    if(step.leverPoints)box.append(el("p","","Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts."));
+    if(step.leverPoints)box.append(el("p","",`Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts.`));
     appendStepUpgradeCosts(box,upgradeCost);
     for(const spend of step.spends||[])box.append(el("p","row-detail",`${spend.fromStock?"Pris en compte dans le stock connu : ":"Ressource nécessaire : "}${resourcePlanLabel(spend)}`));
     for(const spend of step.shortfall||[])box.append(el("p","row-detail",`À prévoir : ${resourcePlanLabel(spend)}`));
