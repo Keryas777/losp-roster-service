@@ -13,7 +13,7 @@ const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
 const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestEventId:(()=>{try{return sessionStorage.getItem(DETAIL_BUDGET_KEY)==="1"?"__budget-used__":null;}catch{return null;}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
 function fmt(value){return value==null?"Données indisponibles":number.format(value);}
@@ -152,16 +152,17 @@ function loadLocal(namespace){
     if(Array.isArray(saved.skipped))state.skipped=new Set(saved.skipped.filter(id=>typeof id==="string"));
     if(saved.stock&&typeof saved.stock==="object"&&!Array.isArray(saved.stock))state.stock=saved.stock;
     if(Array.isArray(saved.history))state.history=saved.history.slice(-500);
+    if(["points","steps","efficiency"].includes(saved.recommendationPriority))state.recommendationPriority=saved.recommendationPriority;
   }catch{state.skipped=new Set();state.stock={};state.history=[];}
 }
 function saveLocal(){
   if(!state.storageNamespace||!SESSION_NAMESPACE_RX.test(state.storageNamespace))return;
-  try{localStorage.setItem(STORAGE_KEY+":"+state.storageNamespace,JSON.stringify({skipped:[...state.skipped],stock:state.stock,history:state.history.slice(-500)}));}
+  try{localStorage.setItem(STORAGE_KEY+":"+state.storageNamespace,JSON.stringify({skipped:[...state.skipped],stock:state.stock,history:state.history.slice(-500),recommendationPriority:state.recommendationPriority}));}
   catch{banner("Les réglages locaux ne peuvent pas être enregistrés dans ce navigateur.","warning");}
 }
 function clearPersonalState(){
   state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
-  state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.manualGearStock.clear();
+  state.recommendationPriority="points";state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.manualGearStock.clear();
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
@@ -738,10 +739,13 @@ function renderPlan(){
 
   const shared=sharedUpgradeRecommendations({
     events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
-    roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000)
+    roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
   sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Les coûts vérifiés et les stocks connus sont détaillés lorsqu’ils sont disponibles; les composants manquants restent inconnus."));
+  const priorityLabel=el("label","row-detail","Classer par ");const prioritySelect=el("select","recommendation-priority");prioritySelect.setAttribute("aria-label","Priorité des recommandations partagées");
+  for(const [value,label] of [["points","Plus de points cumulés"],["efficiency","Plus de points par palier"],["steps","Moins de paliers à améliorer"]]){const option=el("option","",label);option.value=value;option.selected=value===state.recommendationPriority;prioritySelect.append(option);}
+  priorityLabel.append(prioritySelect);sharedPanel.append(priorityLabel);
   if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
   else{
     const list=el("ul","action-list");
@@ -1044,6 +1048,11 @@ $("selected-event").addEventListener("click",event=>{
 $("refresh-ledger").addEventListener("click",refreshLedger);
 $("refresh-inventory").addEventListener("click",refreshInventory);
 $("plan-back").addEventListener("click",()=>setTab("events"));
+$("plan-view").addEventListener("change",event=>{
+  const select=event.target.closest(".recommendation-priority");if(!select)return;
+  if(!["points","steps","efficiency"].includes(select.value))return;
+  state.recommendationPriority=select.value;saveLocal();renderPlan();
+});
 $("stock-view").addEventListener("input",event=>{const input=event.target.closest("[data-stock-key]");if(input)state.drafts[input.dataset.stockKey]=input.value;});
 document.addEventListener("change",event=>{
   const input=event.target.closest("[data-gear-stock-id]");if(!input)return;
