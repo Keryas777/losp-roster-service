@@ -152,7 +152,7 @@ function loadLocal(namespace){
     if(Array.isArray(saved.skipped))state.skipped=new Set(saved.skipped.filter(id=>typeof id==="string"));
     if(saved.stock&&typeof saved.stock==="object"&&!Array.isArray(saved.stock))state.stock=saved.stock;
     if(Array.isArray(saved.history))state.history=saved.history.slice(-500);
-    if(["points","steps","efficiency"].includes(saved.recommendationPriority))state.recommendationPriority=saved.recommendationPriority;
+    if(["points","steps","efficiency","feasible"].includes(saved.recommendationPriority))state.recommendationPriority=saved.recommendationPriority;
   }catch{state.skipped=new Set();state.stock={};state.history=[];}
 }
 function saveLocal(){
@@ -739,12 +739,13 @@ function renderPlan(){
 
   const shared=sharedUpgradeRecommendations({
     events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
-    roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority
+    roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority,
+    costs:state.upgradeCosts,stockFor:itemId=>{const stock=gearStockValue(itemId);return stock&&{quantity:stock.quantity};}
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
   sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Les coûts vérifiés et les stocks connus sont détaillés lorsqu’ils sont disponibles; les composants manquants restent inconnus."));
   const priorityLabel=el("label","row-detail","Classer par ");const prioritySelect=el("select","recommendation-priority");prioritySelect.setAttribute("aria-label","Priorité des recommandations partagées");
-  for(const [value,label] of [["points","Plus de points cumulés"],["efficiency","Plus de points par palier"],["steps","Moins de paliers à améliorer"]]){const option=el("option","",label);option.value=value;option.selected=value===state.recommendationPriority;prioritySelect.append(option);}
+  for(const [value,label] of [["points","Plus de points cumulés"],["efficiency","Plus de points par palier"],["steps","Moins de paliers à améliorer"],["feasible","Améliorations faisables d’abord"]]){const option=el("option","",label);option.value=value;option.selected=value===state.recommendationPriority;prioritySelect.append(option);}
   priorityLabel.append(prioritySelect);sharedPanel.append(priorityLabel);
   if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
   else{
@@ -755,6 +756,7 @@ function renderPlan(){
       copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind)} ${item.from} → ${item.to}`));
       copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
       copy.append(el("span","row-detail",item.eventGains.map(event=>`${event.name} : +${fmt(event.points)} pts`).join(" · ")));
+      copy.append(el("span",item.feasibility==="available"?"status status--done":item.feasibility==="short"?"status status--blocked":"status status--unknown",item.feasibility==="available"?"Composants connus suffisants":item.feasibility==="short"?"Composants manquants":"Faisabilité inconnue"));
       appendUpgradeCost(copy,item);
       if(item.kind!=="gearTier")copy.append(el("span","warning","Coût et faisabilité de cette amélioration inconnus."));
       row.append(copy);list.append(row);
@@ -1050,7 +1052,7 @@ $("refresh-inventory").addEventListener("click",refreshInventory);
 $("plan-back").addEventListener("click",()=>setTab("events"));
 $("plan-view").addEventListener("change",event=>{
   const select=event.target.closest(".recommendation-priority");if(!select)return;
-  if(!["points","steps","efficiency"].includes(select.value))return;
+  if(!["points","steps","efficiency","feasible"].includes(select.value))return;
   state.recommendationPriority=select.value;saveLocal();renderPlan();
 });
 $("stock-view").addEventListener("input",event=>{const input=event.target.closest("[data-stock-key]");if(input)state.drafts[input.dataset.stockKey]=input.value;});
