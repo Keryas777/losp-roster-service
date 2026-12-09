@@ -9,6 +9,7 @@ export function assessUpgradeFeasibility({ kind, characterId, from, to, costs = 
   if (cost?.status !== "known" || !Array.isArray(cost.costs) || !cost.costs.length) return "unknown";
   let short = false;
   for (const item of cost.costs) {
+    if (typeof item?.itemId !== "string" || !Number.isSafeInteger(item.quantity) || item.quantity < 0) return "unknown";
     const stock = stockFor(item.itemId);
     if (!stock || !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) return "unknown";
     if (stock.quantity < item.quantity) short = true;
