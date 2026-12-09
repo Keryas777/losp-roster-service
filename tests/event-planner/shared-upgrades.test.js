@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
+import { assessUpgradeFeasibility, sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
 
 const now=1_800_000_000;
 const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:null,traits:[]}];
@@ -50,4 +50,17 @@ test("player priority changes shared recommendation ranking without changing pro
   assert.equal(steps[0].character.id,"CaptainAmerica");
   assert.equal(efficient[0].character.id,"CaptainAmerica");
   assert.deepEqual(steps.map(item=>item.points),points.map(item=>item.points));
+});
+
+test("feasibility ranking distinguishes affordable, short, and unknown upgrade costs",()=>{
+  const costs=new Map([
+    ["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
+    ["Rogue|18|19",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}],
+    ["BlackWidow|19|20",{status:"unknown",costs:[]}],
+  ]);
+  const stockFor=id=>id==="piece-a"?{quantity:4}:id==="piece-b"?{quantity:1}:null;
+  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"CaptainAmerica",from:20,to:21,costs,stockFor}),"available");
+  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"Rogue",from:18,to:19,costs,stockFor}),"short");
+  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"BlackWidow",from:19,to:20,costs,stockFor}),"unknown");
+  assert.equal(assessUpgradeFeasibility({kind:"iso8",characterId:"CaptainAmerica",from:10,to:11,costs,stockFor}),"unknown");
 });

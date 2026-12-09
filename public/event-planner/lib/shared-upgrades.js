@@ -3,9 +3,22 @@ import { isCommandCenterFeeder, isCommandCenterWrapper } from "./command-center.
 
 const cleanName = event => String(event?.name || event?.id || "Événement").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 
+export function assessUpgradeFeasibility({ kind, characterId, from, to, costs = null, stockFor = () => null } = {}) {
+  if (kind !== "gearTier") return "unknown";
+  const cost = costs?.get?.(`${characterId}|${from}|${to}`);
+  if (cost?.status !== "known" || !Array.isArray(cost.costs) || !cost.costs.length) return "unknown";
+  let short = false;
+  for (const item of cost.costs) {
+    const stock = stockFor(item.itemId);
+    if (!stock || !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) return "unknown";
+    if (stock.quantity < item.quantity) short = true;
+  }
+  return short ? "short" : "available";
+}
+
 // Compare already-loaded active event scoring data against the current roster. This is a local projection:
 // it makes no requests, does not persist personal data, and never treats theoretical upgrades as affordable.
-export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points" } = {}) {
+export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points", costs = null, stockFor = () => null } = {}) {
   const analyses = [];
   for (const pair of events) {
     const event = pair?.en;
@@ -49,6 +62,7 @@ export function sharedUpgradeRecommendations({ events = [], roster = [], rosterK
         kind: group.kind,
         from: group.from,
         to: target,
+        feasibility: assessUpgradeFeasibility({ kind: group.kind, characterId: group.character.id, from: group.from, to: target, costs, stockFor }),
         steps: target - group.from,
         points: eventGains.reduce((total, item) => total + item.points, 0),
         eventCount: eventGains.length,
@@ -57,7 +71,8 @@ export function sharedUpgradeRecommendations({ events = [], roster = [], rosterK
       });
     }
   }
-  const rank=(a,b)=>priority==="steps"?a.steps-b.steps||b.points-a.points||b.eventCount-a.eventCount:
+  const rank=(a,b)=>priority==="feasible"?({available:0,unknown:1,short:2}[a.feasibility]-{available:0,unknown:1,short:2}[b.feasibility])||b.points-a.points||b.eventCount-a.eventCount||a.steps-b.steps:
+    priority==="steps"?a.steps-b.steps||b.points-a.points||b.eventCount-a.eventCount:
     priority==="efficiency"?(b.points/Math.max(1,b.steps))-(a.points/Math.max(1,a.steps))||b.points-a.points||a.steps-b.steps:
     b.points-a.points||b.eventCount-a.eventCount||a.steps-b.steps;
   return recommendations.sort((a, b) => rank(a,b) ||
