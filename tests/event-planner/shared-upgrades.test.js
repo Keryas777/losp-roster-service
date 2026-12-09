@@ -40,16 +40,21 @@ test("a single-event upgrade stays in the event plan and is not labeled as share
 });
 
 test("player priority changes shared recommendation ranking without changing projected gains",()=>{
-  const cast=[...characters,{id:"Rogue",nameEn:"Rogue",nameFr:"Malicia",portrait:null,traits:[]}];
-  const team=[...roster,{id:"Rogue",activeYellow:7,activeRed:0,gearTier:18,level:90}];
-  const events=[pair(event("event-21","First Event",21,50)),pair(event("event-22","Second Event",22,100))];
-  const points=sharedUpgradeRecommendations({events,roster:team,characters:cast,now});
-  const steps=sharedUpgradeRecommendations({events,roster:team,characters:cast,now,priority:"steps"});
-  const efficient=sharedUpgradeRecommendations({events,roster:team,characters:cast,now,priority:"efficiency"});
-  assert.equal(points[0].character.id,"CaptainAmerica");
-  assert.equal(steps[0].character.id,"CaptainAmerica");
-  assert.equal(efficient[0].character.id,"CaptainAmerica");
-  assert.deepEqual(steps.map(item=>item.points),points.map(item=>item.points));
+  const events=[
+    pair(event("event-21a","First Event A",21,50)),pair(event("event-21b","First Event B",21,50)),
+    pair(event("event-22a","Second Event A",22,10)),pair(event("event-22b","Second Event B",22,10)),
+  ];
+  const points=sharedUpgradeRecommendations({events,roster,characters,now});
+  const steps=sharedUpgradeRecommendations({events,roster,characters,now,priority:"steps"});
+  const efficient=sharedUpgradeRecommendations({events,roster,characters,now,priority:"efficiency"});
+  assert.deepEqual(points.map(item=>[item.to,item.points]),[[22,120],[21,100]]);
+  assert.deepEqual(steps.map(item=>[item.to,item.points]),[[21,100],[22,120]]);
+  assert.deepEqual(efficient.map(item=>[item.to,item.points]),[[21,100],[22,120]]);
+  const feasible=sharedUpgradeRecommendations({events,roster,characters,now,priority:"feasible",
+    costs:new Map([["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
+      ["CaptainAmerica|20|22",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}]]),
+    stockFor:id=>id==="piece-a"?{quantity:3}:{quantity:1}});
+  assert.deepEqual(feasible.map(item=>[item.to,item.feasibility]),[[21,"available"],[22,"short"]]);
 });
 
 test("feasibility ranking distinguishes affordable, short, and unknown upgrade costs",()=>{
