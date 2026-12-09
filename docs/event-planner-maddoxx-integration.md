@@ -462,3 +462,32 @@ Les quantités saisies sont uniquement en mémoire dans l’onglet. Elles ne son
 - La PR #739 reste ouverte en brouillon.
 
 Cette passe ne fait aucun nouvel appel Scopely, ne change aucun scope, consentement, cache personnel, collecte ou cron. La validation CI utilise des inventaires et coûts synthétiques; la vérification réelle des composants proposés reste regroupée avec la prochaine validation fonctionnelle du propriétaire.
+
+
+### Préférences des recommandations partagées — PR #244 — 9 décembre 2026
+
+Le planificateur permet de classer les améliorations communes aux événements actifs selon les points cumulés, les points par palier d’équipement ou le nombre de paliers à améliorer. Le choix reste dans le réglage local déjà cloisonné par namespace de session. Les gains projetés et les données de roster ne changent pas selon ce tri.
+
+- PR #244 fusionnée dans `main` : `3a991116875e9e68f366e26fa8fe05ae4688d58d`; `main` avant fusion : `5e14ceeb286e0ecba250ed3d0d0bd795db443dcf`.
+- Event planner tests #176 / run `48319073164` : réussite.
+- Event planner mobile browsers #186 / run `48319072785` : Chromium et WebKit réussis.
+- Worker OAuth tests #977 / run `48319610368` : 19 échecs. Les mêmes 19 tests échouaient sur la référence #975 / `47958108768`; aucune modification OAuth.
+- Workflow contrôlé #22 / run `48320366306` : réussite sur le SHA exact.
+- Cloudflare : version #286 `fb35950c-7603-4c5d-91ef-0fe69eae6702`, déploiement `ec4ed44a-f699-4dec-8255-464e4aac6dcd`, 100 % du trafic.
+
+### Faisabilité des améliorations partagées — PR #245 — 9 décembre 2026
+
+Le tri personnalisé propose maintenant « Améliorations faisables d’abord ». Une amélioration d’équipement est classée faisable uniquement quand son coût officiel archivé est complet et que chaque quantité requise est connue dans l’inventaire synchronisé ou la saisie temporaire. Les composants insuffisants sont marqués manquants; un coût, un stock ou une famille d’amélioration non documentés restent inconnus. Le classement ne change ni les gains, ni la projection, ni les conditions d’accès.
+
+La préférence utilise la clé locale existante, séparée par namespace de session. Les saisies d’équipement restent en mémoire uniquement. Aucun nouvel appel Scopely, scope, stockage serveur ou changement d’accès n’a été ajouté.
+
+- PR #245 fusionnée dans `main` : `24ad74ee775dd530b4d3f4701549a11aeeae9965`.
+- Tests locaux ciblés : 74/74; syntaxe JavaScript et `git diff --check` propres.
+- Event planner tests #179 / run `48321641598` : réussite.
+- Event planner mobile browsers #189 / run `48321641567` : Chromium et WebKit réussis.
+- Worker OAuth tests #980 / run `48321641689` : 19 échecs, mêmes intitulés que la référence #975 / `47958108768`; aucun nouvel échec ni changement OAuth.
+- Workflow contrôlé #23 / run `48322132299` : réussite sur le SHA exact.
+- Cloudflare : version #288 `ebb2a7aa-c95b-493c-a550-bfbd98d6c202`, déploiement `125acfa0-c4ea-4923-9ea3-8d7bfc2c17b2`, 100 % du trafic.
+- La PR #739 de `Keryas777/msf` reste ouverte en brouillon à `105d355a2518200aa3e27caf3333e9f666a15f7c`; le planificateur reste réservé au propriétaire.
+
+Prochaine validation groupée sur iPhone : confirmer le sélecteur « Améliorations faisables d’abord », que le coût/stock des leviers réels de « Séquence de défi » est correctement classé, et que les choix de tri restent après rechargement. Les options non-équipement et les stocks absents doivent rester explicitement inconnus. Cette validation ne demande ni authentification, ni nouvelle collecte.
