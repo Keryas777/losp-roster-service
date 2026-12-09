@@ -5,7 +5,7 @@ const cleanName = event => String(event?.name || event?.id || "Événement").rep
 
 // Compare already-loaded active event scoring data against the current roster. This is a local projection:
 // it makes no requests, does not persist personal data, and never treats theoretical upgrades as affordable.
-export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000) } = {}) {
+export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points" } = {}) {
   const analyses = [];
   for (const pair of events) {
     const event = pair?.en;
@@ -57,6 +57,9 @@ export function sharedUpgradeRecommendations({ events = [], roster = [], rosterK
       });
     }
   }
-  return recommendations.sort((a, b) => b.points - a.points || b.eventCount - a.eventCount || a.steps - b.steps ||
+  const rank=(a,b)=>priority==="steps"?a.steps-b.steps||b.points-a.points||b.eventCount-a.eventCount:
+    priority==="efficiency"?(b.points/Math.max(1,b.steps))-(a.points/Math.max(1,a.steps))||b.points-a.points||a.steps-b.steps:
+    b.points-a.points||b.eventCount-a.eventCount||a.steps-b.steps;
+  return recommendations.sort((a, b) => rank(a,b) ||
     String(a.character.name).localeCompare(String(b.character.name))).slice(0, 10);
 }

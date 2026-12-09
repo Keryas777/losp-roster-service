@@ -38,3 +38,16 @@ test("shared upgrade projection ignores expired, future, and command-center wrap
 test("a single-event upgrade stays in the event plan and is not labeled as shared",()=>{
   assert.deepEqual(sharedUpgradeRecommendations({events:[pair(event("one","One",21,50))],roster,characters,now}),[]);
 });
+
+test("player priority changes shared recommendation ranking without changing projected gains",()=>{
+  const cast=[...characters,{id:"Rogue",nameEn:"Rogue",nameFr:"Malicia",portrait:null,traits:[]}];
+  const team=[...roster,{id:"Rogue",activeYellow:7,activeRed:0,gearTier:18,level:90}];
+  const events=[pair(event("event-21","First Event",21,50)),pair(event("event-22","Second Event",22,100))];
+  const points=sharedUpgradeRecommendations({events,roster:team,characters:cast,now});
+  const steps=sharedUpgradeRecommendations({events,roster:team,characters:cast,now,priority:"steps"});
+  const efficient=sharedUpgradeRecommendations({events,roster:team,characters:cast,now,priority:"efficiency"});
+  assert.equal(points[0].character.id,"CaptainAmerica");
+  assert.equal(steps[0].character.id,"CaptainAmerica");
+  assert.equal(efficient[0].character.id,"CaptainAmerica");
+  assert.deepEqual(steps.map(item=>item.points),points.map(item=>item.points));
+});
