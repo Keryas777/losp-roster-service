@@ -347,8 +347,10 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Jalon à vérifier"}).waitFor();
   await page.locator("#selected-event").getByText("Données de calcul des points insuffisantes.",{exact:false}).waitFor();
   await page.locator("#selected-event").getByText("Description détaillée du jalon à vérifier.",{exact:true}).waitFor();
-  await page.locator("#selected-event details.event-source-details > summary").getByText("Paliers et sources de points",{exact:true}).click();
-  await page.locator("#selected-event").getByText("Valeur d’objectif non publiée",{exact:true}).waitFor();
+  const unknownMilestoneDetails=page.locator("#selected-event details.event-source-details");
+  await unknownMilestoneDetails.locator("summary").getByText("Paliers et sources de points",{exact:true}).click();
+  await unknownMilestoneDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
+  await page.locator("#selected-event .event-bracket-details .row-detail").filter({hasText:"Valeur d’objectif non publiée"}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="unknown-milestone-test"&&call.lang==="fr").length,1,
     `${browserName} an unanalysable milestone still loads and presents its source details without inventing a score`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
