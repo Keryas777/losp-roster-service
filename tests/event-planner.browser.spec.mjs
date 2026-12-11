@@ -300,7 +300,8 @@ try{
   await page.locator("#selected-event .cc-parent-summary").getByText(/Points potentiels du poste indisponibles tant qu’un compteur/).waitFor();
   await page.locator("#selected-event .cc-mission-card").getByText(/0\/2 ligne\(s\) terminée\(s\) confirmée\(s\) · 1 progression\(s\) inconnue\(s\)/).waitFor();
   await page.locator("#selected-event .cc-mission-card").getByText("1 objectif(s) faisable(s) sur 2",{exact:false}).waitFor();
-  await page.locator("#selected-event .cc-mission-card").getByText("+5 points de phase",{exact:false}).waitFor();
+  assert.ok(await page.locator("#selected-event .cc-mission-card .cc-line__points").filter({hasText:"+5 points de phase"}).count()>0,
+    `${browserName} feeder reward tiers expose their phase-point values`);
   await page.locator("#selected-event .cc-mission-card").getByText("Connexion quotidienne · Progression inconnue",{exact:false}).waitFor();
   const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["command-feeder","command-wrapper"].includes(call.eventId));
   assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
