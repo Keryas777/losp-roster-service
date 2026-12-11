@@ -333,6 +333,12 @@ function appendEventCardProgress(copy,event){
     const summary=buildCommandCenter(event,feeders,tiersById,now,localizedById),reward=summary.rewards,box=el("span","event-card__progress");
     box.setAttribute("aria-label","Progression personnelle");
     if(reward.points!==null)box.append(el("span","",`Palier ${reward.completedTier===null?"?":fmt(reward.completedTier)}/${reward.tierCount===null?"?":fmt(reward.tierCount)} · ${fmt(reward.points)} pts`));
+    const nextTier=(reward.tiers||[]).find(tier=>tier.reached!==true);
+    if(typeof reward.points==="number"&&Number.isFinite(reward.points)&&typeof nextTier?.goal==="number"&&Number.isFinite(nextTier.goal)&&nextTier.goal>0){
+      const percent=Math.max(0,Math.min(100,Math.round(reward.points/nextTier.goal*100))),track=el("span","event-card__progress-track"),fill=el("span","event-card__progress-bar");
+      track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression du poste de commandement");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");track.setAttribute("aria-valuenow",String(percent));
+      fill.style.width=percent+"%";track.append(fill);box.append(track);
+    }
     if(reward.pointsAvailable!==null&&reward.pointsAvailable>0)box.append(el("span","",`Objectifs en cours : +${fmt(reward.pointsAvailable)} pts${reward.reachableTier!==null?` → palier ${fmt(reward.reachableTier)}`:""}`));
     else if(summary.openLines>0)box.append(el("span","",`${fmt(summary.openLines)} objectif(s) à faire ou vérifier`));
     if(summary.claimableCount>0)box.append(el("span","",`${fmt(summary.claimableCount)} récompense(s) à récupérer`));
