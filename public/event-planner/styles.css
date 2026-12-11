@@ -39,6 +39,10 @@ a{color:var(--planner-blue)}
 .button-secondary{background:var(--panel);color:var(--text);border-color:var(--border)}
 .button:disabled{opacity:.55;cursor:wait}
 .event-list.ev-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+.planner-event-filters{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:thin}
+.planner-event-filters button{flex:0 0 auto;min-height:38px;padding:6px 11px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--muted);font:inherit;font-size:13px;font-weight:720;cursor:pointer}
+.planner-event-filters button[aria-pressed="true"]{border-color:rgba(157,201,255,.55);background:rgba(105,140,185,.22);color:var(--text)}
+.planner-event-filters button:focus-visible{outline:2px solid var(--planner-blue);outline-offset:2px}
 .planner-event-card[aria-current="true"]{border-color:rgba(157,201,255,.62);box-shadow:0 0 0 1px rgba(157,201,255,.12),var(--shadow)}
 .planner-event-card .ev-cover{align-self:stretch;min-height:137px}
 .planner-event-card .ev-card-copy{gap:6px}
@@ -108,6 +112,69 @@ footer a{color:var(--muted)}
 @media(max-width:350px){.planner-tabs.ev-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.planner-tabs .ev-stat{min-height:54px;flex-direction:row}.planner-tabs .ev-stat strong{font-size:16px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
+/* Maddoxx command-center parity: parent rewards and per-series combat plans. */
+.cc-parent-summary{display:grid;gap:6px;margin:.55rem 0;padding:11px;border:1px solid var(--border);border-radius:12px;background:rgba(0,0,0,.14)}
+.cc-parent-summary>strong{font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.cc-parent-tiers{margin:.5rem 0;border:1px solid var(--border);border-radius:11px;padding:9px 11px;background:rgba(0,0,0,.12)}
+.cc-parent-tiers>summary{cursor:pointer;color:var(--text);font-weight:750}
+.cc-parent-tier-list{display:grid;gap:8px;margin:.65rem 0 0;padding-left:22px}
+.cc-parent-tier{padding:8px;border:1px solid var(--border);border-radius:9px;background:var(--panel)}
+.cc-parent-tier>strong,.cc-parent-tier>.row-detail{display:block;overflow-wrap:anywhere}
+.cc-parent-tier>.status{display:inline-block;margin-top:5px}
+.cc-mission-list{display:grid;gap:10px;margin-top:8px}
+.cc-mission-card{min-width:0;padding:11px;border:1px solid var(--border);border-radius:13px;background:rgba(0,0,0,.12)}
+.cc-mission-head{display:flex;align-items:flex-start;justify-content:space-between;gap:7px;flex-wrap:wrap}
+.cc-mission-head>strong{min-width:0;flex:1;overflow-wrap:anywhere;font-size:15px}
+.cc-mission-head>.status{white-space:normal;text-align:right;font-size:11px}
+.cc-mission-card>.row-detail{line-height:1.5}
+.cc-plan-heading{margin:.8rem 0 .4rem;color:var(--text);font-size:13px}
+.cc-plan-action{min-width:0;margin:.4rem 0;padding:9px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.cc-plan-action--blocked{border-color:rgba(255,117,127,.3)}
+.cc-plan-action-head{display:flex;align-items:center;gap:8px;min-width:0}
+.cc-plan-action-head .character-portrait{width:34px;height:34px;flex:0 0 34px;border-radius:8px;object-fit:cover}
+.cc-plan-action-head>strong{min-width:0;flex:1;overflow-wrap:anywhere}
+.cc-plan-action-count{flex:0 0 auto;padding:3px 7px;border-radius:8px;background:var(--panel2);color:var(--text);font-size:11px;font-weight:750;text-align:right}
+.cc-plan-action>.row-detail{line-height:1.5}
+.cc-plan-rewards{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
+.cc-plan-rewards .cc-reward{max-width:100%;overflow-wrap:anywhere}
+.cc-plan-rewards .reward-icon{width:22px;height:22px;object-fit:contain}
+.cc-plan-unknown{margin:.55rem 0;padding:9px 10px;border:1px solid rgba(241,199,123,.25);border-radius:10px;background:rgba(241,199,123,.06)}
+.cc-plan-unknown>summary{cursor:pointer;color:#edd8ad;font-size:12px;font-weight:750}
+.cc-plan-unknown .row-detail{margin:.4rem 0 0;line-height:1.5}
+.cc-open-mission{width:100%;margin-top:8px;white-space:normal}
+.cc-lines{display:grid;gap:6px;list-style:none;margin:.55rem 0;padding:0}
+.cc-line{display:grid;gap:4px;min-width:0;padding:8px;border:1px solid var(--border);border-radius:9px;background:rgba(0,0,0,.14)}
+.cc-line--done{border-color:rgba(115,215,193,.25)}
+.cc-line--unknown{border-color:rgba(241,199,123,.25)}
+.cc-line__text{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;min-width:0}
+.cc-line__label{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.cc-line__label .status{display:inline-block;margin-left:5px}
+.cc-line__progress{color:var(--muted);font-size:12px;white-space:nowrap}
+.cc-line__points{color:var(--planner-green);font-size:12px}
+.event-source-details,.event-data{margin:.55rem 0;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:rgba(0,0,0,.12)}
+.event-source-details>summary,.event-data>summary,.event-bracket-details>summary{cursor:pointer;color:var(--text);font-weight:750}
+.event-source-details h4{margin:.7rem 0 .35rem;font-size:13px}
+.event-data-list{display:grid;gap:5px;list-style:none;margin:.45rem 0;padding:0}
+.event-data-reward,.event-source-line{display:flex;align-items:flex-start;justify-content:space-between;gap:9px;min-width:0;padding:6px;border-radius:8px;background:rgba(0,0,0,.16)}
+.event-data-reward>span,.event-source-line>strong{min-width:0;overflow-wrap:anywhere}
+.event-source-line{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch}
+.event-data-reward>strong{flex:0 0 auto;white-space:nowrap}
+.event-tier-data{display:grid;gap:6px;margin:.45rem 0}
+.event-data-tier{min-width:0;padding:8px;border:1px solid var(--border);border-radius:8px}
+.event-data-tier__head{display:flex;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.event-bracket-details{margin:.5rem 0}
+.event-data-entry{display:grid;grid-template-columns:minmax(95px,.4fr) minmax(0,1fr);gap:8px;padding:4px 0;border-bottom:1px solid var(--border)}
+.event-data-entry:last-child{border-bottom:0}
+.event-data-entry dt{color:var(--muted);overflow-wrap:anywhere}
+.event-data-entry dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.event-data-entry .event-data-list{margin:0}
+.event-player-progress{margin:.6rem 0}
+.event-progress-caps{display:grid;gap:5px;list-style:none;margin:.45rem 0 0;padding:0}
+.event-progress-cap{display:flex;justify-content:space-between;gap:8px;min-width:0;padding:6px;border-bottom:1px solid var(--border)}
+.event-progress-cap>span{min-width:0;overflow-wrap:anywhere}
+@media(min-width:760px){.cc-mission-list{grid-template-columns:repeat(2,minmax(0,1fr))}.cc-mission-card{padding:13px}}
+@media(max-width:390px){.cc-parent-summary{padding:9px}.cc-mission-card{padding:9px}.cc-mission-head{flex-direction:column;align-items:stretch}.cc-mission-head>.status{text-align:left}.cc-plan-action-head{align-items:flex-start;flex-wrap:wrap}.cc-plan-action-count{margin-left:42px;text-align:left}.cc-parent-tier{padding:7px}.cc-line__text{grid-template-columns:minmax(0,1fr)}.cc-line__progress{white-space:normal}.event-data-entry{grid-template-columns:minmax(0,1fr)}}
+
 /* Planner views reuse the public LoSP calendar components from evenements.css. */
 .event-list.ev-groups{display:flex;flex-direction:column;gap:18px}
 .ev-calendar-group{display:flex;flex-direction:column;gap:9px;min-width:0}
@@ -119,6 +186,7 @@ footer a{color:var(--muted)}
 .planner-event-card .ev-card-copy{padding:11px}
 .planner-event-card .ev-card-actions{margin-top:auto;display:flex;align-items:center;gap:10px}
 .planner-event-card .ev-detail-btn{border:0;background:transparent;color:#a6c8ff;font:inherit;font-weight:780;cursor:pointer;padding:8px 2px;text-align:left}
+.ev-completed-tag{display:inline-flex;align-items:center;border:1px solid rgba(115,215,193,.27);border-radius:999px;padding:2px 7px;color:var(--planner-green);font-size:10px;font-weight:750;line-height:1.3}
 .planner-event-card .ev-detail-btn:focus-visible,.planner-back:focus-visible{outline:2px solid #86b9ff;outline-offset:3px}
 .planner-detail[hidden]{display:none}
 .planner-detail{padding:0;overflow:hidden}

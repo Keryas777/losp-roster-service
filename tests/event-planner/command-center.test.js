@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel,
-  isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress
+  buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel,
+  commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress
 } from "../../public/event-planner/lib/command-center.js";
 
 const NOW=1_800_000_000;
@@ -80,4 +80,69 @@ test("period labels follow duration but preserve unknown dates",()=>{
   assert.equal(commandCenterPeriod(feeder("weekly",{startTime:NOW-1,endTime:NOW+7*86400})),"week");
   assert.equal(commandCenterPeriod(feeder("event",{startTime:NOW-1,endTime:NOW+20*86400})),"event");
   assert.equal(commandCenterPeriodLabel(feeder("unknown",{startTime:0,endTime:0})),"Période inconnue");
+});
+
+test("command-center tier details separate parent points from reward objects",()=>{
+  const tiers=commandCenterTiersFromDetail({milestone:{brackets:[{objective:{tiers:{
+    0:{goal:10,rewards:{allOf:[
+      {item:{id:"EVTA_META_TEST",name:"Phase points"},quantity:7},
+      {item:{id:"GOLD",name:"Gold",icon:"https://assets.marvelstrikeforce.com/imgs/gold.png"},quantity:500}
+    ]}},
+    1:{goal:20,rewards:{allOf:[]}}
+  }}}]}});
+  assert.equal(tiers["0"].goal,10);
+  assert.deepEqual(tiers["0"].rewards.map(reward=>reward.id),["EVTA_META_TEST","GOLD"]);
+  assert.deepEqual(tiers["1"].rewards,[]);
+});
+
+test("command-center parent preserves its own score and refuses projections with unknown line progress",()=>{
+  const parent={id:"wrapper",...wrapper,milestone:{brackets:[{objective:{
+    progress:{points:150,completedTier:1,goalTier:3,claimableTiers:[]},
+    tiers:{1:{goal:100},2:{goal:200},3:{goal:300}}
+  }}]}};
+  const daily=feeder("daily",{startTime:NOW-10,endTime:NOW+3600,milestone:{
+    scoring:{cappedScorings:[{cap:10},{cap:20,soFar:10}]},
+    brackets:[{objective:{progress:{points:900,completedTier:4,claimableTiers:[]},tiers:{}}}]
+  }});
+  const tiers={daily:{"0":{goal:1,rewards:[{id:"EVTA_META_DAILY",quantity:5}]},
+    "1":{goal:2,rewards:[{id:"EVTA_META_DAILY",quantity:8}]}}};
+  const result=buildCommandCenter(parent,[daily],tiers,NOW);
+  assert.equal(result.rewards.points,150,"feeder score is not added to parent score");
+  assert.equal(result.rewards.completedTier,1);
+  assert.equal(result.rewards.pointsAvailable,null,"unknown line progress prevents a safe total");
+  assert.equal(result.missions[0].done,0);
+  assert.equal(result.missions[0].unknown,1);
+  assert.equal(result.missions[0].lines[0].soFar,null);
+  assert.equal(result.completed,false);
+});
+
+test("mission plan groups feasible actions, blocked unlocks, unknown progress, and phase-point rewards",()=>{
+  const analysis={supported:true,
+    actions:[
+      {index:0,status:"doable",kind:"fight",mode:"war",subject:{type:"character"},character:{id:"Vision",name:"Vision"},label:"War avec Vision",remaining:4,requirements:{}},
+      {index:1,status:"blocked",kind:"fight",mode:"war",subject:{type:"character"},character:{id:"Crossbones",name:"Crossbones"},label:"War avec Crossbones",remaining:2,requirements:{gearTier:16},reason:{code:"gearTier"}},
+      {index:2,status:"unknown",kind:"fight",mode:"war",label:"Combat inconnu",progressState:"unknown",reason:{code:"progressUnavailable"}}
+    ],
+    groups:[
+      {key:"Vision|war",status:"doable",kind:"fight",mode:"war",character:{id:"Vision",name:"Vision"},actions:[0],fightsLeft:2},
+    ],
+    unparsed:[{source:"capped",index:3,label:"Objectif non interprété",reason:"unknownForm"}]
+  };
+  const mission=feeder("mission",{milestone:{scoring:{cappedScorings:[
+    {rewardTier:1,cap:4,soFar:0},{rewardTier:2,cap:2,soFar:0},
+    {rewardTier:3,cap:1},{rewardTier:4,cap:1}
+  ]}}});
+  const plan=buildMissionPlan({analysis,feeder:mission,tiers:{
+    "0":{rewards:[{id:"EVTA_META_PHASE",quantity:15},{id:"GOLD",name:"Or",quantity:500}]},
+    "1":{rewards:[{id:"EVTA_META_PHASE",quantity:25}]},
+    "2":{rewards:[{id:"EVTA_META_PHASE",quantity:50}]},
+    "3":{rewards:[{id:"EVTA_META_PHASE",quantity:100}]}
+  }});
+  assert.equal(plan.verdict.status,"partial");
+  assert.equal(plan.actions[0].points,15);
+  assert.equal(plan.actions[0].rewards[0].id,"GOLD");
+  assert.equal(plan.unlocks[0].points,25);
+  assert.deepEqual(plan.unknown.map(item=>item.index),[3,2]);
+  assert.equal(plan.verdict.unknown,2);
+  assert.equal(plan.verdict.open,4);
 });

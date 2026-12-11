@@ -27,17 +27,44 @@ const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.miles
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
   startTime:now-3600,endTime:now+86400,
-  milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[]}};
+  milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[{id:"default",objective:{
+    progress:{points:100,completedTier:1,goalTier:2,claimableTiers:[]},tiers:{1:{goal:100},2:{goal:200}}
+  }}]}};
 const commandFeeder={id:"command-feeder",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_feeder"],
   startTime:now-1800,endTime:now+43200,milestone:{type:"solo",scoring:{methods:[],cappedScorings:[
-    {cap:10,soFar:10,methods:[{description:"Play Blitz with Captain America",points:1}]},
-    {cap:10,methods:[{description:"Daily Login",points:1}]}
-  ]},brackets:[{id:"default",objective:{progress:{points:10},tiers:{}}}]}};
+    {cap:10,soFar:2,rewardTier:1,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:1}]},
+    {cap:10,rewardTier:2,methods:[{description:"Daily Login",points:1}]}
+  ]},brackets:[{id:"default",objective:{progress:{points:10,completedTier:1,claimableTiers:[]},tiers:{}}}]}};
+const commandWrapperDetail={...commandWrapper,milestone:{...commandWrapper.milestone,brackets:[{id:"default",objective:{
+  progress:{points:100,completedTier:1,goalTier:2,claimableTiers:[]},tiers:{
+    1:{goal:100,rewards:{allOf:[{item:{id:"EVTA_META_PARENT",name:"Points de phase"},quantity:100},{item:{id:"GOLD",name:"Or"},quantity:1000}]}},
+    2:{goal:200,rewards:{allOf:[]}}
+  }
+}}]}};
+const commandFeederFr={
+  ...commandFeeder,
+  milestone:{
+    ...commandFeeder.milestone,
+    scoring:{...commandFeeder.milestone.scoring,cappedScorings:[
+      {cap:10,soFar:2,rewardTier:1,methods:[{description:"Jouer au Blitz avec Captain America à 7 étoiles jaunes",points:1}]},
+      {cap:10,rewardTier:2,methods:[{description:"Connexion quotidienne",points:1}]}
+    ]},
+    brackets:[{id:"default",objective:{
+      progress:{points:10,completedTier:1,claimableTiers:[]},
+      tiers:{
+        0:{goal:1,rewards:{allOf:[{item:{id:"EVTA_META_DAILY",name:"Points de phase"},quantity:5},{item:{id:"GOLD",name:"Or"},quantity:500}]}},
+        1:{goal:2,rewards:{allOf:[{item:{id:"EVTA_META_DAILY",name:"Points de phase"},quantity:10}]}}
+      }
+    }}]
+  }
+};
 
 const art="https://assets.marvelstrikeforce.com/key_art/PlannerTest.webp";
 const calendarEvent={...enEvent,cardArt:art,popupArt:art};
 const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
+const campaignDetail={...campaign,details:"Une mission événementielle à suivre.",episodic:{...campaign.episodic,
+  rewards:{daily:{description:"Bonus de campagne accessible",quantity:25}}}};
 const trial={id:"trial-test",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
   cardArt:art,popupArt:art,pickYourPoison:{brackets:[{}]}};
 const hiddenEvents=[
@@ -49,6 +76,7 @@ const hiddenEvents=[
 ];
 const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,trial,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[trial.id,trial],...hiddenEvents.map(item=>[item.id,item])]);
+const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail]]);
 const apiCalls=[];
 const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
@@ -69,12 +97,12 @@ const server=createServer(async(req,res)=>{
     if(resource==="status")body=currentConnected?{status:"connected",storageNamespace:currentNamespace,scopes:["m3p.f.pr.act","m3p.f.pr.ros","m3p.f.pr.inv"]}:{status:"disconnected",reason:"session-revoked"};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item)};
+    else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
-    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const item=privateById.get(params.get("eventId"))||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
+    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
   }
@@ -132,7 +160,9 @@ try{
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
-  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} should use only public-calendar eligible current events and fold command-center feeders`);
+  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} current filter uses eligible events and folds command-center feeders`);
+  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
   assert.equal(await page.getByText("Recalculer les relevés Maddoxx",{exact:true}).count(),0);
   assert.equal(await page.getByText("Passe de combat",{exact:true}).count(),0);
@@ -156,7 +186,7 @@ try{
   assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,`${browserName} manual gear quantities are not persisted in browser storage`);
 
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
-  assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} ordinary event selection does not request an unauthorized detail`);
+  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail").map(({eventId,lang})=>({eventId,lang})),[{eventId:"planner-test",lang:"fr"}],`${browserName} opening an ordinary milestone loads its French detail once`);
   assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
   assert.deepEqual(apiCalls.filter(call=>call.resource==="events").map(call=>call.lang).sort(),["en","fr"],`${browserName} loads each event language once`);
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
@@ -168,9 +198,20 @@ try{
   assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
+  await page.locator('[data-event-filter="upcoming"]').click();
+  await page.locator('.planner-event-card[data-event-id="future-test"]').waitFor();
+  assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} upcoming filter shows personal events starting later`);
+  await page.locator('[data-event-filter="past"]').click();
+  await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
+  assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
+  await page.locator('[data-event-filter="all"]').click();
+  assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} all-period filter includes current, upcoming and past events`);
+  await page.locator('[data-event-filter="current"]').click();
+  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} can return to the current-event list`);
+  const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail").length,0,`${browserName} filtered event deep links never fetch personal details`);
+  assert.equal(apiCalls.filter(call=>call.resource==="detail").length,detailCallsBeforeFilteredLink,`${browserName} filtered event deep links never fetch personal details`);
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
   const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
@@ -237,22 +278,33 @@ try{
   await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
   await page.getByRole("heading",{name:"Séries d’objectifs en cours"}).waitFor();
-  await page.getByText("Progression confirmée",{exact:true}).waitFor();
-  await page.getByText("Progression personnelle : 10 points",{exact:false}).waitFor();
-  await page.getByText("Compteurs connus : 1/2",{exact:false}).waitFor();
-  await page.getByText("Elle n’est pas additionnée au poste parent.",{exact:false}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="command-feeder").length,0,
-    `${browserName} showing command-center feeders reuses the existing event list without requesting feeder details`);
+  await page.locator("#selected-event .cc-parent-summary").getByText("100 points de phase",{exact:false}).waitFor();
+  await page.locator("#selected-event .cc-parent-summary").getByText(/Points potentiels du poste indisponibles tant qu’un compteur/).waitFor();
+  await page.locator("#selected-event .cc-mission-card").getByText(/0\/2 ligne\(s\) terminée\(s\) confirmée\(s\) · 1 progression\(s\) inconnue\(s\)/).waitFor();
+  await page.locator("#selected-event .cc-mission-card").getByText("1 objectif(s) faisable(s) sur 2",{exact:false}).waitFor();
+  await page.locator("#selected-event .cc-mission-card").getByText("+5 points de phase",{exact:false}).waitFor();
+  await page.locator("#selected-event .cc-mission-card").getByText("Connexion quotidienne · Progression inconnue",{exact:false}).waitFor();
+  const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["command-feeder","command-wrapper"].includes(call.eventId));
+  assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
+    [{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} opening the parent loads only its missing parent and active feeder reward details`);
   await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
-  const detailCalls=apiCalls.filter(call=>call.resource==="detail");
-  assert.deepEqual(detailCalls.map(({eventId,lang})=>({eventId,lang})),[{eventId:"command-feeder",lang:"fr"}],`${browserName} a single selected command-center series uses one French detail request`);
+  const detailCalls=commandDetails();
+  assert.deepEqual(detailCalls.map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
+    [{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
   await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail").length,1,`${browserName} reopening the same command-center series does not request details again`);
+  assert.equal(commandDetails().length,2,`${browserName} reopening the same command-center series does not request details again`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await checkMobileWidths("Poste de commandement");await capture("poste-commandement");
+  await page.locator('button[data-action="select"][data-event-id="campaign-test"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Campagne de test"}).waitFor();
+  await page.locator("#selected-event details.event-data > summary").getByText("Détails de l’événement",{exact:true}).click();
+  await page.locator("#selected-event").getByText("Bonus de campagne accessible",{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="campaign-test"&&call.lang==="fr").length,1,
+    `${browserName} a selected episodic event loads and presents its original nested data once`);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.getByRole("tab",{name:"Objectifs"}).click();
@@ -365,7 +417,12 @@ try{
   assert.equal(await page.getByText(/event-list-unavailable|\/player\/v1\/events/).count(),0);
   assert.ok(apiCalls.some(call=>call.resource==="roster"));
   assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"&&call.lang==="fr"));
-  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail").map(call=>({eventId:call.eventId,lang:call.lang})),[{eventId:"command-feeder",lang:"fr"}]);
+  const finalDetailCounts=Object.entries(apiCalls.filter(call=>call.resource==="detail").reduce((counts,call)=>{
+    counts[call.eventId]=(counts[call.eventId]||0)+1;return counts;
+  },{})).sort(([a],[b])=>a.localeCompare(b));
+  assert.deepEqual(finalDetailCounts,[
+    ["campaign-test",1],["command-feeder",1],["command-wrapper",1],["planner-test",3]
+  ],`${browserName} ordinary event and command-center details are requested only after selection and are reused within a page`);
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);

@@ -1,5 +1,6 @@
 // Fonctions pures de regroupement des séries du poste de commandement.
 // Les événements sont déjà chargés par le parcours Maddoxx existant; ce module ne déclenche aucun appel réseau.
+import { buildCombatPlan } from "./combat-plan.js";
 const WRAPPER_HINT = "lohub_wrapper";
 const FEEDER_HINT = "lohub_feeder";
 const DAY_SECONDS = 24 * 60 * 60;
@@ -82,5 +83,176 @@ export function summarizeFeederProgress(event) {
     total: states.length,
     known,
     completed,
+  };
+}
+
+const finiteNonNegative = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const objectiveOf = event => (event?.milestone?.brackets || [])
+  .find(row => row?.objective && typeof row.objective === "object")?.objective || null;
+const progressOf = event => {
+  const objective = objectiveOf(event);
+  const progress = objective?.progress || objective?.contribution;
+  return progress && typeof progress === "object" && !Array.isArray(progress) ? progress : null;
+};
+const validRewardList = tier => {
+  const list = tier?.rewards?.allOf || tier?.rewards?.anyOf;
+  return Array.isArray(list) ? list : null;
+};
+
+// Reprend les récompenses complètes des fiches originales de Maddoxx. Les clés
+// EVTA_META_* sont des points vers l’événement parent; les autres sont des objets.
+export function commandCenterTiersFromDetail(detail) {
+  const objective = objectiveOf(detail);
+  if (!objective?.tiers || typeof objective.tiers !== "object" || Array.isArray(objective.tiers)) return null;
+  return Object.fromEntries(Object.entries(objective.tiers).map(([tierId, tier]) => [tierId, {
+    goal: finiteNonNegative(tier?.goal) ? tier.goal : null,
+    rewards: validRewardList(tier)?.map(row => {
+      const item = row?.item && typeof row.item === "object" ? row.item : row;
+      const id = typeof item?.id === "string" ? item.id : null;
+      return id ? { id, name: typeof item.name === "string" ? item.name : null,
+        icon: typeof item.icon === "string" ? item.icon : null,
+        quantity: finiteNonNegative(row?.quantity) ? row.quantity : null } : null;
+    }).filter(Boolean) ?? null,
+  }]));
+}
+
+export function splitCommandCenterRewards(tier) {
+  if (!tier || !Array.isArray(tier.rewards)) return { points: null, items: null };
+  const meta = tier.rewards.filter(reward => reward.id.startsWith("EVTA_META_"));
+  const items = tier.rewards.filter(reward => !reward.id.startsWith("EVTA_META_"));
+  const points = meta.every(reward => finiteNonNegative(reward.quantity))
+    ? meta.reduce((total, reward) => total + reward.quantity, 0) : null;
+  return { points, items };
+}
+
+// Port pur de command-center-plan.service.js. Une progression manquante reste
+// inconnue; l’analyse des lignes utilise le même moteur de Maddoxx que les phases.
+export function buildMissionPlan({ analysis, feeder, tiers = null }) {
+  const empty = { status: "unknown", open: 0, doable: 0, blocked: 0, resource: 0, unknown: 0, fights: 0, points: null };
+  if (!analysis?.supported) return { verdict: empty, actions: [], unlocks: [], unknown: [] };
+  const capped = feeder?.milestone?.scoring?.cappedScorings || [];
+  const plan = buildCombatPlan(analysis, {
+    lineValue: tiers ? action => {
+      const rewardTier = Number(capped[action.index]?.rewardTier);
+      return splitCommandCenterRewards(tiers[String(rewardTier - 1)]);
+    } : null,
+    isUnparsedDone: entry => {
+      const row = capped[entry.index];
+      return finiteNonNegative(row?.cap) && row.cap > 0 && finiteNonNegative(row?.soFar) && row.soFar >= row.cap;
+    },
+  });
+  const feasible = plan.totals.doable + plan.totals.resource;
+  const status = plan.totals.open === 0 ? "done" : feasible === plan.totals.open ? "all" : feasible === 0 ? "none" : "partial";
+  return { verdict: { status, ...plan.totals }, actions: plan.actions, unlocks: plan.unlocks, unknown: plan.unknown };
+}
+
+function missionOf(feeder, tiers, feederFr = null) {
+  const progress = progressOf(feeder);
+  const claimableKnown = Array.isArray(progress?.claimableTiers) || Array.isArray(progress?.claimableTiersPremium);
+  const claimable = new Set([
+    ...(Array.isArray(progress?.claimableTiers) ? progress.claimableTiers : []),
+    ...(Array.isArray(progress?.claimableTiersPremium) ? progress.claimableTiersPremium : []),
+  ].filter(finiteNonNegative).map(Number));
+  const scoring = feeder?.milestone?.scoring?.cappedScorings;
+  const rawLines = Array.isArray(scoring) ? scoring : [];
+  const lines = rawLines.map((entry, index) => {
+    const cap = finiteNonNegative(entry?.cap) && entry.cap > 0 ? entry.cap : null;
+    const soFar = finiteNonNegative(entry?.soFar) ? entry.soFar : null;
+    const rewardTier = finiteNonNegative(entry?.rewardTier) ? entry.rewardTier - 1 : null;
+    const tier = tiers && rewardTier !== null ? tiers[String(rewardTier)] : null;
+    const reward = splitCommandCenterRewards(tier);
+    return {
+      index,
+      label: (feederFr?.milestone?.scoring?.cappedScorings?.[index]?.methods || entry?.methods || [])
+        .map(method => String(method?.description || "").replace(/<[^>]*>/g, "").trim()).filter(Boolean).join(" / "),
+      soFar,
+      cap,
+      done: cap !== null && soFar !== null && soFar >= cap,
+      progressKnown: cap !== null && soFar !== null,
+      claimable: rewardTier === null || !claimableKnown ? null : claimable.has(rewardTier),
+      premium: Boolean(entry?.isPremium),
+      points: reward.points,
+      rewards: reward.items,
+    };
+  });
+  const lineStatus = lines.length === 0 || lines.every(line => !line.progressKnown) ? "unknown"
+    : lines.some(line => !line.progressKnown) ? "partial"
+    : lines.every(line => line.done) ? "complete-lines" : "open-lines";
+  const objectivePoints = finiteNonNegative(progress?.points) ? progress.points : null;
+  const offset = finiteNonNegative(progress?.completionOffset) ? progress.completionOffset : 0;
+  const completedTier = finiteNonNegative(progress?.completedTier) ? progress.completedTier + offset : null;
+  const claimableTiers = Array.isArray(progress?.claimableTiers)
+    ? progress.claimableTiers.filter(finiteNonNegative).map(tier => tier + offset) : null;
+  const ordered = [...lines.filter(line => !line.done), ...lines.filter(line => line.done)];
+  return {
+    id: String(feeder.id),
+    period: commandCenterPeriod(feeder),
+    startTime: Number.isFinite(Number(feeder.startTime)) ? Number(feeder.startTime) : null,
+    endTime: Number.isFinite(Number(feeder.endTime)) ? Number(feeder.endTime) : null,
+    done: lines.filter(line => line.done).length,
+    total: lines.length,
+    unknown: lines.filter(line => !line.progressKnown).length,
+    claimable: claimableKnown ? lines.filter(line => line.claimable === true).length : null,
+    claimableKnown,
+    objectivePoints,
+    completedTier,
+    claimableTiers,
+    nextTier: summarizeFeederProgress(feeder).nextTier,
+    lineStatus,
+    lines: ordered,
+  };
+}
+
+// Résumé parent du poste, avec les feeders quotidiens/hebdomadaires et les
+// récompenses. Il ne mélange jamais les compteurs d'une série avec le score parent.
+export function buildCommandCenter(wrapper, feeders, tiersById = {}, nowSeconds = Date.now() / 1000, localizedById = {}) {
+  const progress = progressOf(wrapper);
+  const wrapperTiers = tiersById?.[wrapper?.id] || commandCenterTiersFromDetail(wrapper);
+  const tiers = wrapperTiers ? Object.entries(wrapperTiers)
+    .map(([tier, value]) => ({ tier: Number(tier), goal: value.goal, rewards: value.rewards }))
+    .filter(tier => Number.isFinite(tier.tier))
+    .sort((a, b) => a.tier - b.tier) : [];
+  const points = finiteNonNegative(progress?.points) ? progress.points : null;
+  const completedTier = finiteNonNegative(progress?.completedTier) ? progress.completedTier : null;
+  const missions = (Array.isArray(feeders) ? feeders : [])
+    .filter(feeder => Number(feeder?.startTime) <= nowSeconds && Number(feeder?.endTime) > nowSeconds)
+    .map(feeder => missionOf(feeder, tiersById?.[feeder.id] || commandCenterTiersFromDetail(feeder), localizedById?.[feeder.id]))
+    .sort((a, b) => Number(a.done === a.total && a.unknown === 0) - Number(b.done === b.total && b.unknown === 0) ||
+      PERIOD_ORDER[a.period] - PERIOD_ORDER[b.period] || (a.endTime ?? Infinity) - (b.endTime ?? Infinity));
+  const openLines = missions.flatMap(mission => mission.lines.filter(line => !line.done));
+  const canProject = openLines.every(line => line.progressKnown && typeof line.points === "number" && Number.isFinite(line.points));
+  const pointsAvailable = canProject ? openLines.reduce((total, line) => total + line.points, 0) : null;
+  const tierFor = value => tiers.filter(tier => finiteNonNegative(tier.goal) && tier.goal <= value)
+    .reduce((best, tier) => Math.max(best, tier.tier), 0);
+  const goalTier = finiteNonNegative(progress?.goalTier) ? progress.goalTier : null;
+  const tierCount = tiers.length || goalTier || null;
+  const claimableKnown = Array.isArray(progress?.claimableTiers) || Array.isArray(progress?.claimableTiersPremium);
+  const claimableTiers = new Set([
+    ...(Array.isArray(progress?.claimableTiers) ? progress.claimableTiers : []),
+    ...(Array.isArray(progress?.claimableTiersPremium) ? progress.claimableTiersPremium : []),
+  ].filter(finiteNonNegative));
+  const missionClaimablesKnown = missions.every(mission => mission.claimableKnown);
+  const claimableCount = claimableKnown && missionClaimablesKnown
+    ? claimableTiers.size + missions.reduce((total, mission) => total + (mission.claimable || 0), 0) : null;
+  const rewardsDone = tierCount !== null && completedTier !== null && completedTier >= tierCount;
+  const allLineProgressKnown = missions.every(mission => mission.unknown === 0);
+  return {
+    rewards: {
+      points,
+      completedTier,
+      tierCount,
+      claimable: claimableKnown ? claimableTiers.size > 0 : null,
+      tiers: tiers.map(tier => ({
+        ...tier,
+        reached: completedTier === null ? null : tier.tier <= completedTier,
+        claimable: claimableKnown ? claimableTiers.has(tier.tier) : null,
+      })),
+      pointsAvailable,
+      reachableTier: points !== null && pointsAvailable !== null && tiers.length ? tierFor(points + pointsAvailable) : null,
+    },
+    missions,
+    openLines: openLines.length,
+    claimableCount,
+    completed: claimableCount === 0 && rewardsDone && openLines.length === 0 && allLineProgressKnown,
   };
 }
