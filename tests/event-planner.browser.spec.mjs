@@ -460,12 +460,13 @@ try{
     counts[call.eventId]=(counts[call.eventId]||0)+1;return counts;
   },{})).sort(([a],[b])=>a.localeCompare(b));
   assert.deepEqual(finalDetailCounts,[
-    ["campaign-test",1],["command-feeder",1],["command-wrapper",1],["planner-test",3]
+    ["blitz-test",1],["campaign-test",1],["command-feeder",1],["command-wrapper",1],
+    ["tower-test",1],["unknown-milestone-test",1],["planner-test",3]
   ],`${browserName} ordinary event and command-center details are requested only after selection and are reused within a page`);
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
-  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:3,apiCalls:apiCalls.length,mobileViewport:width}));
+  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:7,apiCalls:apiCalls.length,mobileViewport:width}));
   await context.close();
 }finally{
   await browser.close();
