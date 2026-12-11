@@ -357,7 +357,9 @@ try{
   await page.locator('button[data-action="select"][data-event-id="unknown-milestone-test"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Jalon à vérifier"}).waitFor();
   await page.locator("#selected-event").getByText("Données de calcul des points insuffisantes.",{exact:false}).waitFor();
-  await page.locator("#selected-event").getByText("Description détaillée du jalon à vérifier.",{exact:true}).waitFor();
+  const unknownEventDescription=page.locator("#selected-event details.event-description");
+  await unknownEventDescription.locator("summary").click();
+  await unknownEventDescription.getByText("Description détaillée du jalon à vérifier.",{exact:true}).waitFor();
   const unknownMilestoneDetails=page.locator("#selected-event details.event-source-details");
   await unknownMilestoneDetails.locator("summary").getByText("Paliers et sources de points",{exact:true}).click();
   await unknownMilestoneDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
