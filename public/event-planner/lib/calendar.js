@@ -166,8 +166,12 @@ export function mergeCalendarEvent(catalogEvent,personalEvent){
     return result;
   };
   const result=merge(catalogEvent,personalEvent);
-  for(const key of ["cardArt","popupArt","hubArt","icon","locationHints","episodic"])
+  for(const key of ["cardArt","popupArt","hubArt","icon","locationHints"])
     if(catalogEvent[key]!=null&&(!Array.isArray(catalogEvent[key])||catalogEvent[key].length))result[key]=catalogEvent[key];
+  if(catalogEvent.episodic&&result.episodic&&typeof catalogEvent.episodic==="object"&&typeof result.episodic==="object"){
+    result.episodic={...result.episodic};
+    for(const key of ["type","ids"])if(catalogEvent.episodic[key]!=null)result.episodic[key]=catalogEvent.episodic[key];
+  }
   return result;
 }
 export const calendarGroups=GAME_GROUPS;
