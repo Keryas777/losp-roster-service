@@ -65,6 +65,20 @@ const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",start
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
 const campaignDetail={...campaign,details:"Une mission événementielle à suivre.",episodic:{...campaign.episodic,
   rewards:{daily:{description:"Bonus de campagne accessible",quantity:25}}}};
+const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-1200,endTime:now+2*86400,
+  blitz:{
+    scoring:{description:"Règles de classement du Blitz",methods:[{description:"Obtenir des points de Blitz",points:1}],cappedScorings:[
+      {cap:10,rewardTier:1,methods:[{description:"Jouer au Blitz avec Captain America",points:1}]}
+    ]},
+    brackets:[{id:"default",objective:{tiers:{1:{goal:10,rewards:{allOf:[
+      {item:{id:"BLITZ_TEST_REWARD",name:"Récompense du Blitz"},quantity:1}
+    ]}}}}}]
+  }};
+const tower={id:"tower-test",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
+const towerDetail={...tower,details:"Étages et récompenses de la tour.",tower:{floors:[{level:1,reward:"Récompense du premier étage"}]}};
+const unknownMilestone={id:"unknown-milestone-test",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,
+  milestone:{brackets:[{id:"default",objective:{progress:{},unpublishedValue:"Valeur d’objectif non publiée"}}]}};
+const unknownMilestoneDetail={...unknownMilestone,details:"Description détaillée du jalon à vérifier."};
 const trial={id:"trial-test",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
   cardArt:art,popupArt:art,pickYourPoison:{brackets:[{}]}};
 const hiddenEvents=[
@@ -74,9 +88,9 @@ const hiddenEvents=[
   {...calendarEvent,id:"onboarding-test",name:"First S.T.R.I.K.E."},
   {...calendarEvent,id:"feeder-test",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
 ];
-const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,trial,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
-const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[trial.id,trial],...hiddenEvents.map(item=>[item.id,item])]);
-const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail]]);
+const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
+const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],...hiddenEvents.map(item=>[item.id,item])]);
+const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail],[tower.id,towerDetail],[unknownMilestone.id,unknownMilestoneDetail]]);
 const apiCalls=[];
 const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
@@ -160,7 +174,7 @@ try{
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
-  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} current filter uses eligible events and folds command-center feeders`);
+  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} current filter uses eligible events and folds command-center feeders`);
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
@@ -205,9 +219,9 @@ try{
   await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
   assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
   await page.locator('[data-event-filter="all"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} all-period filter includes current, upcoming and past events`);
+  assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} all-period filter includes current, upcoming and past events`);
   await page.locator('[data-event-filter="current"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} can return to the current-event list`);
+  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} can return to the current-event list`);
   const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
@@ -257,7 +271,7 @@ try{
   await page.locator(".skipped-wrap summary").click();
   await page.locator("#skipped-list").getByText("Campagne de test").waitFor();
   await page.locator('#skipped-list button[data-action="restore"][data-event-id="campaign-test"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),4,`${browserName} skipped event restored with one grouped command-center wrapper`);
+  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} skipped event restored with one grouped command-center wrapper`);
   const widthChecks={};
   const checkMobileWidths=async tabName=>{
     widthChecks[tabName]=[];
@@ -304,6 +318,31 @@ try{
   await page.locator("#selected-event").getByText("Bonus de campagne accessible",{exact:true}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="campaign-test"&&call.lang==="fr").length,1,
     `${browserName} a selected episodic event loads and presents its original nested data once`);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator('button[data-action="select"][data-event-id="blitz-test"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Blitz de test"}).waitFor();
+  const blitzDetails=page.locator("#selected-event details.event-source-details");
+  await blitzDetails.locator("summary").getByText("Paliers et classements du Blitz",{exact:true}).click();
+  await blitzDetails.getByText("Récompense du Blitz",{exact:true}).waitFor();
+  await blitzDetails.getByText("Progression inconnue",{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="blitz-test"&&call.lang==="fr").length,1,
+    `${browserName} a selected Blitz loads its original scoring and reward details once`);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator('button[data-action="select"][data-event-id="tower-test"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Tour de test"}).waitFor();
+  await page.locator("#selected-event details.event-data > summary").getByText("Détails de la tour",{exact:true}).click();
+  await page.locator("#selected-event").getByText("Récompense du premier étage",{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="tower-test"&&call.lang==="fr").length,1,
+    `${browserName} a selected tower loads and presents its original nested data once`);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator('button[data-action="select"][data-event-id="unknown-milestone-test"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Jalon à vérifier"}).waitFor();
+  await page.locator("#selected-event").getByText("Données de calcul des points insuffisantes.",{exact:false}).waitFor();
+  await page.locator("#selected-event").getByText("Description détaillée du jalon à vérifier.",{exact:true}).waitFor();
+  await page.locator("#selected-event details.event-source-details > summary").getByText("Paliers et sources de points",{exact:true}).click();
+  await page.locator("#selected-event").getByText("Valeur d’objectif non publiée",{exact:true}).waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="unknown-milestone-test"&&call.lang==="fr").length,1,
+    `${browserName} an unanalysable milestone still loads and presents its source details without inventing a score`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
