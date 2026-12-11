@@ -11,17 +11,18 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
+  details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:["test_event_hub"],
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50}],cappedScorings:[
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
     {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]}
-  ]},brackets:[{id:"default",objective:{progress:{points:10,completedTier:1,claimableTiers:[]},tiers:{
+  ]},brackets:[{id:"default",objective:{progress:{points:10,goal:20,completedTier:1,goalTier:2,rank:128,claimableTiers:[]},tiers:{
     1:{goal:10,rewards:{allOf:[]}},2:{goal:20,rewards:{allOf:[]}}
   }}}]}};
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
-const frEvent={...enEvent,name:"Événement de test",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
+const frEvent={...enEvent,name:"Événement de test",details:"<color=#ffffff>Détails principaux</color>",popupDetails:"Détails contextuels",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
   methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
@@ -250,6 +251,16 @@ try{
   await page.locator("#selected-event").getByText("Terminé confirmé").first().waitFor();
   await page.locator("#selected-event").getByText("Faisable gratuitement").first().waitFor();
   await page.locator("#selected-event").getByText(/Objectif associé au Passe Premium/).first().waitFor();
+  await page.locator("#selected-event").getByText("Palier visé : 2",{exact:true}).first().waitFor();
+  await page.locator("#selected-event").getByText("Classement : #128",{exact:true}).first().waitFor();
+  await page.locator("#selected-event").getByText("Emplacements : test_event_hub",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText("Récompenses réclamables dans le jeu.",{exact:true}).waitFor();
+  const eventDescription=page.locator("#selected-event details.event-description");
+  await eventDescription.locator("summary").click();
+  await eventDescription.getByText("Détails principaux",{exact:true}).waitFor();
+  await eventDescription.getByText("Détails contextuels",{exact:true}).waitFor();
+  await page.locator("#selected-event .event-uncapped-sources").getByText("Sources de points sans plafond",{exact:true}).waitFor();
+  await page.locator("#selected-event .event-uncapped-sources").getByText("+50 pts",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
