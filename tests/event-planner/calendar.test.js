@@ -46,14 +46,19 @@ test("the public eligibility snapshot is applied only to command events",()=>{
   assert.deepEqual(groups.command.map(event=>event.id),["allowed"]);
 });
 
-test("personal fields enrich a curated card while public artwork and placement remain authoritative",()=>{
-  const catalog=base("planner-id",{name:"Public name",locationHints:["lohub_wrapper"],cardArt:ART});
-  const personal={...base("planner-id",{name:"Private localized name",locationHints:["lohub_feeder"],cardArt:"https://invalid.test/cover.webp"}),
+test("personal details enrich a curated card while public artwork and placement remain authoritative",()=>{
+  const catalog=base("planner-id",{name:"Public name",locationHints:["lohub_wrapper"],cardArt:ART,
+    episodic:{type:"eventCampaign",ids:["public-campaign"]}});
+  const personal={...base("planner-id",{name:"Private localized name",locationHints:["lohub_feeder"],cardArt:"https://invalid.test/cover.webp",
+    episodic:{type:"personal-campaign",ids:["private-campaign"],rewards:{daily:{description:"Bonus reçu"}}}}),
     milestone:{brackets:[{objective:{progress:{points:125}}}]}};
   const merged=mergeCalendarEvent(catalog,personal);
   assert.equal(merged.name,"Private localized name");
   assert.equal(merged.cardArt,ART);
   assert.deepEqual(merged.locationHints,["lohub_wrapper"]);
+  assert.equal(merged.episodic.type,"eventCampaign");
+  assert.deepEqual(merged.episodic.ids,["public-campaign"]);
+  assert.equal(merged.episodic.rewards.daily.description,"Bonus reçu");
   assert.equal(merged.milestone.brackets[0].objective.progress.points,125);
 });
 
