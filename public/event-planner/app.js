@@ -24,6 +24,31 @@ function getEvent(id,language="en"){return (language==="en"?state.eventsEn:state
 function milestoneObjective(event){return event?.milestone?.brackets?.find(row=>row?.objective)?.objective||null;}
 function stripTags(value){return String(value??"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim();}
 function displayName(event){return stripTags(event?.name)||"Événement sans titre";}
+function relativeDuration(seconds){
+  const totalMinutes=Math.max(0,Math.floor(Number(seconds)/60)),days=Math.floor(totalMinutes/1440),hours=Math.floor((totalMinutes%1440)/60),minutes=totalMinutes%60;
+  if(days)return `${days} j ${hours} h ${minutes} min`;
+  if(hours)return `${hours} h ${minutes} min`;
+  return `${minutes} min`;
+}
+function eventTimeLabel(event,now=Date.now()/1000){
+  const start=Number(event?.startTime),end=Number(event?.endTime);
+  if(!Number.isFinite(start)||!Number.isFinite(end))return "Dates indisponibles";
+  if(start>now)return `Commence dans ${relativeDuration(start-now)}`;
+  if(end>now)return `Se termine dans ${relativeDuration(end-now)}`;
+  return `Terminé depuis ${relativeDuration(now-end)}`;
+}
+function renderEventContext(parent,event){
+  const texts=[event?.details,event?.description,event?.popupDetails].map(stripTags).filter((value,index,all)=>value&&all.indexOf(value)===index);
+  if(texts.length){
+    const section=el("details","event-description"),body=el("div","event-description__body");
+    section.append(el("summary","","Description"));
+    for(const text of texts)body.append(el("p","event-description__text",text));
+    section.append(body);parent.append(section);
+  }
+  const hints=Array.isArray(event?.locationHints)?event.locationHints.filter(value=>typeof value==="string").map(stripTags).filter(Boolean):[];
+  if(hints.length)parent.append(el("p","row-detail event-locations","Emplacements : "+hints.join(", ")));
+  if(event?.apiClaimable===true)parent.append(el("p","status status--resource","Récompenses réclamables dans le jeu."));
+}
 function eventTypeLabel(event){
   if(isCommandCenterWrapper(event))return "Poste de commandement";
   if(isCommandCenterFeeder(event))return "Série du poste de commandement";
@@ -697,28 +722,49 @@ function renderPlayerProgress(parent,event){
   const objective=active?.objective,progress=objective?.progress||objective?.contribution||null;
   const capped=Array.isArray(objective?.cappedScorings)&&objective.cappedScorings.length?objective.cappedScorings:event?.milestone?.scoring?.cappedScorings;
   if(!progress&&!(Array.isArray(capped)&&capped.length))return;
-  const section=el("section","panel-card event-player-progress");section.append(el("h3","","Ta progression"));
+  const section=el("section","panel-card event-player-progress");section.append(el("h3","","Ta progression"+(active?.id&&active.id!=="default"?" · "+active.id:"")));
   const facts=[];
   if(typeof progress?.points==="number"&&Number.isFinite(progress.points)&&typeof progress?.goal==="number"&&Number.isFinite(progress.goal)&&progress.goal>0)facts.push(`${fmt(progress.points)} / ${fmt(progress.goal)} points`);
+  if(typeof progress?.goalTier==="number"&&Number.isFinite(progress.goalTier))facts.push(`Palier visé : ${fmt(progress.goalTier+(Number(progress.completionOffset)||0))}`);
+  if(typeof progress?.rank==="number"&&Number.isFinite(progress.rank))facts.push(`Classement : #${fmt(progress.rank)}`);
   if(typeof progress?.completedTier==="number"&&Number.isFinite(progress.completedTier))facts.push(`Dernier palier terminé : ${fmt(progress.completedTier+(Number(progress.completionOffset)||0))}`);
   if(typeof progress?.playerContribution==="number"&&Number.isFinite(progress.playerContribution))facts.push(`Ta contribution : ${fmt(progress.playerContribution)} points`);
   if(facts.length)facts.forEach(text=>section.append(el("p","row-detail",text)));
-  const claimable=[...(Array.isArray(progress?.claimableTiers)?progress.claimableTiers:[]),...(Array.isArray(progress?.claimableTiersPremium)?progress.claimableTiersPremium:[])];
-  if(claimable.length)section.append(el("p","status status--resource",`${[...new Set(claimable)].length} palier(s) à récupérer dans le jeu.`));
-  if(Array.isArray(capped)&&capped.length){const list=el("ul","event-progress-caps");for(const [index,line] of capped.entries()){
+  const offset=Number.isFinite(Number(progress?.completionOffset))?Number(progress.completionOffset):0;
+  const tiers=value=>Array.isArray(value)?[...new Set(value.map(tier=>typeof tier==="number"&&Number.isFinite(tier)&&tier>=0?tier:typeof tier==="string"&&/^\d+$/.test(tier.trim())?Number(tier):null).filter(Number.isFinite).map(tier=>tier+offset))]:[];
+  const regularClaims=tiers(progress?.claimableTiers),premiumClaims=tiers(progress?.claimableTiersPremium),claimable=[...new Set([...regularClaims,...premiumClaims])];
+  if(claimable.length)section.append(el("p","status status--resource",`Paliers à récupérer dans le jeu : ${claimable.map(tier=>`${fmt(tier)}${premiumClaims.includes(tier)?" Premium":""}`).join(", ")}.`));
+  if(typeof progress?.points==="number"&&Number.isFinite(progress.points)&&typeof progress?.goal==="number"&&Number.isFinite(progress.goal)&&progress.goal>0){
+    const percent=Math.max(0,Math.min(100,Math.round(progress.points/progress.goal*100))),track=el("div","event-player-progress-track");
+    track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression de l’objectif");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");track.setAttribute("aria-valuenow",String(percent));
+    const fill=el("span","event-player-progress-bar");fill.style.width=percent+"%";track.append(fill);section.append(track);
+  }
+  if(Array.isArray(capped)&&capped.length){const details=el("details","event-progress-details"),list=el("ul","event-progress-caps");details.append(el("summary","","Progression par action"));for(const [index,line] of capped.entries()){
     const label=(line?.methods||[]).map(method=>stripTags(method?.description||"")).filter(Boolean).join(" / ")||"Action";
     const row=el("li","event-progress-cap");row.append(el("span","",label));
     const known=typeof line?.soFar==="number"&&Number.isFinite(line.soFar)&&typeof line?.cap==="number"&&Number.isFinite(line.cap);
     row.append(el("strong","",known?`${fmt(line.soFar)} / ${fmt(line.cap)}`:"Progression inconnue"));
     if(line?.isPremium)row.append(el("span","status status--unknown","Passe Premium"));list.append(row);
-  }section.append(el("h4","","Progression par action"),list);}
+  }details.append(list);section.append(details);}
   parent.append(section);
+}
+function renderUncappedSources(parent,event){
+  const methods=Array.isArray(event?.milestone?.scoring?.methods)?event.milestone.scoring.methods:[];
+  if(!methods.length)return;
+  const section=el("section","panel-card event-uncapped-sources");section.append(el("h3","","Sources de points sans plafond"));
+  const list=el("ul","event-data-list");
+  for(const method of methods){
+    const row=el("li","event-data-reward"),label=stripTags(method?.description||"Action");row.append(el("span","",label||"Action"));
+    if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${fmt(method.points)} pts`));
+    list.append(row);
+  }
+  section.append(list);parent.append(section);
 }
 function renderEventData(parent,value,title,depth=0){
   if(value==null||depth>3)return;
   if(typeof value!=="object"){
     if(typeof value==="string"&&/^https?:\/\//i.test(value)){const link=el("a","", "Voir le contenu");link.href=value;link.target="_blank";link.rel="noreferrer";parent.append(link);}
-    else parent.append(el("span","",typeof value==="boolean"?(value?"Oui":"Non"):String(value)));
+    else parent.append(el("span","",typeof value==="boolean"?(value?"Oui":"Non"):typeof value==="string"?stripTags(value):String(value)));
     return;
   }
   const entries=Array.isArray(value)?value.slice(0,100).map((item,index)=>[String(index+1),item]):Object.entries(value).slice(0,100);
@@ -859,7 +905,8 @@ function renderSelected(event,fr,analysis,detailError=null){
   const root=el("div","planner-detail-content");host.append(bar,root);
   const hero=el("header","planner-detail-hero"),imageUrl=event.cardArt||event.popupArt||event.icon;
   if(typeof imageUrl==="string"&&/^https:\/\/assets\.marvelstrikeforce\.com\/(?:key_art|imgs)\/[\w.%-]+\.(?:png|jpg|jpeg|webp)$/i.test(imageUrl)){const img=el("img");img.alt="";img.src=imageUrl;img.loading="lazy";img.decoding="async";hero.append(img);}
-  const copy=el("div","planner-detail-hero-copy");copy.append(el("span","ev-category",eventTypeLabel(event)),el("h2","",displayName(fr||event)),el("p","",`Fin ${eventDate(event.endTime)}`));hero.append(copy);root.append(hero);
+  const copy=el("div","planner-detail-hero-copy");copy.append(el("span","ev-category",eventTypeLabel(event)),el("h2","",displayName(fr||event)),el("p","",eventTimeLabel(event)),el("p","row-detail",`${eventDate(event.startTime)} → ${eventDate(event.endTime)}`));hero.append(copy);root.append(hero);
+  renderEventContext(root,fr||event);
   const commandCenter=renderCommandCenterMissions(event);if(commandCenter)root.append(commandCenter);
   const actions=el("div","detail-action-bar"),skip=el("button","button button-secondary",state.skipped.has(String(event.id))?"Réintégrer":"Ignorer cet événement");
   skip.type="button";skip.dataset.action=state.skipped.has(String(event.id))?"restore":"skip";skip.dataset.eventId=String(event.id);
@@ -873,8 +920,6 @@ function renderSelected(event,fr,analysis,detailError=null){
   if(!analysis.supported){
     const message=event.type!=="milestone"?"Événement classé et consultable. La planification est disponible pour les événements à jalons disposant des données de calcul des points; le calendrier garde les détails des autres événements.":"Données de calcul des points insuffisantes. Les lignes reconnues seront analysées lorsque leurs valeurs seront disponibles.";
     root.append(el("p","warning",message));
-    const details=stripTags(fr?.description||fr?.details||fr?.subName||event?.description||event?.details||"");
-    if(details)root.append(el("section","panel-card",details));
     renderPlayerProgress(root,fr||event);
     if(event.type==="milestone")renderMilestoneData(root,(fr||event).milestone,"Paliers et sources de points");
     if(event.type==="blitz")renderMilestoneData(root,(fr||event).blitz,"Paliers et classements du Blitz");
@@ -890,8 +935,13 @@ function renderSelected(event,fr,analysis,detailError=null){
     analysis.event.progressState==="partial"?`${fmt(analysis.event.reportedActionPoints)} pts recensés · total incomplet`:
     "Données indisponibles";
   metrics.append(el("span","metric",`Progression : ${progressLabel}`));
+  const sourceProgress=(fr||event)?.milestone?.brackets?.map(bracket=>bracket?.objective?.progress||bracket?.objective?.contribution).find(value=>value&&typeof value==="object")||null;
+  if(typeof sourceProgress?.goalTier==="number"&&Number.isFinite(sourceProgress.goalTier))metrics.append(el("span","metric",`Palier visé : ${fmt(sourceProgress.goalTier+(Number(sourceProgress.completionOffset)||0))}`));
+  if(typeof sourceProgress?.rank==="number"&&Number.isFinite(sourceProgress.rank))metrics.append(el("span","metric",`Classement : #${fmt(sourceProgress.rank)}`));
   metrics.append(el("span","metric",`Actions gratuites connues : ${fmt(analysis.event.doablePoints)} pts`));
   metrics.append(el("span","metric",`Personnages : ${Array.isArray(state.roster)?state.roster.length:"indisponible"}`));root.append(metrics);
+  renderPlayerProgress(root,fr||event);
+  renderUncappedSources(root,fr||event);
   const rows=el("div","analysis-grid");
   const done=analysis.actions.filter(action=>action.status==="done");
   const remaining=analysis.actions.filter(action=>action.status!=="done");
