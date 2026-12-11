@@ -471,7 +471,7 @@ try{
   },{})).sort(([a],[b])=>a.localeCompare(b));
   assert.deepEqual(finalDetailCounts,[
     ["blitz-test",1],["campaign-test",1],["command-feeder",1],["command-wrapper",1],
-    ["tower-test",1],["unknown-milestone-test",1],["planner-test",3]
+    ["planner-test",3],["tower-test",1],["unknown-milestone-test",1]
   ],`${browserName} ordinary event and command-center details are requested only after selection and are reused within a page`);
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
