@@ -302,7 +302,9 @@ try{
   await page.locator("#selected-event .cc-mission-card").getByText("1 objectif(s) faisable(s) sur 2",{exact:false}).waitFor();
   assert.ok(await page.locator("#selected-event .cc-mission-card .cc-line__points").filter({hasText:"+5 points de phase"}).count()>0,
     `${browserName} feeder reward tiers expose their phase-point values`);
-  await page.locator("#selected-event .cc-mission-card").getByText("Connexion quotidienne · Progression inconnue",{exact:false}).waitFor();
+  const unknownLoginLine=page.locator("#selected-event .cc-mission-card .cc-line").filter({hasText:"Connexion quotidienne"}).first();
+  await unknownLoginLine.locator(".cc-line__label").getByText("Connexion quotidienne",{exact:true}).waitFor();
+  await unknownLoginLine.locator(".cc-line__progress").getByText("Progression inconnue",{exact:true}).waitFor();
   const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["command-feeder","command-wrapper"].includes(call.eventId));
   assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
     [{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} opening the parent loads only its missing parent and active feeder reward details`);
