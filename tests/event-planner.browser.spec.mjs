@@ -179,8 +179,7 @@ try{
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor({state:"attached"});
   const commandProgressCard=page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress');
-  console.log("Command-center card progress:",await commandProgressCard.innerText(),await commandProgressCard.evaluate(node=>node.innerHTML));
-  await commandProgressCard.getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor({state:"attached"});
+  await commandProgressCard.locator('[role="progressbar"][aria-label="Progression du poste de commandement"]').waitFor({state:"attached"});
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
   assert.equal(await page.getByText("Recalculer les relevés Maddoxx",{exact:true}).count(),0);
   assert.equal(await page.getByText("Passe de combat",{exact:true}).count(),0);
@@ -234,6 +233,7 @@ try{
   await page.locator(".planner-event-card").first().waitFor();
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
   const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.getByRole("tab",{name:"Planifier"}).click();
