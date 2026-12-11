@@ -169,6 +169,9 @@ footer a{color:var(--muted)}
 .event-data-entry dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .event-data-entry .event-data-list{margin:0}
 .event-player-progress{margin:.6rem 0}
+.event-card__progress{display:grid;gap:4px;min-width:0;margin:.35rem 0;color:var(--muted);font-size:12px}
+.event-card__progress-track{display:block;width:100%;height:7px;overflow:hidden;border-radius:999px;background:rgba(255,255,255,.13)}
+.event-card__progress-bar{display:block;height:100%;border-radius:inherit;background:var(--planner-green)}
 .event-description{margin:.55rem 0;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:rgba(0,0,0,.12)}
 .event-description>summary,.event-progress-details>summary{cursor:pointer;color:var(--text);font-weight:750}
 .event-description__body{padding-top:5px}
