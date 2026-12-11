@@ -512,3 +512,14 @@ Validation au SHA code/test `d31a0b4c785e72c2d3707b7be4d436341bf733a3` :
 - « Worker OAuth tests » run `48896795718` échoue encore sur les 19 cas déjà comparés à la référence `main`; aucun fichier OAuth ou service d’authentification ne fait partie de cette PR.
 
 Base de la PR : `main` `73ce3dd3807e05dd78584cbb5728efbf655b6883`. Les archives vérifiées restent privées et n’ont pas été copiées dans le dépôt. La PR #246 reste ouverte et en brouillon. La PR #739 de `Keryas777/msf` reste également en brouillon. Aucun merge ni déploiement n’a été réalisé dans cette passe.
+
+### Barre de progression du poste dans le calendrier — suite PR #246 — 11 décembre 2026
+
+La comparaison des résumés de carte avec Maddoxx a révélé que le Worker vanilla avait repris le balisage de la barre de progression, mais pas ses styles visibles de l’interface d’origine. La carte affiche maintenant la progression vers le prochain palier uniquement lorsque le score et le seuil du palier sont connus. Un score ou un seuil manquant n’affiche pas de barre estimée.
+
+- Le style local donne à l’indicateur une largeur, une hauteur et un contraste visibles sur mobile.
+- Le test navigateur vérifie la présence sur une fiche profonde, puis l’exposition par rôle accessible lorsque la liste est visible.
+- Tests locaux ciblés : 78/78; syntaxe et `git diff --check` réussis.
+- Validation sur le SHA `c2470e44a583279dc511e5be326dacf582284322` : « Event planner tests » run `48899000444` et navigateurs mobiles Chromium/WebKit run `48899000487` réussis.
+
+Cette correction reste dans la PR #246 en brouillon. Aucun déploiement n’a été réalisé.
