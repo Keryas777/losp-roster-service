@@ -174,7 +174,7 @@ try{
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
-  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} current filter uses eligible events and folds command-center feeders`);
+  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} current filter uses eligible events, folds matched feeders and keeps an unmatched feeder visible`);
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
@@ -219,9 +219,9 @@ try{
   await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
   assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
   await page.locator('[data-event-filter="all"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} all-period filter includes current, upcoming and past events`);
+  assert.equal(await page.locator(".planner-event-card").count(),10,`${browserName} all-period filter includes current, upcoming and past events`);
   await page.locator('[data-event-filter="current"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} can return to the current-event list`);
+  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} can return to the current-event list`);
   const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
@@ -271,7 +271,7 @@ try{
   await page.locator(".skipped-wrap summary").click();
   await page.locator("#skipped-list").getByText("Campagne de test").waitFor();
   await page.locator('#skipped-list button[data-action="restore"][data-event-id="campaign-test"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),7,`${browserName} skipped event restored with one grouped command-center wrapper`);
+  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} skipped event restored with one grouped command-center wrapper`);
   const widthChecks={};
   const checkMobileWidths=async tabName=>{
     widthChecks[tabName]=[];
@@ -287,6 +287,8 @@ try{
   const capture=async name=>{if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});};
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator("#panel-events").waitFor({state:"visible"});await checkMobileWidths("Événements");await capture("evenements");
+  assert.equal(await page.locator('.planner-event-card[data-event-id="feeder-test"]').count(),1,
+    `${browserName} an unmatched command-center feeder remains visible like the original app`);
   assert.equal(await page.locator('.planner-event-card[data-event-id="command-feeder"]').count(),0,
     `${browserName} command-center objectives are nested under their wrapper instead of duplicated in the event list`);
   await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
@@ -466,7 +468,7 @@ try{
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
-  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:7,apiCalls:apiCalls.length,mobileViewport:width}));
+  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:8,apiCalls:apiCalls.length,mobileViewport:width}));
   await context.close();
 }finally{
   await browser.close();
