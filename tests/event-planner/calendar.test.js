@@ -9,6 +9,8 @@ const base=(id,extra={})=>({id,name:id,type:"milestone",startTime:NOW/1000-3600,
 test("calendar follows Maddoxx event families, hides dedicated pages and applies the current window",()=>{
   const events=[
     base("phase"),
+    {...base("poursuite"),type:"bonus",name:"Poursuite : Objectifs personnels"},
+    {...base("phase-text"),type:"info",name:"Événement spécial",details:"Phases quotidiennes"},
     base("wrapper",{locationHints:["lohub_wrapper"]}),
     {...base("campaign"),type:"episodic",episodic:{type:"eventCampaign",ids:["campaign-id"]}},
     {...base("trial"),type:"pickYourPoison",pickYourPoison:{brackets:[{}]}},
@@ -24,8 +26,8 @@ test("calendar follows Maddoxx event families, hides dedicated pages and applies
     base("no-art",{cardArt:null,popupArt:null})
   ];
   const groups=currentCalendarGroups(events,null,NOW);
-  assert.deepEqual(groups.phases.map(event=>event.id),["no-art","phase"]);
-  assert.deepEqual(groups.command.map(event=>event.id),["wrapper"]);
+  assert.deepEqual(groups.phases.map(event=>event.id),["phase-text","no-art","phase","poursuite"]);
+  assert.deepEqual(groups.command.map(event=>event.id),["feeder","wrapper"]);
   assert.deepEqual(groups.web.map(event=>event.id),["web-phase"]);
   assert.deepEqual(groups.events.map(event=>event.id),["blitz","campaign","info","tower","trial"]);
   assert.deepEqual(currentCalendarGroups(events,null,NOW,"upcoming").phases.map(event=>event.id),["future"]);
