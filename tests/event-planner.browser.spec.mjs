@@ -330,6 +330,7 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Blitz de test"}).waitFor();
   const blitzDetails=page.locator("#selected-event details.event-source-details");
   await blitzDetails.locator("summary").getByText("Paliers et classements du Blitz",{exact:true}).click();
+  await blitzDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
   await blitzDetails.getByText("Récompense du Blitz",{exact:true}).waitFor();
   await blitzDetails.getByText("Progression inconnue",{exact:true}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="blitz-test"&&call.lang==="fr").length,1,
