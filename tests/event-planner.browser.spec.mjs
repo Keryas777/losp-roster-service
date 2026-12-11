@@ -175,8 +175,8 @@ try{
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
   assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} current filter uses eligible events, folds matched feeders and keeps an unmatched feeder visible`);
-  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor({state:"attached"});
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor({state:"attached"});
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
   assert.equal(await page.getByText("Recalculer les relevés Maddoxx",{exact:true}).count(),0);
   assert.equal(await page.getByText("Passe de combat",{exact:true}).count(),0);
@@ -228,6 +228,8 @@ try{
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,detailCallsBeforeFilteredLink,`${browserName} filtered event deep links never fetch personal details`);
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
+  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 pts",{exact:false}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
   const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.getByRole("tab",{name:"Planifier"}).click();
