@@ -16,6 +16,7 @@ const cleanImage=url=>typeof url==="string"&&/^https:\/\/assets\.marvelstrikefor
 const webHint=hint=>typeof hint==="string"&&(hint==="web_exclusive"||hint==="aggressive_web"||hint.startsWith("portal_"));
 const eventNameKey=value=>strip(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   .replace(/[’‘]/g,"'").toLocaleLowerCase("fr");
+const commandNameKey=value=>strip(value).toLocaleLowerCase("en");
 const category=(event,time)=>event.startTime*1000>time?"future":event.endTime*1000<=time?"past":"current";
 const secondary=event=>Array.isArray(event.locationHints)&&(event.locationHints.includes("lohub_feeder")||event.locationHints.includes("mercy_orb"));
 const hintsOf=event=>Array.isArray(event?.locationHints)?event.locationHints.filter(hint=>typeof hint==="string"):[];
@@ -46,13 +47,15 @@ function calendarGroup(event,events){
   const hints=hintsOf(event);
   if(hints.some(webHint))return "web";
   if(hints.includes("lohub_wrapper"))return "command";
-  if(hints.includes("lohub_feeder"))return null;
+  if(hints.includes("lohub_feeder"))return "command";
   if(event.type==="milestone"){
     const name=eventNameKey(event.name);
     if(ONBOARDING_MILESTONES.has(name)||/(?:battle\s*pass|strike\s*pass|s\.t\.r\.i\.k\.e\.\s*pass)/i.test(event.name||""))return null;
     return "phases";
   }
   if(NON_EVENT_TYPES.has(event.type))return null;
+  const text=eventNameKey([event.name,event.subName,event.details].filter(Boolean).join(" "));
+  if(/^poursuite\s*:/i.test(eventNameKey(event.name))||/\bphases?\b/i.test(text))return "phases";
   if(event.type==="blitz"||hints.includes("mercy_orb"))return "events";
   return "events";
 }
@@ -80,6 +83,20 @@ function validSnapshot(data){
     new Set(data.events.map(event=>event?.id)).size===data.events.length&&
     data.events.every(event=>event&&typeof event.id==="string"&&Number.isFinite(event.startTime)&&
       Number.isFinite(event.endTime)&&event.endTime>event.startTime&&typeof event.type==="string");
+}
+function foldedCommandCenterFeederIds(events){
+  const list=Array.isArray(events)?events:[],folded=new Set();
+  for(const wrapper of list.filter(event=>hintsOf(event).includes("lohub_wrapper"))){
+    const name=commandNameKey(wrapper.name),start=Number(wrapper.startTime),end=Number(wrapper.endTime);
+    if(!name||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;
+    for(const feeder of list){
+      if(!hintsOf(feeder).includes("lohub_feeder")||String(feeder.id)===String(wrapper.id)||commandNameKey(feeder.name)!==name)continue;
+      const feederStart=Number(feeder.startTime),feederEnd=Number(feeder.endTime);
+      if(Number.isFinite(feederStart)&&Number.isFinite(feederEnd)&&feederEnd>feederStart&&
+        feederStart>=start-3600&&feederEnd<=end+3600)folded.add(String(feeder.id));
+    }
+  }
+  return folded;
 }
 export function installCalendarSnapshot(data){
   if(!validSnapshot(data))throw new Error("Catalogue d’événements LoSP invalide");
@@ -115,11 +132,11 @@ function playerCompletion(event){
   return completed===true&&hasClaims?true:completed===false?false:null;
 }
 export function currentCalendarGroups(events,eligibleEventIds=null,now=Date.now(),filter="current"){
-  const hiddenPassFeeders=passFeederIds(events);
-  const selected=(Array.isArray(events)?events:[]).filter(event=>{
+  const list=Array.isArray(events)?events:[],hiddenPassFeeders=passFeederIds(list),foldedFeeders=foldedCommandCenterFeederIds(list);
+  const selected=list.filter(event=>{
     const status=category(event,now);
     const matches=filter==="all"||(filter==="upcoming"&&status==="future")||(filter==="past"&&status==="past")||(filter==="current"&&status==="current");
-    return matches&&isCalendarEvent(event,events,hiddenPassFeeders)&&calendarGroup(event,events)&&
+    return matches&&!foldedFeeders.has(String(event.id))&&isCalendarEvent(event,list,hiddenPassFeeders)&&calendarGroup(event,list)&&
       (!eligibleEventIds||!hintsOf(event).includes("lohub_wrapper")||eligibleEventIds.has(event.id));
   });
   const current=collapseCurrentEvents(selected).map(event=>({...event,calendarStatus:category(event,now),completed:playerCompletion(event)}));
