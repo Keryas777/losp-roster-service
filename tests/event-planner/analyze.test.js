@@ -130,3 +130,17 @@ test("an unknown ISO class level does not become level zero or create an upgrade
   const explicitZero=analyzeMilestoneEvent({eventEn:eventWithIso,eventFr:eventWithIso,roster:noAssignedClass,characters,now:1_900_000_000});
   assert.equal(explicitZero.levers.some(lever=>lever.kind==="iso"),true);
 });
+
+test("official ability objectives create costable levers only when the current ability rank is known",()=>{
+  const abilityEvent=event({points:0,completedTier:0,claimableTiers:[]},0);
+  abilityEvent.milestone.scoring.methods=[{description:"Upgrade any character's basic ability to Level 3",points:75}];
+  const knownRoster=[{...roster[0],basic:1,level:90}];
+  const result=analyzeMilestoneEvent({eventEn:abilityEvent,eventFr:abilityEvent,roster:knownRoster,
+    characters,now:1_900_000_000});
+  assert.deepEqual(result.levers.filter(lever=>lever.kind==="ability").map(lever=>({
+    ability:lever.ability,from:lever.from,to:lever.to,gain:lever.gain
+  })),[{ability:"basic",from:1,to:3,gain:75}]);
+  const missingRank=analyzeMilestoneEvent({eventEn:abilityEvent,eventFr:abilityEvent,
+    roster:[{...roster[0],level:90}],characters,now:1_900_000_000});
+  assert.equal(missingRank.levers.some(lever=>lever.kind==="ability"),false);
+});

@@ -75,6 +75,10 @@ test('ions : uniquement la table observée, aucun calcul de correspondance', () 
 test('améliorations, connexion, gains, lignes vides', () => {
     assert.deepEqual(classifyObjective('Upgrade any character to T4 Level 3 Iso-8'), { kind: 'upgrade', target: 'iso', isoTier: 4, isoLevel: 3 });
     assert.deepEqual(classifyObjective('Upgrade any character to Gear Tier 21'), { kind: 'upgrade', target: 'gearTier', threshold: 21 });
+    assert.deepEqual(classifyObjective("Upgrade any character's basic ability to Level 3"),
+        { kind: 'upgrade', target: 'ability', abilityType: 'basic', threshold: 3 });
+    assert.deepEqual(classifyObjective("Upgrade any character's passive ability to Level 5"),
+        { kind: 'upgrade', target: 'ability', abilityType: 'passive', threshold: 5 });
     assert.equal(classifyObjective('Login for 14 Days').kind, 'login');
     assert.equal(classifyObjective('Earn 1 War Token').kind, 'earn');
     assert.deepEqual(classifyObjective(''), { kind: 'unknown', reasonCode: 'noText' });

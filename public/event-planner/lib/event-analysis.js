@@ -73,7 +73,12 @@ function isoValue(rosterEntry) {
 }
 
 const ROSTER_FIELDS = { yellowStars: 'activeYellow', redStars: 'activeRed', gearTier: 'gearTier', level: 'level' };
-const rosterValue = (kind, rosterEntry) => (kind === 'iso' ? isoValue(rosterEntry) : Number(rosterEntry[ROSTER_FIELDS[kind]]) || 0);
+const rosterValue = (kind, rosterEntry, abilityType = null) => {
+    if (kind === 'iso') return isoValue(rosterEntry);
+    const field = kind === 'ability' ? abilityType : ROSTER_FIELDS[kind];
+    const value = field ? rosterEntry?.[field] : null;
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+};
 
 // Première exigence non remplie (ordre : possession, étoiles, équipement, niveau), ou null
 function unmetRequirement(rosterEntry, requirements) {
@@ -281,21 +286,24 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     // Niveau des personnages plafonné par le niveau de joueur maximal (110) : les seuils au-delà sont ignorés
     const thresholds = uncapped.filter((method) => method.parsed.kind === 'upgrade'
         && !(method.parsed.target === 'level' && method.parsed.threshold > MAX_PLAYER_LEVEL))
-        .map((method) => ({ ...method, kind: method.parsed.target, threshold: thresholdOf(method.parsed) }));
+        .map((method) => ({ ...method, kind: method.parsed.target,
+            abilityType: method.parsed.abilityType || null, threshold: thresholdOf(method.parsed) }));
     const levers = [];
     thresholds.forEach((method) => {
-        const { kind, threshold } = method;
+        const { kind, threshold, abilityType } = method;
         const field = ROSTER_FIELDS[kind];
         let best = null;
         rosterById.forEach((rosterEntry, id) => {
-            const current = rosterValue(kind, rosterEntry);
-            // An absent active class/level is unknown, not ISO level 0. Do not
+            const current = rosterValue(kind, rosterEntry, abilityType);
+            // An absent roster value is unknown, not level 0. Do not
             // turn that missing data into a free upgrade recommendation.
             if (current === null || current >= threshold || !charactersById.has(id)) return;
             // Toutes les sources du même type franchies entre la valeur actuelle et le seuil
             const crossed = thresholds
-                .filter((other) => other.kind === kind && other.threshold > current && other.threshold <= threshold)
-                .map((other) => ({ kind, threshold: other.threshold, points: other.points }));
+                .filter((other) => other.kind === kind && (kind !== 'ability' || other.abilityType === abilityType)
+                    && other.threshold > current && other.threshold <= threshold)
+                .map((other) => ({ kind, ...(abilityType ? { ability: abilityType } : {}),
+                    threshold: other.threshold, points: other.points }));
             const uncappedPoints = crossed.reduce((total, other) => total + other.points, 0);
             // Actions plafonnées de ce personnage qui deviennent faisables (aucune action n'exige d'ISO)
             const upgraded = field ? { ...rosterEntry, [field]: threshold } : rosterEntry;
@@ -303,7 +311,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                 .filter((action) => action.character?.id === id && action.status === 'blocked' && !unmetRequirement(upgraded, action.requirements))
                 .map((action) => ({ index: action.index, points: action.remaining }));
             const unlockedCappedPoints = unlockedActions.reduce((total, action) => total + action.points, 0);
-            const candidate = { kind, character: characterRef(id), from: current, to: threshold, steps: threshold - current, uncappedPoints, unlockedCappedPoints, crossed, unlockedActions };
+            const candidate = { kind, ...(abilityType ? { ability: abilityType } : {}),
+                character: characterRef(id), from: current, to: threshold, steps: threshold - current,
+                uncappedPoints, unlockedCappedPoints, crossed, unlockedActions };
             if (kind === 'iso') Object.assign(candidate, { fromIso: isoTierLevel(current), toIso: isoTierLevel(threshold) });
             if (!best || candidate.steps < best.steps || (candidate.steps === best.steps && candidate.uncappedPoints + candidate.unlockedCappedPoints > best.uncappedPoints + best.unlockedCappedPoints)) best = candidate;
         });
