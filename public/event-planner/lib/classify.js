@@ -74,6 +74,8 @@ function parseFight(rest) {
 }
 
 function parseUpgrade(text) {
+    const ability = text.match(/^Upgrade any character(?:'s)? (basic|special|ultimate|passive) ability to Level (\d+)$/i);
+    if (ability) return { kind: 'upgrade', target: 'ability', abilityType: ability[1].toLowerCase(), threshold: Number(ability[2]) };
     const level = text.match(/^Upgrade any character Level to (\d+)$/i);
     if (level) return { kind: 'upgrade', target: 'level', threshold: Number(level[1]) };
     const gear = text.match(/^Upgrade any character to Gear Tier (\d+)$/i);

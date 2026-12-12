@@ -63,7 +63,7 @@ test("gear-cost estimates use only receipt-verified public R2 data and no extra 
   const f=setup(()=>{throw Error("upgrade costs must not call Scopely");},()=>"openid offline");
   const now=10_000,run="11111111-2222-4333-8444-555555555555";
   const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
-  const data={gearTiers:{"2":{slots:Array.from({length:6},(_,i)=>({piece:{id:"MATERIAL_"+i}}))}}};
+  const data={gearTiers:{"1":{slots:Array.from({length:6},(_,i)=>({level:50,piece:{id:"MATERIAL_"+i}}))}}};
   const raw=JSON.stringify({data}),sha=createHash("sha256").update(raw).digest("hex");
   const objectKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/${sha}.json`;
   const receiptKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/checks/00000001.json`;
@@ -72,11 +72,13 @@ test("gear-cost estimates use only receipt-verified public R2 data and no extra 
   const records=new Map([[objectKey,raw],[receiptKey,JSON.stringify(receipt)],
     [GAME_ARCHIVE_ROOT+"diff/latest/"+await plannerGamePathHash(path)+".json",JSON.stringify({...receipt,receiptKey,runId:run})]]);
   const reads=[];f.env.CAPTAIN_BUCKET.get=async key=>{reads.push(key);const value=records.get(key);return value===undefined?null:{size:new TextEncoder().encode(value).length,text:async()=>value};};
-  const targets=encodeURIComponent(JSON.stringify([{id:"Hero",from:1,to:2}]));
+  const targets=encodeURIComponent(JSON.stringify([{id:"Hero",from:1,to:2,gearSlots:[true,false,false,false,false,false],characterLevel:90}]));
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=upgrade-costs&targets="+targets),f.env,accessFetcher,now);
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.results[0].status,"known");
-  assert.equal(body.results[0].costs.length,6);assert.equal(reads.length,3);assert.equal(f.calls.length,0);
+  assert.equal(body.results[0].costQuality,"exact");
+  assert.equal(body.results[0].prerequisite.status,"met");
+  assert.equal(body.results[0].costs.length,5);assert.equal(reads.length,3);assert.equal(f.calls.length,0);
   assert.match(response.headers.get("Cache-Control"),/private, no-store/);
 });
 
@@ -127,7 +129,7 @@ test("personal roster scope is required and alliance scopes are not",async()=>{
 });
 
 test("a personal-only member session reads its complete roster without alliance access or R2",async()=>{
-  const roster=[char("CaptainAmerica"),{id:"IronMan",activeYellow:6,gearTier:5}];
+  const roster=[char("CaptainAmerica",{gearSlots:[true,false,true,false,true,false]}),{id:"IronMan",activeYellow:6,gearTier:5}];
   const f=setup((url,options)=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/roster");
     assert.equal(options.headers.Authorization,"Bearer private-test-token");
@@ -141,6 +143,7 @@ test("a personal-only member session reads its complete roster without alliance 
   assert.equal(response.status,200);assert.equal(body.retrievedAt,new Date(10_000).toISOString());
   assert.equal(body.upstream.endpoint,"/player/v1/roster");assert.equal(body.upstream.calls,1);
   assert.equal(body.data.length,2);assert.equal(body.data[0].gearTier,19);assert.equal(body.data[0].iso8.raider,15);
+  assert.deepEqual(body.data[0].gearSlots,[true,false,true,false,true,false]);
   assert.equal(Object.hasOwn(body.data[1],"power"),false,"an optional combat-power field cannot drop an owned character");
   assert.equal(f.calls.length,1);assert.deepEqual(f.r2Reads,[]);
   assert.equal(f.calls.some(({url})=>url.pathname.includes("/alliance/")||url.pathname.includes("/roster/member/")),false);
