@@ -94,7 +94,7 @@ function gearTierCosts(data,from,to){
       }
     }
   }
-  return totals.size?{status:"known",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))}:
+  return totals.size?{status:"known",costScope:"complete-tier-recipes",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))}:
     {status:"unknown",reason:"empty-cost"};
 }
 
@@ -113,7 +113,7 @@ function iso8AbilityCosts(data,classId,from,to){
       totals.set(id,(totals.get(id)||0)+quantity);
     }
   }
-  return {status:"known",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
+  return {status:"known",costScope:"combat-class-only",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
 }
 
 const targetKind=target=>target?.kind==="iso"?"iso":"gearTier";
@@ -151,8 +151,6 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         storedAt:isoSource.storedAt});
       continue;
     }
-    if(target.to>20){results.push({id:target.id,kind,from:target.from,to:target.to,
-      status:"unknown",reason:"tier-cost-unavailable"});continue;}
     const path="/game/v1/characters/"+target.id+
       "?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
     try{

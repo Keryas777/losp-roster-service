@@ -8,6 +8,9 @@ export function assessUpgradeFeasibility({ kind, characterId, isoClass = null, f
   const key=kind==="iso"?`${characterId}|iso|${isoClass}|${from}|${to}`:`${characterId}|${from}|${to}`;
   const cost = costs?.get?.(key);
   if (cost?.status !== "known" || !Array.isArray(cost.costs)) return "unknown";
+  // The archived ISO endpoint covers combat-class ranks only; crystal tiers,
+  // matrix fusion and per-character prerequisites are separate cost families.
+  if(kind==="iso"&&cost.costScope!=="complete-iso-upgrade")return "unknown";
   if (!cost.costs.length) return kind==="iso"?"available":"unknown";
   let short = false;
   for (const item of cost.costs) {
@@ -16,6 +19,10 @@ export function assessUpgradeFeasibility({ kind, characterId, isoClass = null, f
     if (!stock || !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) return "unknown";
     if (stock.quantity < item.quantity) short = true;
   }
+  // CharacterInstance roster data exposes the overall gear tier, not the six
+  // equipped slots. A stock shortfall against a full recipe cannot reveal the
+  // remaining cost, because some pieces may already be installed.
+  if(short&&kind==="gearTier")return "unknown";
   return short ? "short" : "available";
 }
 

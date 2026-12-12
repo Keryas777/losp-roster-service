@@ -40,6 +40,7 @@ test("verified archived gear costs are flattened across all six slots and reques
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.source,"verified-r2-game-archive");
   assert.equal(body.results[0].status,"known");
+  assert.equal(body.results[0].costScope,"complete-tier-recipes");
   assert.deepEqual(Object.fromEntries(body.results[0].costs.map(row=>[row.itemId,row.quantity])),
     {BASE_A:2,MAT_A:20,MAT_B:10});
   assert.equal(source.reads.length,3,"one pointer, receipt, and data object read per character");
@@ -54,6 +55,21 @@ test("unchanged archived data may have a different observed hash from the stored
 test("missing tier slots remain unknown instead of becoming a zero cost",()=>{
   const result=eventPlannerUpgradeCostInternals.gearTierCosts({gearTiers:{"2":{slots:[]}}},1,2);
   assert.deepEqual(result,{status:"unknown",reason:"tier-cost-unavailable"});
+});
+
+test("gear recipes above the old tier-20 gate are calculated only when all six slots are archived",async()=>{
+  const tier21={gearTiers:{"21":{slots:Array.from({length:6},(_,i)=>({piece:{
+    id:"GEAR_21_SLOT_"+i,flatCost:[{item:{id:"MAT_21"},quantity:i+1}]
+  }}))}}};
+  const source=fixture(tier21);
+  const response=await readPlannerUpgradeCosts(source.bucket,[{id:"Hero",from:20,to:21}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(response.status,200);assert.equal(row.status,"known");
+  assert.equal(row.costScope,"complete-tier-recipes");
+  assert.deepEqual(row.costs,[{itemId:"MAT_21",quantity:21}]);
+
+  const missing=eventPlannerUpgradeCostInternals.gearTierCosts(tier21,21,22);
+  assert.deepEqual(missing,{status:"unknown",reason:"tier-cost-unavailable"});
 });
 
 test("stale archive evidence is refused",async()=>{
@@ -85,6 +101,7 @@ test("ISO-8 class costs sum every archived rank and preserve item identifiers fo
   const body=await response.json(),row=body.results[0];
   assert.equal(response.status,200);assert.equal(body.source,"verified-r2-game-archive");
   assert.equal(row.status,"known");
+  assert.equal(row.costScope,"combat-class-only");
   assert.deepEqual(row.costs,[{itemId:"ISO8-TIER-0-CURRENCY",quantity:20000},
     {itemId:"ISO8-TIER-1-A-CURRENCY",quantity:500}]);
   assert.equal(source.reads.length,3);
@@ -94,7 +111,7 @@ test("the explicitly empty ISO-8 rank-one recipe is known free and does not beco
   const source=fixture(isoData,{path:isoPath});
   const response=await readPlannerUpgradeCosts(source.bucket,[{kind:"iso",id:"Hero",classId:"raider",from:0,to:1}],now);
   const row=(await response.json()).results[0];
-  assert.equal(row.status,"known");assert.deepEqual(row.costs,[]);
+  assert.equal(row.status,"known");assert.equal(row.costScope,"combat-class-only");assert.deepEqual(row.costs,[]);
 });
 
 test("missing ISO-8 levels and unsupported class identifiers remain unknown or rejected",async()=>{
