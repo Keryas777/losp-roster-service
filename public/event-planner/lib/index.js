@@ -4,7 +4,8 @@ export { createSubjectResolver } from './subjects.js';
 export { planDays, planEvent, unitsFor } from './plan.js';
 export { declareResource, estimateResource, isStockResource, observeEvent, refreshResource, resourcesInUse } from './ledger.js';
 export { parseQuantity } from './quantity.js';
-export { commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from './command-center.js';
+export { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, splitCommandCenterRewards, summarizeFeederProgress } from './command-center.js';
+export { buildCombatPlan, mergeCombatRewards } from './combat-plan.js';
 export { sharedUpgradeRecommendations } from './shared-upgrades.js';
 export { buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId } from './iso-crystals.js';
 

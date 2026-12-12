@@ -491,3 +491,35 @@ La préférence utilise la clé locale existante, séparée par namespace de ses
 - La PR #739 de `Keryas777/msf` reste ouverte en brouillon à `105d355a2518200aa3e27caf3333e9f666a15f7c`; le planificateur reste réservé au propriétaire.
 
 Prochaine validation groupée sur iPhone : confirmer le sélecteur « Améliorations faisables d’abord », que le coût/stock des leviers réels de « Séquence de défi » est correctement classé, et que les choix de tri restent après rechargement. Les options non-équipement et les stocks absents doivent rester explicitement inconnus. Cette validation ne demande ni authentification, ni nouvelle collecte.
+
+### Parité des fiches événement et des séries — PR #246 — 11 décembre 2026
+
+La comparaison de l’interface et des services de l’archive Maddoxx du 25 novembre a mené à la réintégration des détails à la demande, des filtres de période, des regroupements de calendrier et de l’analyse des séries du poste de commandement déjà décrits dans la PR #246. Une vérification supplémentaire des composants d’événement a révélé des informations encore absentes des fiches LoSP; elles sont maintenant affichées sans modifier les calculs existants.
+
+- La fiche restaure les descriptions, les informations de fenêtre contextuelle, les lieux et l’indication de récompenses réclamables. Les balises de couleur du jeu sont retirées de l’affichage.
+- Les événements ordinaires conservent leurs données imbriquées de campagne, Blitz, tour et jalon sans analyse. Les sous-événements de campagne restent attachés aux identifiants de campagne de la source publique.
+- Les jalons analysables affichent le palier visé, le rang, la progression par action et les sources de points sans plafond. La progression et les réclamations restent explicites; une valeur absente n’est jamais présentée comme zéro.
+- Le titre de la fiche donne le temps restant ou le temps écoulé et les dates de l’événement.
+- Le test navigateur ouvre explicitement les volets repliés et vérifie ces champs sur les mêmes fixtures dans Chromium et WebKit.
+
+Validation au SHA code/test `d31a0b4c785e72c2d3707b7be4d436341bf733a3` :
+
+- Tests ciblés locaux : 78/78; syntaxe JavaScript et `git diff --check` réussis.
+- Suite de tests de l’archive originale du 25 novembre : 29/29 réussis.
+- GitHub Actions « Event planner tests » run `48896795763` : réussite.
+- GitHub Actions « Event planner mobile browsers » run `48896795913` : Chromium et WebKit réussis; le parcours vérifie l’interface à 320, 360, 390 et 430 px.
+- Comparaisons différentielles à entrées identiques : analyse et planification de mission, champs connus du poste de commandement et regroupements de calendrier conformes aux services originaux. Les compteurs et récompenses manquants demeurent inconnus, contrairement à certaines valeurs par défaut de l’implémentation originale.
+- « Worker OAuth tests » run `48896795718` échoue encore sur les 19 cas déjà comparés à la référence `main`; aucun fichier OAuth ou service d’authentification ne fait partie de cette PR.
+
+Base de la PR : `main` `73ce3dd3807e05dd78584cbb5728efbf655b6883`. Les archives vérifiées restent privées et n’ont pas été copiées dans le dépôt. La PR #246 reste ouverte et en brouillon. La PR #739 de `Keryas777/msf` reste également en brouillon. Aucun merge ni déploiement n’a été réalisé dans cette passe.
+
+### Barre de progression du poste dans le calendrier — suite PR #246 — 11 décembre 2026
+
+La comparaison des résumés de carte avec Maddoxx a révélé que le Worker vanilla avait repris le balisage de la barre de progression, mais pas ses styles visibles de l’interface d’origine. La carte affiche maintenant la progression vers le prochain palier uniquement lorsque le score et le seuil du palier sont connus. Un score ou un seuil manquant n’affiche pas de barre estimée.
+
+- Le style local donne à l’indicateur une largeur, une hauteur et un contraste visibles sur mobile.
+- Le test navigateur vérifie la présence sur une fiche profonde, puis l’exposition par rôle accessible lorsque la liste est visible.
+- Tests locaux ciblés : 78/78; syntaxe et `git diff --check` réussis.
+- Validation sur le SHA `c2470e44a583279dc511e5be326dacf582284322` : « Event planner tests » run `48899000444` et navigateurs mobiles Chromium/WebKit run `48899000487` réussis.
+
+Cette correction reste dans la PR #246 en brouillon. Aucun déploiement n’a été réalisé.

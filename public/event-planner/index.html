@@ -32,6 +32,12 @@
     <section id="panel-events" class="tab-panel" role="tabpanel" aria-labelledby="tab-events">
       <div id="event-list-view">
         <div class="section-heading"><div><h2>Événements en cours</h2><p id="event-count" class="muted">Chargement…</p></div><button type="button" class="button button-secondary" id="refresh">Actualiser</button></div>
+        <nav class="planner-event-filters" aria-label="Filtrer les événements">
+          <button type="button" data-event-filter="current" aria-pressed="true">En cours</button>
+          <button type="button" data-event-filter="upcoming" aria-pressed="false">À venir</button>
+          <button type="button" data-event-filter="past" aria-pressed="false">Terminés</button>
+          <button type="button" data-event-filter="all" aria-pressed="false">Tous</button>
+        </nav>
         <div id="events-list" class="event-list ev-groups"></div>
         <details class="skipped-wrap"><summary>Événements ignorés</summary><div id="skipped-list"></div></details>
       </div>
