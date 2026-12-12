@@ -216,7 +216,7 @@ async function loadCatalog(){
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
     const regular=traits?.characters||{},special=eventTraits?.characters||{};
     state.characters=(Array.isArray(catalog)?catalog:[]).filter(item=>item?.id&&item.player_Character===true).map(item=>({
-      id:item.id,nameEn:item.nameEn||item.nameKey||item.id,nameFr:item.nameFr||null,nameKey:item.nameKey||null,
+      id:item.id,nameEn:item.nameEn||item.nameKey||item.id,nameFr:item.nameFr||null,
       portrait:item.portraitUrl||null,traits:[...new Set([...(regular[item.id]||[]),...(special[item.id]||[])])]
     }));
   }catch{state.characters=[];state.resourceCatalog=[];}
@@ -427,7 +427,7 @@ function modeLabelFr(mode){
 }
 function characterNameFr(character){
   const entry=state.characters.find(item=>String(item.id)===String(character?.id));
-  return entry?.nameFr||entry?.nameKey||entry?.nameEn||"Nom du personnage indisponible";
+  return entry?.nameFr||entry?.nameEn||"Nom du personnage indisponible";
 }
 function objectiveLabelFr(action){
   const french=String(action.label||"").trim(),english=String(action.labelEn||"").trim();

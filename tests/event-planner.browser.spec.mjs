@@ -12,7 +12,7 @@ const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname)
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:["test_event_hub"],
-  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Collect the cosmic seals",points:13}],cappedScorings:[
+  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Gather cosmic seals",points:13}],cappedScorings:[
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
@@ -23,7 +23,7 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
 const frEvent={...enEvent,name:"Événement de test",details:"<color=#ffffff>Détails principaux</color>",popupDetails:"Détails contextuels",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
-  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50},{description:"Collect the cosmic seals",points:13}],
+  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50},{description:"Gather cosmic seals",points:13}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
@@ -158,7 +158,7 @@ try{
     route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(resourceCatalog)}));
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
-    if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"Nom français de test",nameEn:"Captain America",nameFr:null,portraitUrl:art,player_Character:true}];
+    if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:"Captain America",nameFr:"Nom français de test",portraitUrl:art,player_Character:true}];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(url.endsWith("evenements-snapshot.json"))body=snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
@@ -272,7 +272,7 @@ try{
   const unknownObjectives=page.locator("#selected-event details.panel-card").filter({has:page.getByText(/Lignes non analysées/)}).first();
   await unknownObjectives.locator("summary").getByText(/Lignes non analysées/).waitFor();
   await unknownObjectives.locator("summary").click();
-  await unknownObjectives.getByText("À analyser · libellé original : Collect the cosmic seals",{exact:true}).waitFor();
+  await unknownObjectives.getByText("À analyser · libellé original : Gather cosmic seals",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
   await page.locator(".shared-upgrade-recommendation").first().waitFor();
