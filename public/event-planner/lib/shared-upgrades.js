@@ -3,14 +3,16 @@ import { isCommandCenterFeeder, isCommandCenterWrapper } from "./command-center.
 
 const cleanName = event => String(event?.name || event?.id || "Événement").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
 
-export function assessUpgradeFeasibility({ kind, characterId, from, to, costs = null, stockFor = () => null } = {}) {
-  if (kind !== "gearTier") return "unknown";
-  const cost = costs?.get?.(`${characterId}|${from}|${to}`);
-  if (cost?.status !== "known" || !Array.isArray(cost.costs) || !cost.costs.length) return "unknown";
+export function assessUpgradeFeasibility({ kind, characterId, isoClass = null, from, to, costs = null, stockFor = () => null } = {}) {
+  if (!["gearTier","iso"].includes(kind)) return "unknown";
+  const key=kind==="iso"?`${characterId}|iso|${isoClass}|${from}|${to}`:`${characterId}|${from}|${to}`;
+  const cost = costs?.get?.(key);
+  if (cost?.status !== "known" || !Array.isArray(cost.costs)) return "unknown";
+  if (!cost.costs.length) return kind==="iso"?"available":"unknown";
   let short = false;
   for (const item of cost.costs) {
     if (typeof item?.itemId !== "string" || !Number.isSafeInteger(item.quantity) || item.quantity < 0) return "unknown";
-    const stock = stockFor(item.itemId);
+    const stock = stockFor(item.itemId,kind);
     if (!stock || !Number.isSafeInteger(stock.quantity) || stock.quantity < 0) return "unknown";
     if (stock.quantity < item.quantity) short = true;
   }
@@ -19,7 +21,7 @@ export function assessUpgradeFeasibility({ kind, characterId, from, to, costs = 
 
 // Compare already-loaded active event scoring data against the current roster. This is a local projection:
 // it makes no requests, does not persist personal data, and never treats theoretical upgrades as affordable.
-export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points", costs = null, stockFor = () => null } = {}) {
+export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points", costs = null, stockFor = () => null, isoClassFor = () => null } = {}) {
   const analyses = [];
   for (const pair of events) {
     const event = pair?.en;
@@ -63,7 +65,7 @@ export function sharedUpgradeRecommendations({ events = [], roster = [], rosterK
         kind: group.kind,
         from: group.from,
         to: target,
-        feasibility: assessUpgradeFeasibility({ kind: group.kind, characterId: group.character.id, from: group.from, to: target, costs, stockFor }),
+        feasibility: assessUpgradeFeasibility({ kind: group.kind, characterId: group.character.id, isoClass:isoClassFor(group.character.id), from: group.from, to: target, costs, stockFor }),
         steps: target - group.from,
         points: eventGains.reduce((total, item) => total + item.points, 0),
         eventCount: eventGains.length,

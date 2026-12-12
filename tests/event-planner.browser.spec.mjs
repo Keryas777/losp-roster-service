@@ -16,12 +16,14 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
-    {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]}
+    {cap:100,soFar:0,methods:[{description:"Spend Gold",points:1}]},
+    {cap:5,soFar:0,methods:[{description:"Play Blitz with Absorbing Man at 7 Yellow Stars",points:2}]}
   ]},brackets:[{id:"default",objective:{progress:{points:10,goal:20,completedTier:1,goalTier:2,rank:128,claimableTiers:[]},tiers:{
     1:{goal:10,rewards:{allOf:[]}},2:{goal:20,rewards:{allOf:[]}}
   }}}]}};
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
-  "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
+  "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or",
+  "Play Blitz with Absorbing Man at 7 Yellow Stars"];
 const frEvent={...enEvent,name:"Événement de test",details:"<color=#ffffff>Détails principaux</color>",popupDetails:"Détails contextuels",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
   methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50},{description:"Gather cosmic seals",points:13}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
@@ -114,6 +116,8 @@ const server=createServer(async(req,res)=>{
     else apiCalls.push({resource,lang:params.get("lang"),itemType:params.get("itemType"),eventId:params.get("eventId"),refresh:params.get("refresh")});
     let body;
     if(resource==="status")body=currentConnected?{status:"connected",storageNamespace:currentNamespace,scopes:["m3p.f.pr.act","m3p.f.pr.ros","m3p.f.pr.inv"]}:{status:"disconnected",reason:"session-revoked"};
+    else if(resource==="character-names")body={status:"ok",source:"verified-r2-game-archive",total:2,characters:[
+      {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
     else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
@@ -158,7 +162,10 @@ try{
     route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(resourceCatalog)}));
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
-    if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:"Captain America",nameFr:"Nom français de test",portraitUrl:art,player_Character:true}];
+    if(url.endsWith("msf-characters.json"))body=[
+      {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
+      {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true}
+    ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(url.endsWith("evenements-snapshot.json"))body=snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
@@ -192,6 +199,7 @@ try{
   assert.equal(await page.getByText("First S.T.R.I.K.E.",{exact:true}).count(),0);
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.waitForTimeout(250);
+  await page.locator("#selected-event").getByText(/Homme-absorbant/).first().waitFor();
   await page.locator("#selected-event").getByText("Coût d’équipement connu",{exact:false}).waitFor();
   assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
@@ -202,7 +210,7 @@ try{
   await manualGearInput.fill("1");
   await manualGearInput.press("Tab");
   await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
-  assert.equal(await page.locator("#selected-event").getByText(/Composants manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
+  assert.equal(await page.locator("#selected-event").getByText(/Matériaux manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
   assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
   const savedGearState=await page.evaluate(()=>JSON.parse(localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64))||"{}"));
   assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,`${browserName} manual gear quantities are not persisted in browser storage`);
@@ -280,10 +288,10 @@ try{
     `${browserName} shared recommendations use a wrapping mobile grid`);
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
-  await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
+  await page.getByText("Potentiel théorique · coût ou stock inconnu",{exact:true}).waitFor();
   await page.getByText(/Stock inconnu pour/).waitFor();
   await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
-  await page.getByText(/Composants manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
+  await page.getByText(/Matériaux manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the planner");
   assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the event details");
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,

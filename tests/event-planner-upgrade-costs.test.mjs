@@ -2,23 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {GAME_ARCHIVE_ROOT} from "../src/game-catalog-archive.js";
-import {plannerGamePathHash,readPlannerGearUpgradeCosts,eventPlannerUpgradeCostInternals} from "../src/event-planner-upgrade-costs.js";
+import {plannerGamePathHash,readPlannerGearUpgradeCosts,readPlannerUpgradeCosts,eventPlannerUpgradeCostInternals} from "../src/event-planner-upgrade-costs.js";
 
 const now=Date.parse("2026-12-07T22:00:00.000Z"),run="11111111-2222-4333-8444-555555555555";
 const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
 const hash=value=>createHash("sha256").update(value).digest("hex");
-function fixture(data,{storedAt=new Date(now-60_000).toISOString(),checkedAt=storedAt,observedSha256=null}={}){
+function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOString(),checkedAt=storedAt,observedSha256=null}={}){
   const values=new Map(),reads=[];
   const put=(key,value)=>{const text=typeof value==="string"?value:JSON.stringify(value);values.set(key,text);};
-  const objectKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/`+hash(JSON.stringify({data}))+".json";
   const receiptKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/checks/00000001.json`;
   const body=JSON.stringify({data}),digest=hash(body);
   const recordKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/${digest}.json`;
   const observed=observedSha256||digest;
-  const receipt={version:2,path,status:"changed",checkedAt,storedAt,sha256:digest,observedSha256:observed,
+  const receipt={version:2,path:sourcePath,status:"changed",checkedAt,storedAt,sha256:digest,observedSha256:observed,
     objectKey:recordKey,sourceRun:run};
   const pointer={...receipt,receiptKey,runId:run};
-  put(GAME_ARCHIVE_ROOT+"diff/latest/"+hash(path)+".json",pointer);
+  put(GAME_ARCHIVE_ROOT+"diff/latest/"+hash(sourcePath)+".json",pointer);
   put(receiptKey,receipt);put(recordKey,body);
   const bucket={get:async key=>{reads.push(key);const text=values.get(key);return text===undefined?null:{size:new TextEncoder().encode(text).length,text:async()=>text};}};
   return {bucket,reads,values,pointerKey:GAME_ARCHIVE_ROOT+"diff/latest/"+hash(path)+".json",receiptKey,recordKey};
@@ -26,6 +25,13 @@ function fixture(data,{storedAt=new Date(now-60_000).toISOString(),checkedAt=sto
 const gearData={gearTiers:{
   "2":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})},
   "3":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})}
+}};
+const isoPath="/game/v1/upgradeData/iso8AbilityUpgradeCosts";
+const isoData={raider:{
+  "1":[],
+  "2":[{item:{id:"ISO8-TIER-0-CURRENCY"},quantity:5000}],
+  "3":[{item:{id:"ISO8-TIER-0-CURRENCY"},quantity:15000},
+    {item:{id:"ISO8-TIER-1-A-CURRENCY"},quantity:500}]
 }};
 
 test("verified archived gear costs are flattened across all six slots and requested tiers",async()=>{
@@ -71,4 +77,30 @@ test("invalid or duplicate targets are rejected before any R2 read",async()=>{
   const invalid=await readPlannerGearUpgradeCosts(source.bucket,[{id:"../Hero",from:1,to:2}],now);
   const duplicate=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2},{id:"Hero",from:1,to:2}],now);
   assert.equal(invalid.status,400);assert.equal(duplicate.status,400);assert.equal(source.reads.length,0);
+});
+
+test("ISO-8 class costs sum every archived rank and preserve item identifiers for the catalog",async()=>{
+  const source=fixture(isoData,{path:isoPath});
+  const response=await readPlannerUpgradeCosts(source.bucket,[{kind:"iso",id:"Hero",classId:"raider",from:1,to:3}],now);
+  const body=await response.json(),row=body.results[0];
+  assert.equal(response.status,200);assert.equal(body.source,"verified-r2-game-archive");
+  assert.equal(row.status,"known");
+  assert.deepEqual(row.costs,[{itemId:"ISO8-TIER-0-CURRENCY",quantity:20000},
+    {itemId:"ISO8-TIER-1-A-CURRENCY",quantity:500}]);
+  assert.equal(source.reads.length,3);
+});
+
+test("the explicitly empty ISO-8 rank-one recipe is known free and does not become an unknown cost",async()=>{
+  const source=fixture(isoData,{path:isoPath});
+  const response=await readPlannerUpgradeCosts(source.bucket,[{kind:"iso",id:"Hero",classId:"raider",from:0,to:1}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(row.status,"known");assert.deepEqual(row.costs,[]);
+});
+
+test("missing ISO-8 levels and unsupported class identifiers remain unknown or rejected",async()=>{
+  const source=fixture({raider:{"2":[{item:{id:"ION"},quantity:1}]}},{path:isoPath});
+  const missing=await readPlannerUpgradeCosts(source.bucket,[{kind:"iso",id:"Hero",classId:"raider",from:2,to:3}],now);
+  const badClass=await readPlannerUpgradeCosts(source.bucket,[{kind:"iso",id:"Hero",classId:"unknown",from:1,to:2}],now);
+  assert.equal((await missing.json()).results[0].status,"unknown");
+  assert.equal(badClass.status,400);
 });
