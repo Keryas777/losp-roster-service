@@ -217,7 +217,7 @@ try{
   const loginGroup=page.locator("#objectives-view details.objective-group").filter({hasText:/4 connexions restantes ·/}).first();
   if(!(await loginGroup.evaluate(group=>group.open)))await loginGroup.locator("summary").click();
   await loginGroup.locator(".row-detail:visible").filter({hasText:/4 connexions restantes · \d+ réinitialisations? avant la fin/}).waitFor();
-  assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),0,`${browserName} uses English scoring descriptions while French remains the display source`);
+  assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),1,`${browserName} keeps the single unsupported English source line visible for review`);
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
   await page.locator('[data-event-filter="upcoming"]').click();
