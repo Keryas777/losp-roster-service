@@ -1104,7 +1104,7 @@ function stepUpgradeCostAssessment(step,plan){
     item.name=upgradeMaterialName(item.itemId,item.kind);
     if(!stock){unknownStock.push(item.name);continue;}
     if(stock.source==="declared")declaredStock=true;
-    if(stock.quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-stock.quantity});
+    if(stock.quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-stock.quantity,kind:item.kind});
   }
   const gearRecipeShort=gearRecipeOnly&&shortfalls.some(item=>item.kind==="gearTier");
   const classShortfalls=isoClassOnly?shortfalls.filter(item=>item.kind==="iso"):[];
