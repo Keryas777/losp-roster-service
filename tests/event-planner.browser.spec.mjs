@@ -12,7 +12,7 @@ const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname)
 const now=Math.floor(Date.now()/1000);
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:["test_event_hub"],
-  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50}],cappedScorings:[
+  milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Collect the cosmic seals",points:13}],cappedScorings:[
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
     {cap:5,soFar:1,methods:[{description:"Daily Login",points:1}]},
     {cap:5,methods:[{description:"Play Blitz with Captain America at 8 Yellow Stars",points:1}]},
@@ -23,7 +23,7 @@ const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:
 const frDescriptions=["Jouer au Blitz avec Captain America à 7 étoiles jaunes","Connexion quotidienne",
   "Jouer au Blitz avec Captain America à 8 étoiles jaunes","Dépenser de l’or"];
 const frEvent={...enEvent,name:"Événement de test",details:"<color=#ffffff>Détails principaux</color>",popupDetails:"Détails contextuels",milestone:{...enEvent.milestone,scoring:{...enEvent.milestone.scoring,
-  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50}],
+  methods:[{description:"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21",points:50},{description:"Collect the cosmic seals",points:13}],
   cappedScorings:enEvent.milestone.scoring.cappedScorings.map((row,index)=>({...row,
     methods:row.methods.map(method=>({...method,description:frDescriptions[index]}))}))}}};
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
@@ -72,14 +72,18 @@ const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-120
       {cap:10,rewardTier:1,methods:[{description:"Jouer au Blitz avec Captain America",points:1}]}
     ]},
     brackets:[{id:"default",objective:{tiers:{1:{goal:10,rewards:{allOf:[
-      {item:{id:"BLITZ_TEST_REWARD",name:"Récompense du Blitz"},quantity:1}
+      {item:{id:"BLITZ_TEST_REWARD",name:"Récompense du Blitz"},quantity:1},
+      {item:{id:"BLITZ_TEST_TRAINING"},quantity:2},
+      {item:{id:"BLITZ_TEST_UNKNOWN"},quantity:1}
     ]}}}}}]
   }};
 const tower={id:"tower-test",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
-const towerDetail={...tower,details:"Étages et récompenses de la tour.",tower:{floors:[{level:1,reward:"Récompense du premier étage"}]}};
+const towerDetail={...tower,details:"Étages et récompenses de la tour.",tower:{floors:[{level:1,gearTier:21,reward:"Récompense du premier étage"}]}};
 const unknownMilestone={id:"unknown-milestone-test",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,
   milestone:{brackets:[{id:"default",objective:{progress:{},unpublishedValue:"Valeur d’objectif non publiée"}}]}};
 const unknownMilestoneDetail={...unknownMilestone,details:"Description détaillée du jalon à vérifier."};
+const sharedPeer={id:"shared-peer-test",name:"Événement partenaire",type:"milestone",startTime:now-900,endTime:now+2*86400,
+  milestone:enEvent.milestone};
 const trial={id:"trial-test",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
   cardArt:art,popupArt:art,pickYourPoison:{brackets:[{}]}};
 const hiddenEvents=[
@@ -89,8 +93,8 @@ const hiddenEvents=[
   {...calendarEvent,id:"onboarding-test",name:"First S.T.R.I.K.E."},
   {...calendarEvent,id:"feeder-test",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
 ];
-const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
-const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],...hiddenEvents.map(item=>[item.id,item])]);
+const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,sharedPeer,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
+const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],[sharedPeer.id,sharedPeer],...hiddenEvents.map(item=>[item.id,item])]);
 const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail],[tower.id,towerDetail],[unknownMilestone.id,unknownMilestoneDetail]]);
 const apiCalls=[];
 const upgradeCostCalls=[];
@@ -147,13 +151,14 @@ try{
   const resourceCatalog=JSON.parse(await readFile(join(root,"data","msf-resource-catalog.json"),"utf8"));
   resourceCatalog.items.push(
     {id:"MAT_UPGRADE_TEST",names:{fr:"Composant d’équipement"},group:"gear",priority:false,sortOrder:100},
-    {id:"MAT_UPGRADE_UNKNOWN",names:{fr:"Composant inconnu"},group:"gear",priority:false,sortOrder:101}
+    {id:"MAT_UPGRADE_UNKNOWN",names:{fr:"Composant inconnu"},group:"gear",priority:false,sortOrder:101},
+    {id:"BLITZ_TEST_TRAINING",names:{fr:"Module d’entraînement de test"},group:"training",priority:false,sortOrder:102}
   );
   await page.route("**/admin/events-planner/data/msf-resource-catalog.json",route=>
     route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(resourceCatalog)}));
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
-    if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"Captain America",nameEn:"Captain America",nameFr:"Captain America",portraitUrl:art,player_Character:true}];
+    if(url.endsWith("msf-characters.json"))body=[{id:"CaptainAmerica",nameKey:"Nom français de test",nameEn:"Captain America",nameFr:null,portraitUrl:art,player_Character:true}];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(url.endsWith("evenements-snapshot.json"))body=snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
@@ -175,7 +180,7 @@ try{
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
-  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} current filter uses eligible events, folds matched feeders and keeps an unmatched feeder visible`);
+    assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} current filter uses eligible events, folds matched feeders and keeps an unmatched feeder visible`);
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor({state:"attached"});
   const commandProgressCard=page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress');
@@ -224,7 +229,7 @@ try{
   await page.locator('[data-event-filter="all"]').click();
   assert.equal(await page.locator(".planner-event-card").count(),10,`${browserName} all-period filter includes current, upcoming and past events`);
   await page.locator('[data-event-filter="current"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} can return to the current-event list`);
+  assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} can return to the current-event list`);
   const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
@@ -264,8 +269,15 @@ try{
   await eventDescription.getByText("Détails contextuels",{exact:true}).waitFor();
   await page.locator("#selected-event .event-uncapped-sources").getByText("Sources de points sans plafond",{exact:true}).waitFor();
   await page.locator("#selected-event .event-uncapped-sources").getByText("+50 pts",{exact:true}).waitFor();
+  const unknownObjectives=page.locator("#selected-event details.panel-card").filter({has:page.getByText(/Lignes non analysées/)}).first();
+  await unknownObjectives.locator("summary").getByText(/Lignes non analysées/).waitFor();
+  await unknownObjectives.locator("summary").click();
+  await unknownObjectives.getByText("À analyser · libellé original : Collect the cosmic seals",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
+  await page.locator(".shared-upgrade-recommendation").first().waitFor();
+  assert.equal(await page.locator(".shared-upgrade-recommendation").first().evaluate(node=>getComputedStyle(node).display),"grid",
+    `${browserName} shared recommendations use a wrapping mobile grid`);
   assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
   await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
   await page.getByText("Potentiel théorique · coût ou stock d’équipement inconnu",{exact:true}).waitFor();
@@ -287,7 +299,7 @@ try{
   await page.locator(".skipped-wrap summary").click();
   await page.locator("#skipped-list").getByText("Campagne de test").waitFor();
   await page.locator('#skipped-list button[data-action="restore"][data-event-id="campaign-test"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} skipped event restored with one grouped command-center wrapper`);
+  assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} skipped event restored with one grouped command-center wrapper`);
   const widthChecks={};
   const checkMobileWidths=async tabName=>{
     widthChecks[tabName]=[];
@@ -346,6 +358,11 @@ try{
   await blitzDetails.locator("summary").getByText("Paliers et classements du Blitz",{exact:true}).click();
   await blitzDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
   await blitzDetails.getByText("Récompense du Blitz",{exact:true}).waitFor();
+  await blitzDetails.getByText("Module d’entraînement de test",{exact:true}).waitFor();
+  const unidentifiedReward=blitzDetails.locator(".event-data-reward").filter({hasText:"Récompense non identifiée"}).first();
+  await unidentifiedReward.locator("details.reward-reference > summary").getByText("Référence technique",{exact:true}).waitFor();
+  await unidentifiedReward.locator("details.reward-reference > summary").click();
+  await unidentifiedReward.getByText("BLITZ_TEST_UNKNOWN",{exact:true}).waitFor();
   await blitzDetails.locator(".event-source-line .row-detail").filter({hasText:"Progression inconnue"}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="blitz-test"&&call.lang==="fr").length,1,
     `${browserName} a selected Blitz loads its original scoring and reward details once`);
@@ -354,6 +371,10 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Tour de test"}).waitFor();
   await page.locator("#selected-event details.event-data > summary").getByText("Détails de la tour",{exact:true}).click();
   await page.locator("#selected-event").getByText("Récompense du premier étage",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText("Palier d’équipement",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText("Niveau",{exact:true}).waitFor();
+  assert.equal(await page.locator("#selected-event").getByText("Gear Tier",{exact:true}).count(),0,`${browserName} technical gearTier keys are localized`);
+  assert.equal(await page.locator("#selected-event").getByText("Level",{exact:true}).count(),0,`${browserName} technical level keys are localized`);
   assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="tower-test"&&call.lang==="fr").length,1,
     `${browserName} a selected tower loads and presents its original nested data once`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
@@ -374,6 +395,7 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view .objective-group").first().waitFor();
+  await page.locator("#objectives-view .objective-group-summary").getByText("Nom français de test",{exact:true}).waitFor();
   const loginObjective=page.locator("#objectives-view").getByText("Connexion quotidienne",{exact:true}).first();
   if(!(await loginObjective.isVisible()))await page.locator("#objectives-view .objective-completed-summary").first().click();
   await loginObjective.waitFor();
@@ -492,7 +514,7 @@ try{
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
-  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:8,apiCalls:apiCalls.length,mobileViewport:width}));
+  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:9,apiCalls:apiCalls.length,mobileViewport:width}));
   await context.close();
 }finally{
   await browser.close();

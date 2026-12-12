@@ -216,7 +216,7 @@ async function loadCatalog(){
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
     const regular=traits?.characters||{},special=eventTraits?.characters||{};
     state.characters=(Array.isArray(catalog)?catalog:[]).filter(item=>item?.id&&item.player_Character===true).map(item=>({
-      id:item.id,nameEn:item.nameEn||item.nameKey||item.id,nameFr:item.nameFr||null,
+      id:item.id,nameEn:item.nameEn||item.nameKey||item.id,nameFr:item.nameFr||null,nameKey:item.nameKey||null,
       portrait:item.portraitUrl||null,traits:[...new Set([...(regular[item.id]||[]),...(special[item.id]||[])])]
     }));
   }catch{state.characters=[];state.resourceCatalog=[];}
@@ -427,7 +427,7 @@ function modeLabelFr(mode){
 }
 function characterNameFr(character){
   const entry=state.characters.find(item=>String(item.id)===String(character?.id));
-  return entry?.nameFr||"Personnage dont le nom français est indisponible";
+  return entry?.nameFr||entry?.nameKey||entry?.nameEn||"Nom du personnage indisponible";
 }
 function objectiveLabelFr(action){
   const french=String(action.label||"").trim(),english=String(action.labelEn||"").trim();
@@ -473,6 +473,7 @@ function rosterRequirementText(code,reason){
 function reasonLabel(code){const labels={unknownName:"Personnage non identifié",ambiguousName:"Nom de personnage ambigu",unknownResource:"Ressource non reconnue",unknownIon:"Ion ISO-8 non reconnu",unknownMode:"Mode de jeu non reconnu",unknownForm:"Condition non interprétée",multiMethod:"Plusieurs actions combinées",meta:"Points portés par un sous-événement",earn:"Gain non calculable"};return labels[code]||"Données nécessaires indisponibles";}
 function unparsedObjectiveLabel(item){
   if(item?.label&&item?.label!==item?.labelEn)return item.label;
+  if(item?.labelEn)return "À analyser · libellé original : "+stripTags(item.labelEn);
   return "Objectif à vérifier · "+reasonLabel(item?.reason);
 }
 function objectiveGroup(action){
@@ -631,12 +632,29 @@ function addSafeImage(parent,url,className,alt=""){
   if(typeof url!=="string"||!/^https:\/\/assets\.marvelstrikeforce\.com\//.test(url))return;
   const image=el("img",className);image.src=url;image.alt=alt;image.loading="lazy";parent.append(image);
 }
+function rewardNameFr(item){
+  const id=typeof item?.id==="string"?item.id:null;
+  if(typeof item?.characterId==="string"){
+    const character=state.characters.find(entry=>String(entry.id)===item.characterId);
+    if(character)return characterNameFr(character);
+  }
+  const catalog=id?inventoryCatalogItem(id):null;
+  if(typeof catalog?.names?.fr==="string"&&catalog.names.fr.trim())return catalog.names.fr;
+  const supplied=typeof item?.name==="string"?stripTags(item.name):"";
+  if(supplied&&supplied!==id)return supplied;
+  return "Récompense non identifiée";
+}
+function appendRewardReference(parent,id,label){
+  if(typeof id!=="string"||!id||label!=="Récompense non identifiée")return;
+  const details=el("details","reward-reference"),code=el("code","",id);
+  details.append(el("summary","","Référence technique"),code);parent.append(details);
+}
 function renderCommandCenterReward(reward){
   const row=el("span","cc-reward");
   if(reward.icon)addSafeImage(row,reward.icon,"reward-icon");
-  const label=reward.id?.startsWith("EVTA_META_")?`${fmt(reward.quantity)} points de phase`:
-    `${fmt(reward.quantity)} ${reward.name||reward.id||"récompense"}`;
-  row.append(el("span","",label));return row;
+  const label=reward.id?.startsWith("EVTA_META_")?"points de phase":rewardNameFr(reward);
+  row.append(el("span","",`${fmt(reward.quantity)} ${label}`));
+  appendRewardReference(row,reward.id,label);return row;
 }
 function renderCommandCenterLines(parent,mission){
   if(!mission?.lines?.length)return;
@@ -661,11 +679,12 @@ function rewardListRows(parent,rewards){
   const list=el("ul","event-data-rewards");
   for(const entry of values){
     const item=entry?.item&&typeof entry.item==="object"?entry.item:entry;
-    const label=typeof item?.name==="string"?stripTags(item.name):typeof item?.id==="string"?item.id:"Récompense";
+    const label=rewardNameFr(item);
     const row=el("li","event-data-reward");
     if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
     row.append(el("span","",label));
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
+    appendRewardReference(row,item?.id,label);
     list.append(row);
   }
   parent.append(list);
@@ -766,6 +785,10 @@ function renderUncappedSources(parent,event){
   }
   section.append(list);parent.append(section);
 }
+function eventDataKeyLabel(key){
+  const labels={gearTier:"Palier d’équipement",level:"Niveau"};
+  return labels[key]||key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase());
+}
 function renderEventData(parent,value,title,depth=0){
   if(value==null||depth>3)return;
   if(typeof value!=="object"){
@@ -776,7 +799,7 @@ function renderEventData(parent,value,title,depth=0){
   const entries=Array.isArray(value)?value.slice(0,100).map((item,index)=>[String(index+1),item]):Object.entries(value).slice(0,100);
   const section=depth===0?el("details",`event-data event-data--depth-${depth}`):el("dl",`event-data-list event-data--depth-${depth}`),list=depth===0?el("dl","event-data-list"):section;
   if(depth===0)section.append(el("summary","",title));
-  for(const [key,item] of entries){const row=el("div","event-data-entry");row.append(el("dt","",key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase())));
+  for(const [key,item] of entries){const row=el("div","event-data-entry");row.append(el("dt","",eventDataKeyLabel(key)));
     const body=el("dd");renderEventData(body,item,"",depth+1);row.append(body);list.append(row);}
   if(depth===0)section.append(list);parent.append(section);
 }
@@ -969,7 +992,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   const grouped=el("section","panel-card");grouped.append(el("h3","","Actions et améliorations de personnages"));
   if(analysis.groups.length){const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,doablePoints:group.doablePoints,remaining:representative.remaining,fightsLeft:group.fightsLeft});}grouped.append(list);}
   else grouped.append(el("p","muted","Aucune action n’a pu être identifiée à partir des données de calcul des points."));
-  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${lever.kind} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));appendUpgradeCost(copy,lever);li.append(copy);list.append(li);}grouped.append(list);}
+  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));appendUpgradeCost(copy,lever);li.append(copy);list.append(li);}grouped.append(list);}
   rows.append(grouped);root.append(rows);
   if(analysis.unparsed.length){const unknown=el("details","panel-card");unknown.append(el("summary","","Lignes non analysées · "+analysis.unparsed.length));const list=el("ul","action-list");for(const item of analysis.unparsed){const li=el("li","action-row");li.append(el("strong","",unparsedObjectiveLabel(item)),el("p","row-detail",reasonLabel(item.reason)+(item.premium?" · Objectif associé au Passe Premium":"")));list.append(li);}unknown.append(list);root.append(unknown);}
   renderObjectives();renderPlan();
@@ -1123,9 +1146,9 @@ function renderPlan(){
   priorityLabel.append(prioritySelect);sharedPanel.append(priorityLabel);
   if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
   else{
-    const list=el("ul","action-list");
+    const list=el("ul","action-list shared-upgrade-list");
     for(const item of shared){
-      const row=el("li","action-row");addSafeImage(row,item.character.portrait,"character-portrait");
+      const row=el("li","action-row shared-upgrade-recommendation");addSafeImage(row,item.character.portrait,"character-portrait");
       const copy=el("div","action-row__copy");
       copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind)} ${item.from} → ${item.to}`));
       copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
