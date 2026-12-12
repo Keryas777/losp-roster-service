@@ -411,7 +411,7 @@ try{
   await unknownProgressRow.waitFor();
   await unknownProgressRow.getByText(/7\/8 étoiles jaunes/).waitFor();
   assert.equal(await unknownProgressRow.getByRole("progressbar").count(),0,`${browserName} unknown objective progress is not rendered as a zero-valued bar`);
-  assert.equal(await page.locator("#objectives-view .objective-group-portrait").count(),1,`${browserName} multiple objectives share one character portrait`);
+  assert.equal(await page.locator("#objectives-view .objective-group-portrait").count(),2,`${browserName} objectives share one portrait per character group`);
   await page.locator("#objectives-view details").evaluateAll(details=>details.forEach(detail=>{detail.open=true;}));
   await page.locator("#objectives-view [role=progressbar]").first().waitFor();await checkMobileWidths("Objectifs");await capture("objectifs");
   await page.getByRole("tab",{name:"Planifier"}).click();
