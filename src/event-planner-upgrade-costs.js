@@ -67,13 +67,13 @@ async function readVerifiedGameObject(bucket,path,now){
   return {status:"available",payload:payload.data,meta:payload.meta||null,storedAt:pointer.storedAt};
 }
 
-function gearTierCosts(data,from,to,installedSlots=null){
+function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
   const tiers=data?.gearTiers;
   if(!tiers||typeof tiers!=="object")
     return {status:"unknown",reason:"cost-data-unavailable"};
   const hasInstalledSlots=Array.isArray(installedSlots)&&installedSlots.length===6&&
     installedSlots.every(value=>typeof value==="boolean");
-  const totals=new Map();
+  const totals=new Map();let requiredCharacterLevel=0,prerequisiteKnown=true;
   // Official GearTier.slots are the pieces equippable at this tier which are
   // required to advance to the next tier. Thus G20 -> G21 consumes G20 slots;
   // the terminal G21 entry can legitimately contain stats and no slots.
@@ -85,6 +85,8 @@ function gearTierCosts(data,from,to,installedSlots=null){
     for(let index=0;index<slots.length;index++){
       if(tier===from&&hasInstalledSlots&&installedSlots[index])continue;
       const slot=slots[index];
+      if(!Number.isSafeInteger(slot?.level)||slot.level<0)prerequisiteKnown=false;
+      else requiredCharacterLevel=Math.max(requiredCharacterLevel,slot.level);
       const piece=slot?.piece&&typeof slot.piece==="object"?slot.piece:slot;
       const pieces=piece?.flatCost;
       // A base material is itself the equipped item. A crafted piece has an
@@ -107,6 +109,10 @@ function gearTierCosts(data,from,to,installedSlots=null){
   if(!totals.size)return {status:"unknown",reason:"empty-cost"};
   return {status:"known",costQuality:hasInstalledSlots?"exact":"verified-upper-bound",
     costScope:"complete-tier-recipes",installedSlotsKnown:hasInstalledSlots,
+    prerequisite:{characterLevel:requiredCharacterLevel,
+      status:prerequisiteKnown&&Number.isSafeInteger(characterLevel)?
+        characterLevel>=requiredCharacterLevel?"met":"unmet":"unknown",
+      ...(Number.isSafeInteger(characterLevel)?{currentCharacterLevel:characterLevel}:{})},
     costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
 }
 
@@ -242,6 +248,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
     if(target.gearSlots!==undefined&&((target.kind||"gearTier")!=="gearTier"||
       !Array.isArray(target.gearSlots)||target.gearSlots.length!==6||
       target.gearSlots.some(value=>typeof value!=="boolean")))return true;
+    if(target.characterLevel!==undefined&&(!Number.isSafeInteger(target.characterLevel)||target.characterLevel<0))return true;
     if(target.kind==="iso")return !ISO_CLASSES.has(target.classId)||target.to>20;
     if(target.kind==="level")return target.from<1||target.to>110;
     if(target.kind==="yellowStars")return target.from<1||target.to>7;
@@ -306,7 +313,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         continue;
       }
       results.push({id:target.id,kind,from:target.from,to:target.to,
-        ...gearTierCosts(source.payload,target.from,target.to,target.gearSlots),storedAt:source.storedAt});
+        ...gearTierCosts(source.payload,target.from,target.to,target.gearSlots,target.characterLevel),storedAt:source.storedAt});
     }catch{results.push({id:target.id,kind,from:target.from,to:target.to,
       status:"unknown",reason:"archive-unavailable"});}
   }

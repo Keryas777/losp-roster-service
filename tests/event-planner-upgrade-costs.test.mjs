@@ -141,14 +141,22 @@ test("G20 to G21 uses the six G20 pieces and does not require terminal G21 slots
 });
 
 test("verified equipped slots reduce only the current tier and make remaining recipes exact",()=>{
-  const data={gearTiers:{"20":{slots:Array.from({length:6},(_,i)=>({piece:{
+  const data={gearTiers:{"20":{slots:Array.from({length:6},(_,i)=>({level:75,piece:{
     id:"GEAR_SLOT_"+i,flatCost:[{item:{id:"MAT_"+i},quantity:i+1}]
   }}))},"21":{stats:[1]}}};
   const result=eventPlannerUpgradeCostInternals.gearTierCosts(data,20,21,
-    [true,false,true,false,false,true]);
+    [true,false,true,false,false,true],80);
   assert.equal(result.status,"known");assert.equal(result.costQuality,"exact");
+  assert.equal(result.prerequisite.status,"met");assert.equal(result.prerequisite.characterLevel,75);
   assert.deepEqual(result.costs,[{itemId:"MAT_1",quantity:2},{itemId:"MAT_3",quantity:4},
     {itemId:"MAT_4",quantity:5}]);
+  const tooLow=eventPlannerUpgradeCostInternals.gearTierCosts(data,20,21,
+    [true,false,true,false,false,true],70);
+  assert.equal(tooLow.prerequisite.status,"unmet");
+  const unverified=eventPlannerUpgradeCostInternals.gearTierCosts({gearTiers:{
+    "20":{slots:Array.from({length:6},(_,i)=>({piece:{id:"GEAR_"+i}}))}
+  }},20,21,[true,false,false,false,false,false],90);
+  assert.equal(unverified.status,"known");assert.equal(unverified.prerequisite.status,"unknown");
 });
 
 test("stale archive evidence is refused",async()=>{

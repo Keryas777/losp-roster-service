@@ -63,7 +63,7 @@ test("gear-cost estimates use only receipt-verified public R2 data and no extra 
   const f=setup(()=>{throw Error("upgrade costs must not call Scopely");},()=>"openid offline");
   const now=10_000,run="11111111-2222-4333-8444-555555555555";
   const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
-  const data={gearTiers:{"1":{slots:Array.from({length:6},(_,i)=>({piece:{id:"MATERIAL_"+i}}))}}};
+  const data={gearTiers:{"1":{slots:Array.from({length:6},(_,i)=>({level:50,piece:{id:"MATERIAL_"+i}}))}}};
   const raw=JSON.stringify({data}),sha=createHash("sha256").update(raw).digest("hex");
   const objectKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/${sha}.json`;
   const receiptKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/checks/00000001.json`;
@@ -72,11 +72,12 @@ test("gear-cost estimates use only receipt-verified public R2 data and no extra 
   const records=new Map([[objectKey,raw],[receiptKey,JSON.stringify(receipt)],
     [GAME_ARCHIVE_ROOT+"diff/latest/"+await plannerGamePathHash(path)+".json",JSON.stringify({...receipt,receiptKey,runId:run})]]);
   const reads=[];f.env.CAPTAIN_BUCKET.get=async key=>{reads.push(key);const value=records.get(key);return value===undefined?null:{size:new TextEncoder().encode(value).length,text:async()=>value};};
-  const targets=encodeURIComponent(JSON.stringify([{id:"Hero",from:1,to:2,gearSlots:[true,false,false,false,false,false]}]));
+  const targets=encodeURIComponent(JSON.stringify([{id:"Hero",from:1,to:2,gearSlots:[true,false,false,false,false,false],characterLevel:90}]));
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=upgrade-costs&targets="+targets),f.env,accessFetcher,now);
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.results[0].status,"known");
   assert.equal(body.results[0].costQuality,"exact");
+  assert.equal(body.results[0].prerequisite.status,"met");
   assert.equal(body.results[0].costs.length,5);assert.equal(reads.length,3);assert.equal(f.calls.length,0);
   assert.match(response.headers.get("Cache-Control"),/private, no-store/);
 });

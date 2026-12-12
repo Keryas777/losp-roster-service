@@ -93,7 +93,9 @@ function upgradeCostTarget(lever){
     const entry=state.roster?.find(item=>String(item?.id)===String(id));
     const gearSlots=Array.isArray(entry?.gearSlots)&&entry.gearSlots.length===6&&
       entry.gearSlots.every(value=>typeof value==="boolean")?entry.gearSlots:undefined;
-    return {kind:"gearTier",id,from,to,...(gearSlots?{gearSlots:[...gearSlots]}:{})};
+    const characterLevel=Number.isSafeInteger(entry?.level)?entry.level:undefined;
+    return {kind:"gearTier",id,from,to,...(gearSlots?{gearSlots:[...gearSlots]}:{}),
+      ...(characterLevel===undefined?{}:{characterLevel})};
   }
   if(lever.kind==="level"&&from>=1)return {kind:"level",id,from,to};
   if(lever.kind==="yellowStars"&&from>=1)return {kind:"yellowStars",id,from,to};
