@@ -67,17 +67,24 @@ async function readVerifiedGameObject(bucket,path,now){
   return {status:"available",payload:payload.data,meta:payload.meta||null,storedAt:pointer.storedAt};
 }
 
-function gearTierCosts(data,from,to){
+function gearTierCosts(data,from,to,installedSlots=null){
   const tiers=data?.gearTiers;
   if(!tiers||typeof tiers!=="object")
     return {status:"unknown",reason:"cost-data-unavailable"};
+  const hasInstalledSlots=Array.isArray(installedSlots)&&installedSlots.length===6&&
+    installedSlots.every(value=>typeof value==="boolean");
   const totals=new Map();
-  for(let tier=from+1;tier<=to;tier++){
+  // Official GearTier.slots are the pieces equippable at this tier which are
+  // required to advance to the next tier. Thus G20 -> G21 consumes G20 slots;
+  // the terminal G21 entry can legitimately contain stats and no slots.
+  for(let tier=from;tier<to;tier++){
     const tierData=Array.isArray(tiers)?tiers.find(row=>Number(row?.tier)===tier):tiers[String(tier)];
     const slots=tierData?.slots;
     if(!Array.isArray(slots)||slots.length!==6)
       return {status:"unknown",reason:"tier-cost-unavailable"};
-    for(const slot of slots){
+    for(let index=0;index<slots.length;index++){
+      if(tier===from&&hasInstalledSlots&&installedSlots[index])continue;
+      const slot=slots[index];
       const piece=slot?.piece&&typeof slot.piece==="object"?slot.piece:slot;
       const pieces=piece?.flatCost;
       // A base material is itself the equipped item. A crafted piece has an
@@ -90,15 +97,17 @@ function gearTierCosts(data,from,to){
       }
       if(!Array.isArray(pieces))return {status:"unknown",reason:"incomplete-flat-cost"};
       for(const entry of pieces){
-        const id=entry?.item?.id,quantity=entry?.quantity;
+        const id=entry?.item?.id,quantity=entry?.quantity??1;
         if(typeof id!=="string"||!CHAR_ID.test(id)||!Number.isSafeInteger(quantity)||quantity<0)
           return {status:"unknown",reason:"invalid-cost-entry"};
         totals.set(id,(totals.get(id)||0)+quantity);
       }
     }
   }
-  return totals.size?{status:"known",costScope:"complete-tier-recipes",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))}:
-    {status:"unknown",reason:"empty-cost"};
+  if(!totals.size)return {status:"unknown",reason:"empty-cost"};
+  return {status:"known",costQuality:hasInstalledSlots?"exact":"verified-upper-bound",
+    costScope:"complete-tier-recipes",installedSlotsKnown:hasInstalledSlots,
+    costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
 }
 
 function iso8AbilityCosts(data,classId,from,to){
@@ -110,7 +119,7 @@ function iso8AbilityCosts(data,classId,from,to){
     const rows=levels[String(level)];
     if(!Array.isArray(rows))return {status:"unknown",reason:"iso-level-cost-unavailable"};
     for(const entry of rows){
-      const id=entry?.item?.id,quantity=entry?.quantity;
+      const id=entry?.item?.id,quantity=entry?.quantity??1;
       if(typeof id!=="string"||!CHAR_ID.test(id)||!Number.isSafeInteger(quantity)||quantity<0)
         return {status:"unknown",reason:"invalid-cost-entry"};
       totals.set(id,(totals.get(id)||0)+quantity);
@@ -119,7 +128,7 @@ function iso8AbilityCosts(data,classId,from,to){
   return {status:"known",costScope:"combat-class-only",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
 }
 
-function officialItemCosts(rows,{missingQuantityIsOne=false}={}){
+function officialItemCosts(rows,{missingQuantityIsOne=true}={}){
   if(!Array.isArray(rows))return null;
   const totals=new Map();
   for(const entry of rows){
@@ -168,7 +177,10 @@ function yellowStarUpgradeCosts(shardsData,costData,from,to){
     return {status:"unknown",reason:"yellow-star-threshold-unavailable"};
   const maxShards=target-current;
   // Total gold by rank is cumulative, so subtract the already reached rank.
-  const goldAt=star=>Number(rankCosts[String(star)]?.find?.(row=>row?.item?.id==="SC")?.quantity);
+  const goldAt=star=>{
+    const row=rankCosts[String(star)]?.find?.(entry=>entry?.item?.id==="SC");
+    return Number(row?.quantity??(row?1:NaN));
+  };
   const currentGold=from===1?0:goldAt(from),targetGold=goldAt(to);
   if(!Number.isSafeInteger(currentGold)||!Number.isSafeInteger(targetGold)||targetGold<currentGold)
     return {status:"unknown",reason:"yellow-star-cost-unavailable"};
@@ -218,7 +230,8 @@ function iso8MatrixCosts(costData,requirementData,from,to,characterLevel){
 const TARGET_KINDS=new Set(["gearTier","iso","level","yellowStars","ability","isoMatrix"]);
 const ABILITIES=new Set(["basic","special","ultimate","passive"]);
 const targetKind=target=>TARGET_KINDS.has(target?.kind)?target.kind:"gearTier";
-const targetKey=target=>[target.id,targetKind(target),target.classId||"",target.ability||"",target.from,target.to].join("|");
+const targetKey=target=>[target.id,targetKind(target),target.classId||"",target.ability||"",target.from,target.to,
+  Array.isArray(target.gearSlots)?target.gearSlots.map(value=>value?"1":"0").join(""):""].join("|");
 
 export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
   if(!bucket?.get)return json({error:"storage-unavailable"},503);
@@ -226,6 +239,9 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
     if(!target||!CHAR_ID.test(target.id||"")||!Number.isSafeInteger(target.from)||
        !Number.isSafeInteger(target.to)||target.from<0||target.to<=target.from||
        !TARGET_KINDS.has(target.kind||"gearTier"))return true;
+    if(target.gearSlots!==undefined&&((target.kind||"gearTier")!=="gearTier"||
+      !Array.isArray(target.gearSlots)||target.gearSlots.length!==6||
+      target.gearSlots.some(value=>typeof value!=="boolean")))return true;
     if(target.kind==="iso")return !ISO_CLASSES.has(target.classId)||target.to>20;
     if(target.kind==="level")return target.from<1||target.to>110;
     if(target.kind==="yellowStars")return target.from<1||target.to>7;
@@ -290,7 +306,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         continue;
       }
       results.push({id:target.id,kind,from:target.from,to:target.to,
-        ...gearTierCosts(source.payload,target.from,target.to),storedAt:source.storedAt});
+        ...gearTierCosts(source.payload,target.from,target.to,target.gearSlots),storedAt:source.storedAt});
     }catch{results.push({id:target.id,kind,from:target.from,to:target.to,
       status:"unknown",reason:"archive-unavailable"});}
   }

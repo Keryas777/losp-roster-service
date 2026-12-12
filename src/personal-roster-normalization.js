@@ -18,6 +18,9 @@ export function normalizePlannerRoster(characters){
       ["basic",raw.basic],["special",raw.special],
       ["ultimate",raw.ultimate],["passive",raw.passive]])
       if(int(candidate))character[target]=candidate;
+    if(Array.isArray(raw.gearSlots)&&raw.gearSlots.length===6&&
+       raw.gearSlots.every(value=>typeof value==="boolean"))
+      character.gearSlots=[...raw.gearSlots];
     if(typeof raw.iso8==="string")character.iso8=raw.iso8;
     else if(object(raw.iso8)){
       const iso8={};

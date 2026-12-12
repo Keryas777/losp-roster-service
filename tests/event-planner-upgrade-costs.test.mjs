@@ -24,8 +24,8 @@ function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOS
   return {bucket,reads,values,pointerKey:GAME_ARCHIVE_ROOT+"diff/latest/"+hash(path)+".json",receiptKey,recordKey};
 }
 const gearData={gearTiers:{
-  "2":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})},
-  "3":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})}
+  "1":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})},
+  "2":{slots:Array.from({length:6},(_,i)=>i===0?{piece:{id:"BASE_A"}}:{piece:{id:"CRAFT_A",flatCost:[{item:{id:"MAT_A"},quantity:2},{item:{id:"MAT_B"},quantity:1}]}})}
 }};
 const isoPath="/game/v1/upgradeData/iso8AbilityUpgradeCosts";
 const isoData={raider:{
@@ -41,6 +41,7 @@ test("verified archived gear costs are flattened across all six slots and reques
   const body=await response.json();
   assert.equal(response.status,200);assert.equal(body.source,"verified-r2-game-archive");
   assert.equal(body.results[0].status,"known");
+  assert.equal(body.results[0].costQuality,"verified-upper-bound");
   assert.equal(body.results[0].costScope,"complete-tier-recipes");
   assert.deepEqual(Object.fromEntries(body.results[0].costs.map(row=>[row.itemId,row.quantity])),
     {BASE_A:2,MAT_A:20,MAT_B:10});
@@ -114,23 +115,40 @@ test("official XP, yellow-star, ability, and ISO-matrix curves preserve units an
 });
 
 test("missing tier slots remain unknown instead of becoming a zero cost",()=>{
-  const result=eventPlannerUpgradeCostInternals.gearTierCosts({gearTiers:{"2":{slots:[]}}},1,2);
+  const result=eventPlannerUpgradeCostInternals.gearTierCosts({gearTiers:{"1":{slots:[]}}},1,2);
   assert.deepEqual(result,{status:"unknown",reason:"tier-cost-unavailable"});
 });
 
-test("gear recipes above the old tier-20 gate are calculated only when all six slots are archived",async()=>{
-  const tier21={gearTiers:{"21":{slots:Array.from({length:6},(_,i)=>({piece:{
-    id:"GEAR_21_SLOT_"+i,flatCost:[{item:{id:"MAT_21"},quantity:i+1}]
-  }}))}}};
+test("official ItemCost entries without quantity use the documented default of one",()=>{
+  assert.deepEqual(eventPlannerUpgradeCostInternals.officialItemCosts([{item:{id:"DEFAULT_ONE"}}]),
+    [{itemId:"DEFAULT_ONE",quantity:1}]);
+});
+
+test("G20 to G21 uses the six G20 pieces and does not require terminal G21 slots",async()=>{
+  const tier21={gearTiers:{"20":{slots:Array.from({length:6},(_,i)=>({piece:{
+    id:"GEAR_21_SLOT_"+i,flatCost:[{item:{id:"MAT_21"},...(i?{quantity:i+1}:{})}]
+  }}))},"21":{stats:[1,2,3]}}};
   const source=fixture(tier21);
   const response=await readPlannerUpgradeCosts(source.bucket,[{id:"Hero",from:20,to:21}],now);
   const row=(await response.json()).results[0];
   assert.equal(response.status,200);assert.equal(row.status,"known");
+  assert.equal(row.costQuality,"verified-upper-bound");
   assert.equal(row.costScope,"complete-tier-recipes");
   assert.deepEqual(row.costs,[{itemId:"MAT_21",quantity:21}]);
 
   const missing=eventPlannerUpgradeCostInternals.gearTierCosts(tier21,21,22);
   assert.deepEqual(missing,{status:"unknown",reason:"tier-cost-unavailable"});
+});
+
+test("verified equipped slots reduce only the current tier and make remaining recipes exact",()=>{
+  const data={gearTiers:{"20":{slots:Array.from({length:6},(_,i)=>({piece:{
+    id:"GEAR_SLOT_"+i,flatCost:[{item:{id:"MAT_"+i},quantity:i+1}]
+  }}))},"21":{stats:[1]}}};
+  const result=eventPlannerUpgradeCostInternals.gearTierCosts(data,20,21,
+    [true,false,true,false,false,true]);
+  assert.equal(result.status,"known");assert.equal(result.costQuality,"exact");
+  assert.deepEqual(result.costs,[{itemId:"MAT_1",quantity:2},{itemId:"MAT_3",quantity:4},
+    {itemId:"MAT_4",quantity:5}]);
 });
 
 test("stale archive evidence is refused",async()=>{
@@ -153,7 +171,9 @@ test("invalid or duplicate targets are rejected before any R2 read",async()=>{
   const source=fixture(gearData);
   const invalid=await readPlannerGearUpgradeCosts(source.bucket,[{id:"../Hero",from:1,to:2}],now);
   const duplicate=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2},{id:"Hero",from:1,to:2}],now);
-  assert.equal(invalid.status,400);assert.equal(duplicate.status,400);assert.equal(source.reads.length,0);
+  const invalidSlots=await readPlannerUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2,gearSlots:[true]}],now);
+  assert.equal(invalid.status,400);assert.equal(duplicate.status,400);assert.equal(invalidSlots.status,400);
+  assert.equal(source.reads.length,0);
 });
 
 test("ISO-8 class costs sum every archived rank and preserve item identifiers for the catalog",async()=>{
