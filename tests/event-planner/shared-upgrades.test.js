@@ -56,21 +56,21 @@ test("player priority changes shared recommendation ranking without changing pro
   assert.deepEqual(steps.map(item=>[item.to,item.points]),[[21,100],[22,120]]);
   assert.deepEqual(efficient.map(item=>[item.to,item.points]),[[21,100],[22,120]]);
   const feasible=sharedUpgradeRecommendations({events,roster,characters,now,priority:"feasible",
-    costs:new Map([["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
-      ["CaptainAmerica|20|22",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}]]),
+    costs:new Map([["CaptainAmerica|20|21",{status:"known",costQuality:"exact",prerequisite:{status:"met"},costs:[{itemId:"piece-a",quantity:3}]}],
+      ["CaptainAmerica|20|22",{status:"known",costQuality:"verified-upper-bound",prerequisite:{status:"met"},costs:[{itemId:"piece-b",quantity:2}]}]]),
     stockFor:id=>id==="piece-a"?{quantity:3}:{quantity:1}});
   assert.deepEqual(feasible.map(item=>[item.to,item.feasibility]),[[21,"available"],[22,"unknown"]]);
 });
 
 test("gear affordability is exact only when the full recipe is covered; partial slot state stays unknown",()=>{
   const costs=new Map([
-    ["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
-    ["Rogue|18|19",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}],
+    ["CaptainAmerica|20|21",{status:"known",costQuality:"exact",prerequisite:{status:"met"},costs:[{itemId:"piece-a",quantity:3}]}],
+    ["Rogue|18|19",{status:"known",costQuality:"exact",prerequisite:{status:"met"},costs:[{itemId:"piece-b",quantity:2}]}],
     ["BlackWidow|19|20",{status:"unknown",costs:[]}],
   ]);
   const stockFor=id=>id==="piece-a"?{quantity:4}:id==="piece-b"?{quantity:1}:null;
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"CaptainAmerica",from:20,to:21,costs,stockFor}),"available");
-  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"Rogue",from:18,to:19,costs,stockFor}),"unknown");
+  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"Rogue",from:18,to:19,costs,stockFor}),"short");
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"BlackWidow",from:19,to:20,costs,stockFor}),"unknown");
   assert.equal(assessUpgradeFeasibility({kind:"iso8",characterId:"CaptainAmerica",from:10,to:11,costs,stockFor}),"unknown");
   costs.set("CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:NaN}]});
@@ -90,4 +90,56 @@ test("ISO-8 class-only costs never report the complete upgrade as feasible",()=>
   {kind:"iso",from:10,to:11,feasibility:"unknown",points:50});
   assert.equal(assessUpgradeFeasibility({kind:"iso",characterId:"CaptainAmerica",isoClass:"raider",
     from:10,to:11,costs,stockFor:()=>null}),"unknown");
+});
+
+test("official cost families distinguish exact feasibility from covered bounds and missing prerequisites",()=>{
+  const stockFor=(id)=>({quantity:id==="SC"?2_000:50});
+  assert.equal(assessUpgradeFeasibility({kind:"ability",characterId:"CaptainAmerica",ability:"basic",from:1,to:3,
+    cost:{status:"known",costQuality:"exact",prerequisite:{status:"met"},
+      costs:[{itemId:"ABILITY_MATERIAL",quantity:20}]},stockFor}),"available");
+  assert.equal(assessUpgradeFeasibility({kind:"ability",characterId:"CaptainAmerica",ability:"basic",from:1,to:3,
+    cost:{status:"known",costQuality:"exact",prerequisite:{status:"unknown"},
+      costs:[{itemId:"ABILITY_MATERIAL",quantity:20}]},stockFor}),"covered");
+  assert.equal(assessUpgradeFeasibility({kind:"ability",characterId:"CaptainAmerica",ability:"basic",from:1,to:3,
+    cost:{status:"known",costQuality:"exact",prerequisite:{status:"unmet"},
+      costs:[{itemId:"ABILITY_MATERIAL",quantity:20}]},stockFor}),"blocked");
+  assert.equal(assessUpgradeFeasibility({kind:"ability",characterId:"CaptainAmerica",ability:"basic",from:1,to:3,
+    cost:{status:"known",costQuality:"exact",prerequisite:{status:"met"},
+      costs:[{itemId:"ABILITY_MATERIAL",quantity:100}]},stockFor}),"short");
+  assert.equal(assessUpgradeFeasibility({kind:"level",characterId:"CaptainAmerica",from:80,to:90,
+    cost:{status:"known",costQuality:"verified-upper-bound",costs:[{itemId:"TRAINING_MODULE",quantity:10}]},
+    stockFor:()=>({quantity:10})}),"covered","unknown XP remainder and player-level cap prevent a full feasibility claim");
+  assert.equal(assessUpgradeFeasibility({kind:"level",characterId:"CaptainAmerica",from:80,to:90,
+    cost:{status:"known",costQuality:"verified-upper-bound",costs:[{itemId:"TRAINING_MODULE",quantity:10}]},
+    stockFor:()=>({quantity:2})}),"unknown","a shortfall against the upper bound does not prove insufficiency");
+  assert.equal(assessUpgradeFeasibility({kind:"yellowStars",characterId:"CaptainAmerica",from:5,to:6,
+    cost:{status:"known",costQuality:"partial",shardRange:{minimum:0,maximum:200},
+      costs:[{itemId:"SC",quantity:1_000}]},stockFor:()=>({quantity:2_000})}),"covered");
+  assert.equal(assessUpgradeFeasibility({kind:"yellowStars",characterId:"CaptainAmerica",from:5,to:6,
+    cost:{status:"known",costQuality:"partial",shardRange:{minimum:0,maximum:200},
+      costs:[{itemId:"SC",quantity:1_000}]},stockFor:()=>({quantity:0})}),"unknown",
+    "an exact gold shortfall cannot resolve unknown character shards or future resource actions");
+});
+
+function abilityEvent(id,name,ability,threshold,points){
+  return {id,name,type:"milestone",startTime:now-3600,endTime:now+86400,
+    milestone:{scoring:{methods:[{description:`Upgrade any character's ${ability} ability to Level ${threshold}`,points}],cappedScorings:[]},
+      brackets:[{objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{}}}]}};
+}
+
+test("shared ability recommendations keep separate ability types and use their official costs",()=>{
+  const enrichedRoster=[{...roster[0],basic:1,special:1}];
+  const events=[
+    pair(abilityEvent("basic-a","Basic A","basic",3,50)),
+    pair(abilityEvent("basic-b","Basic B","basic",3,60)),
+    pair(abilityEvent("special-a","Special A","special",3,100)),
+  ];
+  const recs=sharedUpgradeRecommendations({events,roster:enrichedRoster,characters,now,
+    costFor:target=>target.ability==="basic"?{status:"known",costQuality:"exact",
+      prerequisite:{status:"met"},costs:[{itemId:"BASIC_MAT",quantity:15}]}:null,
+    stockFor:id=>id==="BASIC_MAT"?{quantity:15}:null});
+  assert.equal(recs.length,1);
+  assert.deepEqual({kind:recs[0].kind,ability:recs[0].ability,points:recs[0].points,
+    eventCount:recs[0].eventCount,feasibility:recs[0].feasibility},
+  {kind:"ability",ability:"basic",points:110,eventCount:2,feasibility:"available"});
 });

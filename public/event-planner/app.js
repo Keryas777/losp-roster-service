@@ -1305,6 +1305,7 @@ function renderPlan(){
     events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
     roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority,
     costs:state.upgradeCosts,isoClassFor:activeIsoClass,
+    costFor:target=>{const key=upgradeCostKey(upgradeCostTarget(target)||{});return state.upgradeCosts.get(key)||null;},
     stockFor:(itemId,kind)=>{const stock=upgradeStockValue(itemId,kind);return stock&&{quantity:stock.quantity};}
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
@@ -1321,9 +1322,14 @@ function renderPlan(){
       copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind,item)} ${item.from} → ${item.to}`));
       copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
       copy.append(el("span","row-detail",item.eventGains.map(event=>`${event.name} : +${fmt(event.points)} pts`).join(" · ")));
-      copy.append(el("span",item.feasibility==="available"?"status status--done":item.feasibility==="short"?"status status--blocked":"status status--unknown",item.feasibility==="available"?"Composants connus suffisants":item.feasibility==="short"?"Composants manquants":"Faisabilité inconnue"));
+      const feasibilityLabels={available:"Coût vérifié couvert · prérequis satisfaits",
+        covered:"Composants vérifiés couverts · coût complet ou prérequis à confirmer",
+        short:"Stock insuffisant pour le coût exact · ressources à réunir",
+        blocked:"Prérequis de niveau non satisfait",unknown:"Coût ou stock partiellement inconnu"};
+      const feasibilityClass=item.feasibility==="available"?"status status--done":
+        item.feasibility==="short"||item.feasibility==="blocked"?"status status--blocked":"status status--unknown";
+      copy.append(el("span",feasibilityClass,feasibilityLabels[item.feasibility]||feasibilityLabels.unknown));
       appendUpgradeCost(copy,item);
-      if(!["gearTier","iso"].includes(item.kind))copy.append(el("span","warning","Coût et faisabilité de cette amélioration inconnus."));
       row.append(copy);list.append(row);
     }
     sharedPanel.append(list);
