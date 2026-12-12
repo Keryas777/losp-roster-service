@@ -59,10 +59,10 @@ test("player priority changes shared recommendation ranking without changing pro
     costs:new Map([["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
       ["CaptainAmerica|20|22",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}]]),
     stockFor:id=>id==="piece-a"?{quantity:3}:{quantity:1}});
-  assert.deepEqual(feasible.map(item=>[item.to,item.feasibility]),[[21,"available"],[22,"short"]]);
+  assert.deepEqual(feasible.map(item=>[item.to,item.feasibility]),[[21,"available"],[22,"unknown"]]);
 });
 
-test("feasibility ranking distinguishes affordable, short, and unknown upgrade costs",()=>{
+test("gear affordability is exact only when the full recipe is covered; partial slot state stays unknown",()=>{
   const costs=new Map([
     ["CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:3}]}],
     ["Rogue|18|19",{status:"known",costs:[{itemId:"piece-b",quantity:2}]}],
@@ -70,16 +70,16 @@ test("feasibility ranking distinguishes affordable, short, and unknown upgrade c
   ]);
   const stockFor=id=>id==="piece-a"?{quantity:4}:id==="piece-b"?{quantity:1}:null;
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"CaptainAmerica",from:20,to:21,costs,stockFor}),"available");
-  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"Rogue",from:18,to:19,costs,stockFor}),"short");
+  assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"Rogue",from:18,to:19,costs,stockFor}),"unknown");
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"BlackWidow",from:19,to:20,costs,stockFor}),"unknown");
   assert.equal(assessUpgradeFeasibility({kind:"iso8",characterId:"CaptainAmerica",from:10,to:11,costs,stockFor}),"unknown");
   costs.set("CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:NaN}]});
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"CaptainAmerica",from:20,to:21,costs,stockFor}),"unknown");
 });
 
-test("ISO-8 shared recommendations use the active class and verified ion stock",()=>{
+test("ISO-8 class-only costs never report the complete upgrade as feasible",()=>{
   const costs=new Map([
-    ["CaptainAmerica|iso|raider|10|11",{status:"known",costs:[{itemId:"ISO8-TIER-0-CURRENCY",quantity:5000}]}]
+    ["CaptainAmerica|iso|raider|10|11",{status:"known",costScope:"combat-class-only",costs:[{itemId:"ISO8-TIER-0-CURRENCY",quantity:5000}]}]
   ]);
   const events=[isoEvent("iso-a","ISO A"),isoEvent("iso-b","ISO B")].map(pair);
   const recommendations=sharedUpgradeRecommendations({events,roster,characters,now,costs,
@@ -87,7 +87,7 @@ test("ISO-8 shared recommendations use the active class and verified ion stock",
   assert.equal(recommendations.length,1);
   assert.deepEqual({kind:recommendations[0].kind,from:recommendations[0].from,to:recommendations[0].to,
     feasibility:recommendations[0].feasibility,points:recommendations[0].points},
-  {kind:"iso",from:10,to:11,feasibility:"available",points:50});
+  {kind:"iso",from:10,to:11,feasibility:"unknown",points:50});
   assert.equal(assessUpgradeFeasibility({kind:"iso",characterId:"CaptainAmerica",isoClass:"raider",
     from:10,to:11,costs,stockFor:()=>null}),"unknown");
 });

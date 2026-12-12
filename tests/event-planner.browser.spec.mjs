@@ -123,7 +123,7 @@ const server=createServer(async(req,res)=>{
     else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]};
-    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
+    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
@@ -200,7 +200,7 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.waitForTimeout(250);
   await page.locator("#selected-event").getByText(/Homme-absorbant/).first().waitFor();
-  await page.locator("#selected-event").getByText("Coût d’équipement connu",{exact:false}).waitFor();
+  await page.locator("#selected-event").getByText("Recette complète d’équipement connue",{exact:false}).waitFor();
   assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
   assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
@@ -210,7 +210,7 @@ try{
   await manualGearInput.fill("1");
   await manualGearInput.press("Tab");
   await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
-  assert.equal(await page.locator("#selected-event").getByText(/Matériaux manquants/).count(),1,`${browserName} temporary gear stock is used to calculate known shortages`);
+  assert.equal(await page.locator("#selected-event").getByText(/Le stock est inférieur à la recette complète/).count(),1,`${browserName} does not claim exact remaining gear costs without installed-slot data`);
   assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
   const savedGearState=await page.evaluate(()=>JSON.parse(localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64))||"{}"));
   assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,`${browserName} manual gear quantities are not persisted in browser storage`);
@@ -291,7 +291,7 @@ try{
   await page.getByText("Potentiel théorique · coût ou stock inconnu",{exact:true}).waitFor();
   await page.getByText(/Stock inconnu pour/).waitFor();
   await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
-  await page.getByText(/Matériaux manquants dans le stock synchronisé : 1 Composant d’équipement/).waitFor();
+  await page.getByText(/Le stock est inférieur à la recette complète/).waitFor();
   assert.equal(await page.locator("#plan-view").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the planner");
   assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the event details");
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
