@@ -163,7 +163,7 @@ try{
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
     if(url.endsWith("msf-characters.json"))body=[
-      {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
+      {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:"Nom français de test",portraitUrl:art,player_Character:true},
       {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true}
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
