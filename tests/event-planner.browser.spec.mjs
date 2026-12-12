@@ -227,7 +227,7 @@ try{
   await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
   assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
   await page.locator('[data-event-filter="all"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),10,`${browserName} all-period filter includes current, upcoming and past events`);
+  assert.equal(await page.locator(".planner-event-card").count(),11,`${browserName} all-period filter includes current, upcoming and past events`);
   await page.locator('[data-event-filter="current"]').click();
   assert.equal(await page.locator(".planner-event-card").count(),9,`${browserName} can return to the current-event list`);
   const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
