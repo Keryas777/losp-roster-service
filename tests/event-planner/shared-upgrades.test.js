@@ -4,13 +4,18 @@ import { assessUpgradeFeasibility, sharedUpgradeRecommendations } from "../../pu
 
 const now=1_800_000_000;
 const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:null,traits:[]}];
-const roster=[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90}];
+const roster=[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}];
 function event(id,name,threshold,points,extra={}){
   return {id,name,type:"milestone",startTime:now-3600,endTime:now+86400,...extra,
     milestone:{scoring:{methods:[{description:`Upgrade any character to Gear Tier ${threshold}`,points}],cappedScorings:[]},
       brackets:[{objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{}}}]}};
 }
 const pair=en=>({en,fr:en});
+function isoEvent(id,name){
+  return {id,name,type:"milestone",startTime:now-3600,endTime:now+86400,
+    milestone:{scoring:{methods:[{description:"Upgrade any character to T3 Level 1 Iso-8",points:25}],cappedScorings:[]},
+      brackets:[{objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{}}}]}};
+}
 
 test("shared upgrades combine the same personal action across active events without implying affordability",()=>{
   const result=sharedUpgradeRecommendations({
@@ -70,4 +75,19 @@ test("feasibility ranking distinguishes affordable, short, and unknown upgrade c
   assert.equal(assessUpgradeFeasibility({kind:"iso8",characterId:"CaptainAmerica",from:10,to:11,costs,stockFor}),"unknown");
   costs.set("CaptainAmerica|20|21",{status:"known",costs:[{itemId:"piece-a",quantity:NaN}]});
   assert.equal(assessUpgradeFeasibility({kind:"gearTier",characterId:"CaptainAmerica",from:20,to:21,costs,stockFor}),"unknown");
+});
+
+test("ISO-8 shared recommendations use the active class and verified ion stock",()=>{
+  const costs=new Map([
+    ["CaptainAmerica|iso|raider|10|11",{status:"known",costs:[{itemId:"ISO8-TIER-0-CURRENCY",quantity:5000}]}]
+  ]);
+  const events=[isoEvent("iso-a","ISO A"),isoEvent("iso-b","ISO B")].map(pair);
+  const recommendations=sharedUpgradeRecommendations({events,roster,characters,now,costs,
+    isoClassFor:()=> "raider",stockFor:(id,kind)=>id==="ISO8-TIER-0-CURRENCY"&&kind==="iso"?{quantity:5000}:null});
+  assert.equal(recommendations.length,1);
+  assert.deepEqual({kind:recommendations[0].kind,from:recommendations[0].from,to:recommendations[0].to,
+    feasibility:recommendations[0].feasibility,points:recommendations[0].points},
+  {kind:"iso",from:10,to:11,feasibility:"available",points:50});
+  assert.equal(assessUpgradeFeasibility({kind:"iso",characterId:"CaptainAmerica",isoClass:"raider",
+    from:10,to:11,costs,stockFor:()=>null}),"unknown");
 });

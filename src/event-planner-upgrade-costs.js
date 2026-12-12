@@ -6,6 +6,7 @@ const DAY=86400000,MAX_AGE=30*DAY,MAX_OBJECT_BYTES=2_000_000;
 const CHAR_ID=/^[A-Za-z0-9:_-]{1,120}$/;
 const RUN=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const SHA=/^[0-9a-f]{64}$/;
+const ISO_CLASSES=new Set(["striker","fortifier","healer","skirmisher","raider"]);
 const HEADERS={"Cache-Control":"private, no-store, max-age=0",
   "CDN-Cache-Control":"no-store","X-Robots-Tag":"noindex",
   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -58,9 +59,9 @@ async function readVerifiedGameObject(bucket,path,now){
   let payload;
   try{payload=JSON.parse(raw);}catch{return {status:"unavailable",reason:"invalid-game-data"};}
   if(!payload||typeof payload!=="object"||Array.isArray(payload)||
-     !payload.data||typeof payload.data!=="object"||Array.isArray(payload.data))
+     payload.data===undefined||payload.data===null||typeof payload.data!=="object")
     return {status:"unavailable",reason:"invalid-game-data"};
-  return {status:"available",payload:payload.data,storedAt:pointer.storedAt};
+  return {status:"available",payload:payload.data,meta:payload.meta||null,storedAt:pointer.storedAt};
 }
 
 function gearTierCosts(data,from,to){
@@ -97,32 +98,77 @@ function gearTierCosts(data,from,to){
     {status:"unknown",reason:"empty-cost"};
 }
 
-export async function readPlannerGearUpgradeCosts(bucket,targets,now=Date.now()){
+function iso8AbilityCosts(data,classId,from,to){
+  const levels=data?.[classId];
+  if(!levels||typeof levels!=="object"||Array.isArray(levels))
+    return {status:"unknown",reason:"iso-class-cost-unavailable"};
+  const totals=new Map();
+  for(let level=from+1;level<=to;level++){
+    const rows=levels[String(level)];
+    if(!Array.isArray(rows))return {status:"unknown",reason:"iso-level-cost-unavailable"};
+    for(const entry of rows){
+      const id=entry?.item?.id,quantity=entry?.quantity;
+      if(typeof id!=="string"||!CHAR_ID.test(id)||!Number.isSafeInteger(quantity)||quantity<0)
+        return {status:"unknown",reason:"invalid-cost-entry"};
+      totals.set(id,(totals.get(id)||0)+quantity);
+    }
+  }
+  return {status:"known",costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
+}
+
+const targetKind=target=>target?.kind==="iso"?"iso":"gearTier";
+const targetKey=target=>targetKind(target)==="iso"?
+  target.id+"|iso|"+target.classId+"|"+target.from+"|"+target.to:
+  target.id+"|gearTier|"+target.from+"|"+target.to;
+
+export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
   if(!bucket?.get)return json({error:"storage-unavailable"},503);
-  if(!Array.isArray(targets)||targets.length<1||targets.length>10||targets.some(target=>
-    !target||!CHAR_ID.test(target.id||"")||!Number.isSafeInteger(target.from)||
-    !Number.isSafeInteger(target.to)||target.from<0||target.to<=target.from||target.to>25))
+  if(!Array.isArray(targets)||targets.length<1||targets.length>10||targets.some(target=>{
+    if(!target||!CHAR_ID.test(target.id||"")||!Number.isSafeInteger(target.from)||
+       !Number.isSafeInteger(target.to)||target.from<0||target.to<=target.from)return true;
+    if(target.kind==="iso")return !ISO_CLASSES.has(target.classId)||target.to>20;
+    return target.kind!==undefined&&target.kind!=="gearTier"||target.to>25;
+  }))
     return json({error:"invalid-targets"},400);
-  const distinct=new Map(targets.map(target=>[`${target.id}|${target.from}|${target.to}`,target]));
+  const distinct=new Map(targets.map(target=>[targetKey(target),target]));
   if(distinct.size!==targets.length)return json({error:"duplicate-target"},400);
+  const isoTargets=targets.filter(target=>targetKind(target)==="iso");
+  let isoSource=null;
+  if(isoTargets.length){
+    try{isoSource=await readVerifiedGameObject(bucket,"/game/v1/upgradeData/iso8AbilityUpgradeCosts",now);}
+    catch{isoSource={status:"unavailable",reason:"archive-unavailable"};}
+  }
   const results=[];
   for(const target of targets){
-    if(target.to>20){results.push({id:target.id,from:target.from,to:target.to,
+    const kind=targetKind(target);
+    if(kind==="iso"){
+      const base={...target,kind};
+      if(isoSource?.status!=="available"){
+        results.push({...base,status:"unknown",reason:isoSource?.reason||"iso-cost-data-unavailable"});
+        continue;
+      }
+      results.push({...base,...iso8AbilityCosts(isoSource.payload,target.classId,target.from,target.to),
+        storedAt:isoSource.storedAt});
+      continue;
+    }
+    if(target.to>20){results.push({id:target.id,kind,from:target.from,to:target.to,
       status:"unknown",reason:"tier-cost-unavailable"});continue;}
     const path="/game/v1/characters/"+target.id+
       "?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
     try{
       const source=await readVerifiedGameObject(bucket,path,now);
       if(source.status!=="available"){
-        results.push({id:target.id,from:target.from,to:target.to,status:"unknown",reason:source.reason});
+        results.push({id:target.id,kind,from:target.from,to:target.to,status:"unknown",reason:source.reason});
         continue;
       }
-      results.push({id:target.id,from:target.from,to:target.to,
+      results.push({id:target.id,kind,from:target.from,to:target.to,
         ...gearTierCosts(source.payload,target.from,target.to),storedAt:source.storedAt});
-    }catch{results.push({id:target.id,from:target.from,to:target.to,
+    }catch{results.push({id:target.id,kind,from:target.from,to:target.to,
       status:"unknown",reason:"archive-unavailable"});}
   }
   return json({status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date(now).toISOString(),results});
 }
 
-export const eventPlannerUpgradeCostInternals={readVerifiedGameObject,gearTierCosts};
+export const readPlannerGearUpgradeCosts=readPlannerUpgradeCosts;
+export {readVerifiedGameObject};
+export const eventPlannerUpgradeCostInternals={readVerifiedGameObject,gearTierCosts,iso8AbilityCosts};

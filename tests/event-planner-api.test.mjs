@@ -80,6 +80,33 @@ test("gear-cost estimates use only receipt-verified public R2 data and no extra 
   assert.match(response.headers.get("Cache-Control"),/private, no-store/);
 });
 
+test("English character names use only archived public game data and do not require a player OAuth session",async()=>{
+  const f=setup(()=>{throw Error("public catalog reads must not call Scopely");},()=>"openid offline");
+  const now=10_000,run="11111111-2222-4333-8444-555555555555";
+  const path="/game/v1/characters?page=1&perPage=100";
+  const stamp=new Date(now).toISOString();
+  const data=[{id:"AbsorbingMan",name:"Absorbing Man"}];
+  const raw=JSON.stringify({data,meta:{page:1,perPage:100,perTotal:1}});
+  const sha=createHash("sha256").update(raw).digest("hex");
+  const objectKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/objects/${sha}.json`;
+  const receiptKey=GAME_ARCHIVE_ROOT+`diff/runs/${run}/checks/00000001.json`;
+  const receipt={version:2,path,status:"changed",checkedAt:stamp,storedAt:stamp,
+    sha256:sha,observedSha256:sha,objectKey,sourceRun:run};
+  const records=new Map([[objectKey,raw],[receiptKey,JSON.stringify(receipt)],
+    [GAME_ARCHIVE_ROOT+"diff/latest/"+await plannerGamePathHash(path)+".json",
+      JSON.stringify({...receipt,receiptKey,runId:run})]]);
+  f.env.CAPTAIN_BUCKET.get=async key=>{
+    f.r2Reads.push(key);const value=records.get(key);
+    return value===undefined?null:{size:new TextEncoder().encode(value).length,text:async()=>value};
+  };
+  const response=await handleEventPlannerApi(
+    f.request("/admin/api/event-planner?resource=character-names",ORIGIN,null,true),f.env,accessFetcher,now);
+  const body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.status,"ok");
+  assert.deepEqual(body.characters,[{id:"AbsorbingMan",nameEn:"Absorbing Man"}]);
+  assert.equal(f.r2Reads.length,3);assert.equal(f.calls.length,0);assert.equal(f.internalCalls,0);
+});
+
 test("status exposes an opaque per-session namespace without credentials",async()=>{
   const f=setup();
   const first=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=status"),f.env);

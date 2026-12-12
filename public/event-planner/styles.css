@@ -330,3 +330,19 @@ footer a{color:var(--muted)}
 .upgrade-cost summary{cursor:pointer;font-size:.85rem;font-weight:650}
 .upgrade-cost-list{margin:.5rem 0;padding-left:1.2rem}
 .upgrade-cost-list li{line-height:1.4}
+
+/* Les recommandations partagées restent lisibles sur écran étroit. */
+.shared-upgrade-list{grid-template-columns:minmax(0,1fr)}
+.shared-upgrade-recommendation{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:start;gap:.45rem .55rem;padding:.55rem}
+.shared-upgrade-recommendation>.character-portrait{width:32px;height:32px;grid-column:1;grid-row:1;object-fit:cover;border-radius:8px}
+.shared-upgrade-recommendation .action-row__copy{display:grid;gap:.18rem;min-width:0}
+.shared-upgrade-recommendation .action-row__copy>strong,.shared-upgrade-recommendation .row-detail{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.shared-upgrade-recommendation .row-detail{margin:0}
+.shared-upgrade-recommendation .status{display:block;white-space:normal}
+.shared-upgrade-recommendation .upgrade-cost{min-width:0;margin-top:.2rem;padding:.4rem}
+.reward-reference{display:inline-block;min-width:0;max-width:100%;margin-left:.25rem;vertical-align:middle}
+.reward-reference summary{cursor:pointer;color:var(--muted);font-size:10px;line-height:1.3}
+.reward-reference code{display:block;max-width:100%;font-size:10px;overflow-wrap:anywhere}
+.event-data-reward .reward-reference{flex-basis:100%;margin-left:0}
+@media(min-width:760px){.shared-upgrade-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:390px){.shared-upgrade-recommendation{grid-template-columns:29px minmax(0,1fr);gap:.4rem;padding:.5rem}.shared-upgrade-recommendation>.character-portrait{width:28px;height:28px}}

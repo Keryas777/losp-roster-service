@@ -2,7 +2,8 @@
 import { getPersonalEventGrant } from "./personal-event-progress.js";
 import {eventPlannerAccessStatus,eventPlannerAccessResponse} from "./event-planner-auth.js";
 import {safeOAuthObservation,readOAuthObservationCookie,clearOAuthObservationCookie} from "./oauth-identity-observation.js";
-import {readPlannerGearUpgradeCosts} from "./event-planner-upgrade-costs.js";
+import {readPlannerUpgradeCosts} from "./event-planner-upgrade-costs.js";
+import {readPlannerEnglishCharacterNames} from "./event-planner-character-names.js";
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store",
   "X-Robots-Tag":"noindex","X-Content-Type-Options":"nosniff",
@@ -39,8 +40,10 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
     resource==="detail"?new Set(["resource","lang","eventId","refresh"]):resource==="roster"?new Set(["resource","lang","refresh"]):
     resource==="diagnostics"?new Set(["resource"]):
     resource==="inventory"?new Set(["resource","itemType","lang","refresh"]):
-    resource==="upgrade-costs"?new Set(["resource","targets"]):null;
+    resource==="upgrade-costs"?new Set(["resource","targets"]):
+    resource==="character-names"?new Set(["resource"]):null;
   if(!allowed||[...url.searchParams.keys()].some(key=>!allowed.has(key)))return json({error:"invalid-request"},400);
+  if(resource==="character-names")return readPlannerEnglishCharacterNames(env.CAPTAIN_BUCKET,now);
   const grant=await getPersonalEventGrant(request,env,null);
   if(grant.error)return json({status:"disconnected",reason:grant.error},grant.status);
   if(resource==="upgrade-costs"){
@@ -50,7 +53,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
       if(typeof encoded!=="string"||encoded.length>2500)return json({error:"invalid-targets"},400);
       targets=JSON.parse(encoded);
     }catch{return json({error:"invalid-targets"},400);}
-    return readPlannerGearUpgradeCosts(env.CAPTAIN_BUCKET,targets,now);
+    return readPlannerUpgradeCosts(env.CAPTAIN_BUCKET,targets,now);
   }
   const granted=new Set((grant.scope||"").split(/\s+/).filter(Boolean));
   if(resource==="status")return json({status:"connected",scopes:[...granted],

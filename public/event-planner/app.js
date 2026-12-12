@@ -77,19 +77,37 @@ function personalApi(params){
   if(!state.personalRequests.has(key))state.personalRequests.set(key,api(params).catch(error=>({error})));
   return state.personalRequests.get(key);
 }
-function upgradeCostKey(target){return `${target.id}|${target.from}|${target.to}`;}
-function gearUpgradeTargets(levers){
+function upgradeCostKey(target){
+  return target?.kind==="iso"?
+    `${target.id}|iso|${target.classId}|${target.from}|${target.to}`:
+    `${target.id}|${target.from}|${target.to}`;
+}
+function activeIsoClass(characterId){
+  const entry=state.roster?.find(item=>String(item?.id)===String(characterId));
+  const value=entry?.iso8?.active;
+  return ["striker","fortifier","healer","skirmisher","raider"].includes(value)?value:null;
+}
+function upgradeCostTarget(lever){
+  const id=lever?.character?.id,from=lever?.from,to=lever?.to;
+  if(typeof id!=="string"||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from)return null;
+  if(lever.kind==="gearTier")return {kind:"gearTier",id,from,to};
+  if(lever.kind==="iso"){
+    const classId=activeIsoClass(id);
+    return classId?{kind:"iso",id,classId,from,to}:null;
+  }
+  return null;
+}
+function upgradeCostTargets(levers){
   const unique=new Map();
   for(const lever of levers||[]){
-    const target={id:lever?.character?.id,from:lever?.from,to:lever?.to};
-    if(lever?.kind!=="gearTier"||typeof target.id!=="string"||
-       !Number.isSafeInteger(target.from)||!Number.isSafeInteger(target.to)||target.from<0||target.to<=target.from)continue;
+    const target=upgradeCostTarget(lever);
+    if(!target)continue;
     unique.set(upgradeCostKey(target),target);
   }
   return [...unique.values()];
 }
 async function ensureUpgradeCosts(levers){
-  const targets=gearUpgradeTargets(levers).filter(target=>!state.upgradeCosts.has(upgradeCostKey(target)));
+  const targets=upgradeCostTargets(levers).filter(target=>!state.upgradeCosts.has(upgradeCostKey(target)));
   if(!targets.length)return false;
   const pending=new Set(),fresh=[];
   for(const target of targets){
@@ -101,7 +119,8 @@ async function ensureUpgradeCosts(levers){
     const job=api({resource:"upgrade-costs",targets:requestKey}).then(result=>{
       const rows=Array.isArray(result.results)?result.results:[];
       for(const target of batch){
-        const key=upgradeCostKey(target),row=rows.find(item=>item.id===target.id&&item.from===target.from&&item.to===target.to);
+        const key=upgradeCostKey(target),row=rows.find(item=>item.kind===target.kind&&item.id===target.id&&
+          item.from===target.from&&item.to===target.to&&(target.kind!=="iso"||item.classId===target.classId));
         state.upgradeCosts.set(key,row||{...target,status:"unknown",reason:"cost-data-unavailable"});
       }
       return true;
@@ -117,57 +136,67 @@ async function ensureUpgradeCosts(levers){
   await Promise.all(pending);
   return true;
 }
-function upgradeMaterialName(itemId){
+function upgradeMaterialName(itemId,kind="gearTier"){
   const known=inventoryItemName({item:{id:itemId}},itemId);
   if(known!=="Ressource à identifier")return known;
+  if(kind==="iso")return "Ressource ISO-8 à identifier";
   const ids=[...new Set([...state.upgradeCosts.values()]
     .filter(cost=>cost?.status==="known")
     .flatMap(cost=>Array.isArray(cost.costs)?cost.costs.map(item=>item.itemId):[]))].sort();
   const index=ids.indexOf(itemId);
   return index>=0?"Composant d’équipement "+(index+1):"Composant d’équipement à identifier";
 }
-function gearStockValue(itemId){
+function upgradeStockValue(itemId,kind="gearTier"){
   if(state.inventory&&Object.hasOwn(state.inventory,itemId)){
     const quantity=Number(state.inventory[itemId]);
     return Number.isFinite(quantity)?{quantity,source:"synchronized"}:null;
   }
-  if(state.manualGearStock.has(itemId)){
+  if(kind==="gearTier"&&state.manualGearStock.has(itemId)){
     const quantity=state.manualGearStock.get(itemId);
     return Number.isSafeInteger(quantity)&&quantity>=0?{quantity,source:"declared"}:null;
   }
   return null;
 }
 function appendUpgradeCost(parent,lever){
-  if(lever?.kind!=="gearTier")return;
-  const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
-  if(!cost){parent.append(el("p","row-detail","Coût d’équipement : vérification des données officielles archivées…"));return;}
+  if(!["gearTier","iso"].includes(lever?.kind))return;
+  const target=upgradeCostTarget(lever);
+  if(!target){parent.append(el("p","warning",lever.kind==="iso"?"Classe ISO-8 active indisponible; coût et faisabilité inconnus.":"Identité du personnage indisponible; coût et faisabilité inconnus."));return;}
+  const cost=state.upgradeCosts.get(upgradeCostKey(target));
+  const label=lever.kind==="iso"?"Coût ISO-8":"Coût d’équipement";
+  if(!cost){parent.append(el("p","row-detail",label+" : vérification des données officielles archivées…"));return;}
   if(cost.status!=="known"){
-    parent.append(el("p","warning","Coût d’équipement indisponible ou incomplet; la faisabilité reste inconnue."));return;
+    parent.append(el("p","warning",label+" indisponible ou incomplet; la faisabilité reste inconnue."));return;
   }
-  const details=el("details","upgrade-cost"),summary=el("summary","","Coût d’équipement connu · "+fmt(cost.costs.length)+" composant(s)");
+  const materials=Array.isArray(cost.costs)?cost.costs:[];
+  const details=el("details","upgrade-cost"),summary=el("summary","",label+" connu · "+fmt(materials.length)+" matériau(x)");
   details.append(summary);
   const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true,hasManual=false;
-  for(const item of cost.costs){
-    const name=upgradeMaterialName(item.itemId);
+  for(const item of materials){
+    const name=upgradeMaterialName(item.itemId,lever.kind);
     list.append(el("li","row-detail",fmt(item.quantity)+" · "+name));
-    const stock=gearStockValue(item.itemId);
+    const stock=upgradeStockValue(item.itemId,lever.kind);
     if(!stock){
       stockKnown=false;
-      const label=el("label","row-detail","Stock détenu (saisie temporaire)");
-      const input=el("input","gear-stock-input");input.type="number";input.min="0";input.step="1";
-      input.inputMode="numeric";input.autocomplete="off";input.dataset.gearStockId=item.itemId;
-      input.setAttribute("aria-label",name+" · stock détenu");
-      input.value=state.manualGearStock.has(item.itemId)?String(state.manualGearStock.get(item.itemId)):"";
-      label.append(input);list.append(label);
+      if(lever.kind==="gearTier"){
+        const stockLabel=el("label","row-detail","Stock détenu (saisie temporaire)");
+        const input=el("input","gear-stock-input");input.type="number";input.min="0";input.step="1";
+        input.inputMode="numeric";input.autocomplete="off";input.dataset.gearStockId=item.itemId;
+        input.setAttribute("aria-label",name+" · stock détenu");
+        input.value=state.manualGearStock.has(item.itemId)?String(state.manualGearStock.get(item.itemId)):"";
+        stockLabel.append(input);list.append(stockLabel);
+      }
       continue;
     }
     if(stock.source==="declared")hasManual=true;
     if(stock.quantity<item.quantity)shortfalls.push({name,quantity:item.quantity-stock.quantity});
   }
   details.append(list);
-  if(!stockKnown)details.append(el("p","row-detail","Stock partiellement inconnu : les quantités synchronisées et celles saisies ici sont comparées. La saisie reste en mémoire pendant cette ouverture uniquement; un composant absent n’est jamais ramené à zéro."));
-  else if(shortfalls.length)details.append(el("p","warning","Composants manquants : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
-  else details.append(el("p","ok",hasManual?"Les quantités synchronisées et saisies couvrent les composants.":"Les composants sont présents dans l’inventaire synchronisé."));
+  if(!materials.length)details.append(el("p","ok",lever.kind==="iso"?"Aucun ion n’est requis selon la table officielle.":"Aucun composant n’est requis selon les données officielles."));
+  else if(!stockKnown)details.append(el("p","row-detail",lever.kind==="iso"?
+    "Stock d’ions inconnu; il n’est pas assimilé à zéro.":
+    "Stock partiellement inconnu : les quantités synchronisées et celles saisies ici sont comparées. La saisie reste en mémoire pendant cette ouverture uniquement; un composant absent n’est jamais ramené à zéro."));
+  else if(shortfalls.length)details.append(el("p","warning","Matériaux manquants : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
+  else details.append(el("p","ok",hasManual?"Les quantités synchronisées et saisies couvrent les composants.":"Les matériaux sont présents dans l’inventaire synchronisé."));
   if(cost.storedAt&&Number.isFinite(Date.parse(cost.storedAt)))details.append(el("p","row-detail","Coûts officiels archivés le "+syncDate.format(new Date(cost.storedAt))+"."));
   parent.append(details);
 }
@@ -209,14 +238,21 @@ async function loadCatalog(){
     return response.json();
   };
   try{
-    const [catalog,traits,eventTraits,resourceData]=await Promise.all([
+    const [catalog,traits,eventTraits,resourceData,nameData]=await Promise.all([
       load("msf-characters.json"),load("dd-character-traits.json"),load("dd-event-character-traits.json"),
-      loadResourceCatalog().catch(()=>({items:[]}))
+      loadResourceCatalog().catch(()=>({items:[]})),
+      api({resource:"character-names"}).catch(()=>({characters:[]}))
     ]);
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
+    const englishNames=new Map((Array.isArray(nameData?.characters)?nameData.characters:[])
+      .filter(item=>typeof item?.id==="string"&&typeof item?.nameEn==="string")
+      .map(item=>[item.id,item.nameEn]));
     const regular=traits?.characters||{},special=eventTraits?.characters||{};
     state.characters=(Array.isArray(catalog)?catalog:[]).filter(item=>item?.id&&item.player_Character===true).map(item=>({
-      id:item.id,nameEn:item.nameEn||item.nameKey||item.id,nameFr:item.nameFr||null,
+      id:item.id,nameEn:item.nameEn||englishNames.get(item.id)||null,
+      // nameKey is supplied by the official French character-list feed. Use it only as a display fallback,
+      // never as the English analysis name; raw IDs fall back to the verified English name.
+      nameFr:item.nameFr||(typeof item.nameKey==="string"&&item.nameKey.trim()&&item.nameKey!==item.id?item.nameKey.trim():null),
       portrait:item.portraitUrl||null,traits:[...new Set([...(regular[item.id]||[]),...(special[item.id]||[])])]
     }));
   }catch{state.characters=[];state.resourceCatalog=[];}
@@ -427,7 +463,8 @@ function modeLabelFr(mode){
 }
 function characterNameFr(character){
   const entry=state.characters.find(item=>String(item.id)===String(character?.id));
-  return entry?.nameFr||"Personnage dont le nom français est indisponible";
+  const supplied=typeof character?.name==="string"&&character.name!==character.id?character.name:null;
+  return entry?.nameFr||character?.nameFr||entry?.nameEn||character?.nameEn||supplied||"Nom du personnage indisponible";
 }
 function objectiveLabelFr(action){
   const french=String(action.label||"").trim(),english=String(action.labelEn||"").trim();
@@ -473,6 +510,7 @@ function rosterRequirementText(code,reason){
 function reasonLabel(code){const labels={unknownName:"Personnage non identifié",ambiguousName:"Nom de personnage ambigu",unknownResource:"Ressource non reconnue",unknownIon:"Ion ISO-8 non reconnu",unknownMode:"Mode de jeu non reconnu",unknownForm:"Condition non interprétée",multiMethod:"Plusieurs actions combinées",meta:"Points portés par un sous-événement",earn:"Gain non calculable"};return labels[code]||"Données nécessaires indisponibles";}
 function unparsedObjectiveLabel(item){
   if(item?.label&&item?.label!==item?.labelEn)return item.label;
+  if(item?.labelEn)return "À analyser · libellé original : "+stripTags(item.labelEn);
   return "Objectif à vérifier · "+reasonLabel(item?.reason);
 }
 function objectiveGroup(action){
@@ -631,12 +669,29 @@ function addSafeImage(parent,url,className,alt=""){
   if(typeof url!=="string"||!/^https:\/\/assets\.marvelstrikeforce\.com\//.test(url))return;
   const image=el("img",className);image.src=url;image.alt=alt;image.loading="lazy";parent.append(image);
 }
+function rewardNameFr(item){
+  const id=typeof item?.id==="string"?item.id:null;
+  if(typeof item?.characterId==="string"){
+    const character=state.characters.find(entry=>String(entry.id)===item.characterId);
+    if(character)return characterNameFr(character);
+  }
+  const catalog=id?inventoryCatalogItem(id):null;
+  if(typeof catalog?.names?.fr==="string"&&catalog.names.fr.trim())return catalog.names.fr;
+  const supplied=typeof item?.name==="string"?stripTags(item.name):"";
+  if(supplied&&supplied!==id)return supplied;
+  return "Récompense non identifiée";
+}
+function appendRewardReference(parent,id,label){
+  if(typeof id!=="string"||!id||label!=="Récompense non identifiée")return;
+  const details=el("details","reward-reference"),code=el("code","",id);
+  details.append(el("summary","","Référence technique"),code);parent.append(details);
+}
 function renderCommandCenterReward(reward){
   const row=el("span","cc-reward");
   if(reward.icon)addSafeImage(row,reward.icon,"reward-icon");
-  const label=reward.id?.startsWith("EVTA_META_")?`${fmt(reward.quantity)} points de phase`:
-    `${fmt(reward.quantity)} ${reward.name||reward.id||"récompense"}`;
-  row.append(el("span","",label));return row;
+  const label=reward.id?.startsWith("EVTA_META_")?"points de phase":rewardNameFr(reward);
+  row.append(el("span","",`${fmt(reward.quantity)} ${label}`));
+  appendRewardReference(row,reward.id,label);return row;
 }
 function renderCommandCenterLines(parent,mission){
   if(!mission?.lines?.length)return;
@@ -661,11 +716,12 @@ function rewardListRows(parent,rewards){
   const list=el("ul","event-data-rewards");
   for(const entry of values){
     const item=entry?.item&&typeof entry.item==="object"?entry.item:entry;
-    const label=typeof item?.name==="string"?stripTags(item.name):typeof item?.id==="string"?item.id:"Récompense";
+    const label=rewardNameFr(item);
     const row=el("li","event-data-reward");
     if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
     row.append(el("span","",label));
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
+    appendRewardReference(row,item?.id,label);
     list.append(row);
   }
   parent.append(list);
@@ -766,6 +822,10 @@ function renderUncappedSources(parent,event){
   }
   section.append(list);parent.append(section);
 }
+function eventDataKeyLabel(key){
+  const labels={gearTier:"Palier d’équipement",level:"Niveau"};
+  return labels[key]||key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase());
+}
 function renderEventData(parent,value,title,depth=0){
   if(value==null||depth>3)return;
   if(typeof value!=="object"){
@@ -776,7 +836,7 @@ function renderEventData(parent,value,title,depth=0){
   const entries=Array.isArray(value)?value.slice(0,100).map((item,index)=>[String(index+1),item]):Object.entries(value).slice(0,100);
   const section=depth===0?el("details",`event-data event-data--depth-${depth}`):el("dl",`event-data-list event-data--depth-${depth}`),list=depth===0?el("dl","event-data-list"):section;
   if(depth===0)section.append(el("summary","",title));
-  for(const [key,item] of entries){const row=el("div","event-data-entry");row.append(el("dt","",key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase())));
+  for(const [key,item] of entries){const row=el("div","event-data-entry");row.append(el("dt","",eventDataKeyLabel(key)));
     const body=el("dd");renderEventData(body,item,"",depth+1);row.append(body);list.append(row);}
   if(depth===0)section.append(list);parent.append(section);
 }
@@ -969,11 +1029,11 @@ function renderSelected(event,fr,analysis,detailError=null){
   const grouped=el("section","panel-card");grouped.append(el("h3","","Actions et améliorations de personnages"));
   if(analysis.groups.length){const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,doablePoints:group.doablePoints,remaining:representative.remaining,fightsLeft:group.fightsLeft});}grouped.append(list);}
   else grouped.append(el("p","muted","Aucune action n’a pu être identifiée à partir des données de calcul des points."));
-  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${lever.kind} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));appendUpgradeCost(copy,lever);li.append(copy);list.append(li);}grouped.append(list);}
+  if(analysis.levers.length){grouped.append(el("h4","","Améliorations possibles"));const list=el("ul","action-list");for(const lever of analysis.levers){const li=el("li","action-row");addSafeImage(li,lever.character.portrait,"character-portrait");const copy=el("div");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to}`),el("p","row-detail",`+${fmt(lever.gain)} pts · ${lever.steps} niveau(x)`));appendUpgradeCost(copy,lever);li.append(copy);list.append(li);}grouped.append(list);}
   rows.append(grouped);root.append(rows);
   if(analysis.unparsed.length){const unknown=el("details","panel-card");unknown.append(el("summary","","Lignes non analysées · "+analysis.unparsed.length));const list=el("ul","action-list");for(const item of analysis.unparsed){const li=el("li","action-row");li.append(el("strong","",unparsedObjectiveLabel(item)),el("p","row-detail",reasonLabel(item.reason)+(item.premium?" · Objectif associé au Passe Premium":"")));list.append(li);}unknown.append(list);root.append(unknown);}
   renderObjectives();renderPlan();
-  const costTargets=gearUpgradeTargets(analysis.levers||[]);
+  const costTargets=upgradeCostTargets(analysis.levers||[]);
   if(costTargets.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(analysis.levers||[]).then(changed=>{
     if(changed&&state.selectedId===String(event.id)){state.analysis=currentAnalysis();renderSelected(event,fr,state.analysis,detailError);}
   });
@@ -995,7 +1055,7 @@ function resourcePlanLabel(item){
   const names=(item.resources||[item.resource]).filter(Boolean).map(key=>RESOURCES[key]?.label?.fr||"ressource non identifiée").join(" / ");
   return `${fmt(item.units)} ${names}${item.perDay?` · ${fmt(item.perDay)} par jour`:""}${item.points?` · ${fmt(item.points)} pts`:""}`;
 }
-function upgradeKindLabel(kind){return ({yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"palier d’équipement",level:"niveau",iso8:"ISO-8"})[kind]||"amélioration du personnage";}
+function upgradeKindLabel(kind){return ({yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"palier d’équipement",level:"niveau",iso:"ISO-8",iso8:"ISO-8"})[kind]||"amélioration du personnage";}
 function stepUpgradeCostAssessment(step,plan){
   let remaining=Number(step.leverPoints)||0;
   if(remaining<=0)return {status:"none",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
@@ -1007,19 +1067,20 @@ function stepUpgradeCostAssessment(step,plan){
   if(remaining>0||!selected.length)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
   const materials=new Map();
   for(const lever of selected){
-    if(lever.kind!=="gearTier")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
-    const cost=state.upgradeCosts.get(upgradeCostKey({id:lever.character?.id,from:lever.from,to:lever.to}));
+    const target=upgradeCostTarget(lever);
+    if(!target)return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
+    const cost=state.upgradeCosts.get(upgradeCostKey(target));
     if(cost?.status!=="known")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
     for(const item of cost.costs||[]){
-      const current=materials.get(item.itemId)||{itemId:item.itemId,quantity:0};
+      const current=materials.get(item.itemId)||{itemId:item.itemId,quantity:0,kind:lever.kind};
       current.quantity+=item.quantity;materials.set(item.itemId,current);
     }
   }
-  if(!materials.size)return {status:"unknown",materials:[],unknownStock:[],shortfalls:[],declaredStock:false};
+  if(!materials.size)return {status:"available",materials:[],unknownStock:[],shortfalls:[],declaredStock:false,free:true};
   const unknownStock=[],shortfalls=[];let declaredStock=false;
   for(const item of materials.values()){
-    const stock=gearStockValue(item.itemId);
-    item.name=upgradeMaterialName(item.itemId);
+    const stock=upgradeStockValue(item.itemId,item.kind);
+    item.name=upgradeMaterialName(item.itemId,item.kind);
     if(!stock){unknownStock.push(item.name);continue;}
     if(stock.source==="declared")declaredStock=true;
     if(stock.quantity<item.quantity)shortfalls.push({name:item.name,quantity:item.quantity-stock.quantity});
@@ -1028,15 +1089,16 @@ function stepUpgradeCostAssessment(step,plan){
     materials:[...materials.values()],unknownStock,shortfalls,declaredStock};
 }
 function appendStepUpgradeCosts(parent,assessment){
+  if(assessment.free)parent.append(el("p","ok","Aucun matériau n’est requis selon les coûts officiels archivés."));
   for(const item of assessment.materials||[])parent.append(el("p","row-detail","Coût estimé : "+fmt(item.quantity)+" · "+item.name));
   if(assessment.shortfalls?.length)
-    parent.append(el("p","warning",(assessment.declaredStock?"Composants manquants selon le stock connu (synchronisé ou saisi) : ":"Composants manquants dans le stock synchronisé : ")+assessment.shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
+    parent.append(el("p","warning",(assessment.declaredStock?"Matériaux manquants selon le stock connu (synchronisé ou saisi) : ":"Matériaux manquants dans le stock synchronisé : ")+assessment.shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")));
   if(assessment.unknownStock?.length)
-    parent.append(el("p","warning","Stock inconnu pour "+assessment.unknownStock.join(" · ")+"; les composants absents ne sont pas traités comme zéro."));
+    parent.append(el("p","warning","Stock inconnu pour "+assessment.unknownStock.join(" · ")+"; les quantités absentes ne sont pas traitées comme zéro."));
   if(assessment.status==="unknown"&&!assessment.unknownStock?.length)
     parent.append(el("p","warning","Le coût d’au moins une amélioration n’est pas disponible; sa faisabilité reste inconnue."));
   else if(assessment.status==="available")
-    parent.append(el("p","ok",assessment.declaredStock?"Les quantités d’équipement saisies couvrent le coût estimé.":"Les composants d’équipement nécessaires sont présents dans le stock synchronisé."));
+    parent.append(el("p","ok",assessment.declaredStock?"Les quantités saisies couvrent le coût estimé.":"Les matériaux nécessaires sont présents dans le stock synchronisé."));
 }
 function renderPlan(){
   const target=$("plan-view");target.replaceChildren();const analysis=state.analysis;
@@ -1097,8 +1159,8 @@ function renderPlan(){
     const uncovered=Number(step.uncovered||0)>0;
     const stateKey=ready?"ready":uncovered?"unknown":potential?"potential":"unknown";
     const status=ready?(upgradeCost.declaredStock?"Atteignable selon le stock saisi":"Atteignable avec les données connues"):uncovered?"Points non couverts · action non identifiée":
-      needsUnverifiedUpgrades?"Potentiel théorique · coût ou stock d’équipement inconnu":
-      missingUpgradeMaterials?"Potentiel · composants d’équipement manquants":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
+      needsUnverifiedUpgrades?"Potentiel théorique · coût ou stock inconnu":
+      missingUpgradeMaterials?"Potentiel · matériaux manquants":potential?"Potentiel · ressources à réunir":"Faisabilité inconnue";
     const box=el("article","plan-tier"),head=el("div","plan-tier-head");head.append(el("strong","",`Palier ${step.tier} · ${fmt(step.goal)} pts`),el("span","plan-tier-state plan-tier-state--"+stateKey,status));box.append(head);
     box.append(el("p","",`${fmt(step.missing)} points manquent après les actions gratuites identifiées.`));
     if(step.leverPoints)box.append(el("p","",`Potentiel théorique des améliorations listées : jusqu’à ${fmt(step.leverPoints)} pts.`));
@@ -1114,7 +1176,8 @@ function renderPlan(){
   const shared=sharedUpgradeRecommendations({
     events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
     roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority,
-    costs:state.upgradeCosts,stockFor:itemId=>{const stock=gearStockValue(itemId);return stock&&{quantity:stock.quantity};}
+    costs:state.upgradeCosts,isoClassFor:activeIsoClass,
+    stockFor:(itemId,kind)=>{const stock=upgradeStockValue(itemId,kind);return stock&&{quantity:stock.quantity};}
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
   sharedPanel.append(el("p","row-detail","Projection cumulée sur les événements actifs. Les coûts vérifiés et les stocks connus sont détaillés lorsqu’ils sont disponibles; les composants manquants restent inconnus."));
@@ -1123,23 +1186,23 @@ function renderPlan(){
   priorityLabel.append(prioritySelect);sharedPanel.append(priorityLabel);
   if(!shared.length)sharedPanel.append(el("p","muted","Aucune amélioration commune à plusieurs événements actifs n’a été identifiée dans les données disponibles."));
   else{
-    const list=el("ul","action-list");
+    const list=el("ul","action-list shared-upgrade-list");
     for(const item of shared){
-      const row=el("li","action-row");addSafeImage(row,item.character.portrait,"character-portrait");
+      const row=el("li","action-row shared-upgrade-recommendation");addSafeImage(row,item.character.portrait,"character-portrait");
       const copy=el("div","action-row__copy");
       copy.append(el("strong","",`${characterNameFr(item.character)} · ${upgradeKindLabel(item.kind)} ${item.from} → ${item.to}`));
       copy.append(el("span","row-detail",`+${fmt(item.points)} pts potentiels dans ${fmt(item.eventCount)} événements`));
       copy.append(el("span","row-detail",item.eventGains.map(event=>`${event.name} : +${fmt(event.points)} pts`).join(" · ")));
       copy.append(el("span",item.feasibility==="available"?"status status--done":item.feasibility==="short"?"status status--blocked":"status status--unknown",item.feasibility==="available"?"Composants connus suffisants":item.feasibility==="short"?"Composants manquants":"Faisabilité inconnue"));
       appendUpgradeCost(copy,item);
-      if(item.kind!=="gearTier")copy.append(el("span","warning","Coût et faisabilité de cette amélioration inconnus."));
+      if(!["gearTier","iso"].includes(item.kind))copy.append(el("span","warning","Coût et faisabilité de cette amélioration inconnus."));
       row.append(copy);list.append(row);
     }
     sharedPanel.append(list);
   }
   target.append(sharedPanel);
   const requestedCostLevers=[...shared,...(plan.levers||[])];
-  const neededCosts=gearUpgradeTargets(requestedCostLevers);
+  const neededCosts=upgradeCostTargets(requestedCostLevers);
   const selectedAtRequest=state.selectedId;
   if(neededCosts.some(item=>!state.upgradeCosts.has(upgradeCostKey(item))))ensureUpgradeCosts(requestedCostLevers).then(changed=>{
     if(changed&&state.tab==="plan"&&state.selectedId===selectedAtRequest)renderPlan();
@@ -1152,7 +1215,7 @@ function renderPlan(){
     ?"Aucune action exploitable n’est confirmée; certains objectifs restent à analyser."
     :"Aucune action restante n’est reconnue dans les données de calcul des points."));
   else{const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,fightsLeft:group.fightsLeft});}actions.append(list);}
-  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");const copy=el("div","action-row__copy");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));appendUpgradeCost(copy,lever);row.append(copy);list.append(row);}actions.append(el("h4","","Améliorations à examiner"),el("p","row-detail","Les gains restent théoriques. Les coûts d’équipement sont calculés uniquement lorsque les données officielles archivées sont complètes; les autres coûts restent inconnus."),list);}
+  if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");const copy=el("div","action-row__copy");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));appendUpgradeCost(copy,lever);row.append(copy);list.append(row);}actions.append(el("h4","","Améliorations à examiner"),el("p","row-detail","Les gains restent théoriques. Les coûts d’équipement et ISO-8 sont calculés uniquement lorsque les données officielles archivées sont complètes; les autres coûts restent inconnus."),list);}
   target.append(actions);
   if(uncertain){const notes=[];if(event.progressState!=="available")notes.push("le score n’est pas un total confirmé");if(!Array.isArray(state.roster))notes.push("ton équipe n’est pas disponible");if(analysis.unparsed.length)notes.push(`${analysis.unparsed.length} objectif(s) dont les points restent à vérifier`);if(analysis.actions.some(action=>action.status==="unknown"))notes.push("certaines conditions restent inconnues");
     const warning=el("section","plan-warning-group");warning.append(el("strong","","À vérifier avant de viser un palier"));const list=el("ul");for(const note of notes)list.append(el("li","",note));warning.append(list);target.append(warning);}
