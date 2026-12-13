@@ -1,5 +1,5 @@
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
-import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
+import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
 import { installCalendarSnapshot, currentCalendarGroups, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -15,6 +15,8 @@ const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
 const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
+const emptyInventorySnapshot={};
+const trainingRouteCache=new WeakMap();
 const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -188,8 +190,22 @@ function upgradeStockValue(itemId,kind="gearTier"){
   }
   return null;
 }
+function cachedTrainingRoutes(cost){
+  const inventory=state.inventory&&typeof state.inventory==="object"?state.inventory:emptyInventorySnapshot;
+  let routesByCost=trainingRouteCache.get(inventory);
+  if(!routesByCost){routesByCost=new WeakMap();trainingRouteCache.set(inventory,routesByCost);}
+  if(!routesByCost.has(cost))routesByCost.set(cost,optimizeTrainingRoutes(cost,{inventory:state.inventory}));
+  return routesByCost.get(cost);
+}
 function resolvedUpgradeCost(target){
   const cost=state.upgradeCosts.get(upgradeCostKey(target));
+  if(target?.kind==="level"&&cost?.status==="known"){
+    const routes=cachedTrainingRoutes(cost);
+    const selected=routes.status==="known"?(routes.stockCovered||routes.lowestGold):null;
+    if(selected)return {...cost,costs:selected.costs,selectedXpRoute:selected,
+      trainingRouteMode:routes.stockCovered?"stock-covered":"minimum-gold",trainingStrategies:routes};
+    return cost;
+  }
   if(target?.kind!=="yellowStars")return cost||null;
   const character=state.characters.find(item=>item.id===target.id);
   const mappedIds=[cost?.yellowStarShardItemId,character?.yellowStarShardItemId].filter(value=>typeof value==="string");
@@ -226,7 +242,7 @@ function appendUpgradeCost(parent,lever){
     lever.kind==="gearTier"?(cost.costQuality==="exact"?
       "Les emplacements déjà équipés au palier de départ sont retirés; les emplacements vides et les paliers suivants sont comptés.":
       "La recette couvre les emplacements des paliers demandés. Sans état des six emplacements du roster, elle constitue une borne haute."):
-    lever.kind==="level"?"La progression XP partielle du personnage manque. Cette borne haute part du seuil inférieur de son niveau et utilise des modules N1 officiels.":
+    lever.kind==="level"?"La progression XP partielle manque. Les routes combinent les modules officiels; une route n’est marquée couverte que si chaque module et l’or sont explicitement présents dans l’inventaire synchronisé.":
     lever.kind==="yellowStars"?(cost.costQuality==="exact"?
       "Le seuil officiel, les fragments explicitement présents dans l’inventaire et le coût en or déterminent le coût restant exact.":
       "Le coût en or est calculé; les fragments restants forment un intervalle tant que l’identifiant officiel ou le stock explicite du personnage manque."):
@@ -255,7 +271,25 @@ function appendUpgradeCost(parent,lever){
   details.append(list);
   if(cost.prerequisite?.status==="unmet")details.append(el("p","warning","Prérequis de niveau personnage non atteint : "+fmt(cost.prerequisite.currentCharacterLevel)+"/"+fmt(cost.prerequisite.characterLevel)+"."));
   if(cost.prerequisite?.status==="unknown")details.append(el("p","warning","Prérequis de niveau personnage non vérifiable; le coût est affiché sans confirmer sa faisabilité."));
-  if(cost.xpRange)details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; route haute : "+fmt(cost.xpRoute?.moduleCount)+" module(s), "+fmt(cost.xpRoute?.xpGranted)+" XP et "+fmt(cost.xpRoute?.moduleCount*cost.xpRoute?.goldPerModule)+" or."));
+  if(cost.xpRange){
+    const route=cost.selectedXpRoute||cost.xpRoute;
+    const modules=Array.isArray(route?.modules)?route.modules:
+      route?.moduleId?[{moduleId:route.moduleId,moduleCount:route.moduleCount}]:[];
+    const label=modules.length?modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + "):"route officielle indisponible";
+    const gold=Number.isSafeInteger(route?.goldCost)?route.goldCost:
+      Number(route?.moduleCount)*Number(route?.goldPerModule);
+    const mode=cost.trainingRouteMode==="stock-covered"?"Route couverte par le stock synchronisé":
+      cost.trainingRouteMode==="minimum-gold"?"Route officielle au coût d’or minimal; stock à vérifier":"Route haute officielle";
+    details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; "+mode+" : "+label+", "+fmt(route?.xpGranted)+" XP et "+fmt(gold)+" or."));
+    const seenStrategies=new Set([JSON.stringify(route?.costs||[])]);
+    for(const [key,title] of [["lowestGold","Alternative au coût d’or minimal"],["leastOverfill","Alternative avec le plus faible surplus"]]){
+      const alternative=cost.trainingStrategies?.[key],signature=JSON.stringify(alternative?.costs||[]);
+      if(!alternative||seenStrategies.has(signature))continue;
+      seenStrategies.add(signature);
+      const alternativeLabel=alternative.modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + ");
+      details.append(el("p","row-detail",title+" (stock à vérifier) : "+alternativeLabel+", "+fmt(alternative.xpGranted)+" XP et "+fmt(alternative.goldCost)+" or."));
+    }
+  }
   if(cost.shardRange)details.append(el("p","row-detail",cost.costQuality==="exact"?
     "Fragments jaunes restants selon l’inventaire personnel : "+fmt(cost.shardRange.minimum)+"." :
     "Fragments jaunes restants : "+fmt(cost.shardRange.minimum)+" à "+fmt(cost.shardRange.maximum)+"; le stock propre au personnage n’est pas établi."));
@@ -268,7 +302,7 @@ function appendUpgradeCost(parent,lever){
     "Ions manquants pour le coût de classe connu : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")+". Les autres coûts ISO restent inconnus.":
     lever.kind==="gearTier"&&cost.costQuality==="verified-upper-bound"?"Le stock est inférieur à la recette complète; les emplacements déjà équipés ne sont pas détaillés, donc le coût restant est inconnu.":
     lever.kind==="gearTier"?"Le stock connu ne couvre pas le coût restant exact des emplacements non équipés.":
-    lever.kind==="level"?"Le stock ne couvre pas la route haute officielle; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
+    lever.kind==="level"?"Le stock ne couvre pas cette route officielle pour la borne XP haute; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
     lever.kind==="yellowStars"&&cost.costQuality!=="exact"?"Le stock d’or connu ne couvre pas le coût officiel de promotion. Le stock de fragments reste distinct et inconnu.":
     "Le stock connu ne couvre pas le coût exact de cette amélioration."));
   else if(stockKnown)details.append(el("p",isIso?"warning":"ok",isIso?

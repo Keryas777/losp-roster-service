@@ -70,6 +70,129 @@ export function normalizeInventoryQuantity(raw){
   return Number.isSafeInteger(quantity)&&quantity>=0?quantity:null;
 }
 
+const trainingGcd=(a,b)=>b?trainingGcd(b,a%b):a;
+const TRAINING_SEARCH_LIMIT=1_000_000;
+
+function trainingModules(rows){
+  if(!Array.isArray(rows)||!rows.length)return null;
+  const seen=new Set(),modules=[];
+  for(const row of rows){
+    const moduleId=row?.moduleId,xp=Number(row?.xpPerModule),gold=Number(row?.goldPerModule);
+    if(typeof moduleId!=="string"||!/^CONSUMABLE_XPLVL[A-Z0-9]+$/.test(moduleId)||seen.has(moduleId)||
+       !Number.isSafeInteger(xp)||xp<=0||!Number.isSafeInteger(gold)||gold<=0)return null;
+    seen.add(moduleId);modules.push({moduleId,xp,gold});
+  }
+  return modules;
+}
+
+function trainingDp(maxUnits,unitXp,modules,limits=null){
+  const length=maxUnits+1,gold=new Float64Array(length),moduleCount=new Uint32Array(length);
+  gold.fill(Infinity);gold[0]=0;
+  const counts=modules.map(()=>new Uint32Array(length));
+  if(!limits){
+    for(let units=1;units<=maxUnits;units++){
+      for(let index=0;index<modules.length;index++){
+        const module=modules[index],weight=module.xp/unitXp;
+        if(units<weight||!Number.isFinite(gold[units-weight]))continue;
+        const candidateGold=gold[units-weight]+module.gold,candidateCount=moduleCount[units-weight]+1;
+        if(!Number.isSafeInteger(candidateGold))continue;
+        if(candidateGold<gold[units]||candidateGold===gold[units]&&candidateCount<moduleCount[units]){
+          gold[units]=candidateGold;moduleCount[units]=candidateCount;
+          for(let row=0;row<modules.length;row++)counts[row][units]=counts[row][units-weight]+(row===index?1:0);
+        }
+      }
+    }
+    return {gold,moduleCount,counts};
+  }
+
+  // Binary decomposition keeps the inventory-constrained search bounded by
+  // O(target XP units × module types × log(stock)), without treating absent rows as 0.
+  for(let index=0;index<modules.length;index++){
+    const module=modules[index],weight=module.xp/unitXp;
+    let remaining=Math.min(limits[index],Math.ceil(maxUnits/weight)),bundle=1;
+    while(remaining>0){
+      const take=Math.min(bundle,remaining),bundleXp=weight*take,bundleGold=module.gold*take;
+      for(let units=maxUnits;units>=bundleXp;units--){
+        const previous=units-bundleXp;
+        if(!Number.isFinite(gold[previous]))continue;
+        const candidateGold=gold[previous]+bundleGold,candidateCount=moduleCount[previous]+take;
+        if(!Number.isSafeInteger(candidateGold))continue;
+        if(candidateGold<gold[units]||candidateGold===gold[units]&&candidateCount<moduleCount[units]){
+          gold[units]=candidateGold;moduleCount[units]=candidateCount;
+          for(let row=0;row<modules.length;row++)counts[row][units]=counts[row][previous]+(row===index?take:0);
+        }
+      }
+      remaining-=take;bundle*=2;
+    }
+  }
+  return {gold,moduleCount,counts};
+}
+
+function trainingRouteAt(dp,modules,units,unitXp,targetXp){
+  if(!Number.isFinite(dp.gold[units]))return null;
+  const selected=modules.map((module,index)=>({moduleId:module.moduleId,moduleCount:dp.counts[index][units],
+    xpPerModule:module.xp,goldPerModule:module.gold})).filter(row=>row.moduleCount>0)
+    .sort((a,b)=>b.xpPerModule-a.xpPerModule||a.moduleId.localeCompare(b.moduleId));
+  const costs=selected.map(row=>({itemId:row.moduleId,quantity:row.moduleCount}));
+  if(dp.gold[units])costs.push({itemId:"SC",quantity:dp.gold[units]});
+  return {xpGranted:units*unitXp,overage:units*unitXp-targetXp,goldCost:dp.gold[units],
+    modules:selected,costs,totalModules:dp.moduleCount[units]};
+}
+
+function unboundedTrainingRoutes(targetUnits,maxUnits,unitXp,modules,targetXp){
+  const dp=trainingDp(maxUnits,unitXp,modules);
+  let leastOverfill=null,lowestGold=null;
+  for(let units=targetUnits;units<=maxUnits;units++){
+    const route=trainingRouteAt(dp,modules,units,unitXp,targetXp);
+    if(!route)continue;
+    if(!leastOverfill)leastOverfill=route;
+    if(!lowestGold||route.goldCost<lowestGold.goldCost||
+       route.goldCost===lowestGold.goldCost&&(route.overage<lowestGold.overage||
+       route.overage===lowestGold.overage&&route.totalModules<lowestGold.totalModules))lowestGold=route;
+  }
+  return {leastOverfill,lowestGold};
+}
+
+function stockCoveredTrainingRoute(targetUnits,maxUnits,unitXp,modules,targetXp,inventory){
+  if(!inventory||!Object.hasOwn(inventory,"SC"))return null;
+  const goldStock=normalizeInventoryQuantity(inventory.SC);
+  if(goldStock===null)return null;
+  const limits=modules.map(module=>Object.hasOwn(inventory,module.moduleId)?
+    normalizeInventoryQuantity(inventory[module.moduleId])??0:0);
+  const dp=trainingDp(maxUnits,unitXp,modules,limits);
+  let best=null;
+  for(let units=targetUnits;units<=maxUnits;units++){
+    if(dp.gold[units]>goldStock)continue;
+    const route=trainingRouteAt(dp,modules,units,unitXp,targetXp);
+    if(!route)continue;
+    if(!best||route.overage<best.overage||
+       route.overage===best.overage&&(route.goldCost<best.goldCost||
+       route.goldCost===best.goldCost&&route.totalModules<best.totalModules))best=route;
+  }
+  return best;
+}
+
+// Compares official XP-module combinations using integer XP units. Inventory is
+// read from the caller's current in-memory snapshot only. A route is confirmed
+// covered only when every module and gold quantity it uses is explicitly present;
+// no route found never means the missing quantities are zero or unaffordable.
+export function optimizeTrainingRoutes(cost,{inventory=null}={}){
+  const targetXp=Number(cost?.xpRange?.maximum),modules=trainingModules(cost?.alternatives);
+  if(!Number.isSafeInteger(targetXp)||targetXp<=0||!modules)
+    return {status:"unknown",reason:"training-cost-data-unavailable"};
+  const unitXp=modules.reduce((value,module)=>trainingGcd(value,module.xp),modules[0].xp);
+  const targetUnits=Math.ceil(targetXp/unitXp),largestUnits=Math.max(...modules.map(module=>module.xp/unitXp));
+  const maxUnits=targetUnits+largestUnits-1;
+  if(!Number.isSafeInteger(maxUnits)||maxUnits>TRAINING_SEARCH_LIMIT)
+    return {status:"unknown",reason:"training-search-limit"};
+  const strategies=unboundedTrainingRoutes(targetUnits,maxUnits,unitXp,modules,targetXp);
+  if(!strategies.leastOverfill||!strategies.lowestGold)
+    return {status:"unknown",reason:"training-route-unavailable"};
+  return {status:"known",targetXp,unitXp,
+    leastOverfill:strategies.leastOverfill,lowestGold:strategies.lowestGold,
+    stockCovered:stockCoveredTrainingRoute(targetUnits,maxUnits,unitXp,modules,targetXp,inventory)};
+}
+
 // Compare already-loaded active event scoring data against the current roster. This is a local projection:
 // it makes no requests, does not persist personal data, and never treats theoretical upgrades as affordable.
 export function sharedUpgradeRecommendations({ events = [], roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), priority = "points", costs = null, costFor = null, stockFor = () => null, isoClassFor = () => null } = {}) {
