@@ -26,7 +26,7 @@ function providerDiagnostic(path,params,status,error,code=null){
     providerCode:code,error};
   if(["en","fr"].includes(params?.lang))diagnostic.lang=params.lang;
   if(Number.isSafeInteger(Number(params?.page))&&Number(params.page)>0)diagnostic.page=Number(params.page);
-  if(["CONSUMABLE","ISOITEM"].includes(params?.itemType))diagnostic.itemType=params.itemType;
+  if(["CONSUMABLE","ISOITEM","SHARD"].includes(params?.itemType))diagnostic.itemType=params.itemType;
   return diagnostic;
 }
 function unwrap(value,kind){
@@ -191,10 +191,13 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     (input.resource==="events"&&!['en','fr'].includes(input.lang))||
     (['detail','inventory'].includes(input.resource)&&input.lang!=="fr")||
     input.resource==="detail"&&!/^[A-Za-z0-9_-]{1,128}$/.test(input.eventId||"")||
-    input.resource==="inventory"&&!['CONSUMABLE','ISOITEM'].includes(input.itemType)||
+    input.resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(input.itemType)||
     typeof input.refresh!=="boolean"||
     input.cacheOnly!==undefined&&typeof input.cacheOnly!=="boolean")return json({error:"invalid-request"},400);
   if(input.resource==="roster")return handlePersonalRoster.call(this,input,fetchImpl,this);
+  // SHARD inventory is read only for this request. It contains personal
+  // character resources, so never read or write it in Durable Object storage.
+  const ephemeralInventory=input.resource==="inventory"&&input.itemType==="SHARD";
   const suffix=input.resource==="detail"?input.eventId:input.resource==="inventory"?input.itemType:
     input.resource==="events"?input.lang:"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
@@ -202,8 +205,10 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();
   const task=(async()=>{
     const now=Number.isSafeInteger(input.requestedAt)?input.requestedAt:Date.now();
-    let cached=null;try{cached=await this.ctx.storage.get(slot);}catch{return json({error:"cache-unavailable"},503);}
+    let cached=null;
+    if(!ephemeralInventory){try{cached=await this.ctx.storage.get(slot);}catch{return json({error:"cache-unavailable"},503);}}
     if(input.cacheOnly===true){
+      if(ephemeralInventory)return json({error:"cache-miss",calls:0},404);
       if(!cached||!Number.isSafeInteger(cached.expiresAt)||cached.expiresAt<=now)
         return json({error:"cache-miss",calls:0},404);
       return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
@@ -220,10 +225,13 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     const expiresAt=now+CACHE_MS;
     const response={status:"ok",resource:input.resource,...(input.lang?{lang:input.lang}:{}),
       ...(input.eventId?{eventId:input.eventId}:{}),...(input.itemType?{itemType:input.itemType}:{}),
-      retrievedAt:new Date(now).toISOString(),cache:{hit:false,expiresAt:new Date(expiresAt).toISOString()},
+      retrievedAt:new Date(now).toISOString(),cache:ephemeralInventory?{hit:false,persisted:false}:
+        {hit:false,expiresAt:new Date(expiresAt).toISOString()},
       upstream:{calls:loaded.calls,asOf:loaded.asOf??null,...(loaded.unchanged?{unchanged:true}:{})},data:loaded.data};
-    try{await this.ctx.storage.put(slot,{expiresAt,response});}
-    catch{return json({error:"cache-write-failed",calls:loaded.calls||0},503);}
+    if(!ephemeralInventory){
+      try{await this.ctx.storage.put(slot,{expiresAt,response});}
+      catch{return json({error:"cache-write-failed",calls:loaded.calls||0},503);}
+    }
     return json(response);
   })();
   this.inflight.set(slot,task);

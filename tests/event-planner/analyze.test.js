@@ -144,3 +144,18 @@ test("official ability objectives create costable levers only when the current a
     roster:[{...roster[0],level:90}],characters,now:1_900_000_000});
   assert.equal(missingRank.levers.some(lever=>lever.kind==="ability"),false);
 });
+test("a known star upgrade creates a costable lever only when it unlocks the named fight",()=>{
+  const gated=event({points:0,completedTier:0,claimableTiers:[]},0);
+  gated.milestone.scoring.cappedScorings=[
+    {cap:5,soFar:0,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
+    {cap:5,soFar:0,methods:[{description:"Play War with Captain America at 7 Yellow Stars and Gear Tier 21",points:7}]}
+  ];
+  const current=[{...roster[0],activeYellow:6,gearTier:20}];
+  const result=analyzeMilestoneEvent({eventEn:gated,eventFr:gated,roster:current,characters,now:1_900_000_000});
+  const starLever=result.levers.find(lever=>lever.kind==="yellowStars");
+  assert.ok(starLever);
+  assert.equal(starLever.character.id,"CaptainAmerica");
+  assert.deepEqual([starLever.from,starLever.to,starLever.gain],[6,7,5]);
+  assert.deepEqual(starLever.unlockedActions.map(item=>item.index),[0],
+    "a star upgrade does not claim the second fight while its gear prerequisite is unmet");
+});

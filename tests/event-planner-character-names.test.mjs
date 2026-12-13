@@ -32,14 +32,15 @@ function archive(pages){
 
 test("English names are returned only after every archived page passes receipt and pagination checks",async()=>{
   const first=Array.from({length:100},(_,index)=>({id:"Character"+index,name:"English "+index}));
-  const second=[{id:"AbsorbingMan",name:"Absorbing Man"}];
+  const second=[{id:"AbsorbingMan",name:"Absorbing Man",starItems:[{id:"SHARD_ABSORBING_MAN"}]}];
   const source=archive([[1,{data:first,meta:{page:1,perPage:100,perTotal:101}}],
     [2,{data:second,meta:{page:2,perPage:100,perTotal:101}}]]);
   const response=await readPlannerEnglishCharacterNames(source.bucket,now),body=await response.json();
   assert.equal(response.status,200);assert.equal(body.status,"ok");
   assert.equal(body.source,"verified-r2-game-archive");assert.equal(body.total,101);
   assert.equal(body.characters.length,101);
-  assert.deepEqual(body.characters.at(-1),{id:"AbsorbingMan",nameEn:"Absorbing Man"});
+  assert.deepEqual(body.characters.at(-1),{id:"AbsorbingMan",nameEn:"Absorbing Man",
+    yellowStarShardItemId:"SHARD_ABSORBING_MAN"});
   assert.equal(source.reads.length,6);
 });
 

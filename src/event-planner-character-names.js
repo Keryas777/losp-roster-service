@@ -38,12 +38,17 @@ export async function readPlannerEnglishCharacterNames(bucket,now=Date.now()){
       if(typeof row?.id!=="string"||! /^[A-Za-z0-9:_-]{1,120}$/.test(row.id)||
          typeof row?.name!=="string"||!row.name.trim()||names.has(row.id))
         return json({status:"unavailable",reason:"invalid-character-name",page:pageIndex+1},503);
-      names.set(row.id,row.name.trim());
+      const character={nameEn:row.name.trim()};
+      const firstStarItem=Array.isArray(row.starItems)?row.starItems[0]:null;
+      const shardItemId=typeof firstStarItem==="string"?firstStarItem:firstStarItem?.id??firstStarItem?.item?.id;
+      if(typeof shardItemId==="string"&&/^SHARD_[A-Z0-9:_-]{1,190}$/.test(shardItemId))
+        character.yellowStarShardItemId=shardItemId;
+      names.set(row.id,character);
     }
   }
   if(names.size!==total)return json({status:"unavailable",reason:"incomplete-character-catalog"},503);
   return json({status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date(now).toISOString(),
-    total,characters:[...names].map(([id,nameEn])=>({id,nameEn}))});
+    total,characters:[...names].map(([id,character])=>({id,...character}))});
 }
 
 export const eventPlannerCharacterNameInternals={pagePath};
