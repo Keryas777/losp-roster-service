@@ -322,6 +322,49 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             levers.push({ ...best, gain, reachableTierAfter: tierFor(projected + gain), assumptions: kind === 'iso' ? [HYPOTHESES.isoLevelsPerTier] : [] });
         }
     });
+    // A blocked named-character objective can also be unlocked by a verified
+    // roster threshold, even when the event has no uncapped upgrade-scoring
+    // line. Keep only upgrades that actually satisfy every requirement on at
+    // least one action; a single star or gear change must not imply that a
+    // combat is ready when another prerequisite remains unmet.
+    const requirementLevers = new Map();
+    for (const action of actions) {
+        if (action.status !== 'blocked' || !action.character?.id ||
+            !['yellowStars', 'gearTier', 'level'].includes(action.reason?.code)) continue;
+        const kind = action.reason.code;
+        const field = ROSTER_FIELDS[kind];
+        const id = action.character.id;
+        const rosterEntry = rosterById.get(id);
+        const from = rosterValue(kind, rosterEntry);
+        const to = action.requirements?.[kind];
+        if (from == null || !Number.isSafeInteger(to) || to <= from) continue;
+        const upgraded = { ...rosterEntry, [field]: to };
+        const unlockedActions = actions
+            .filter((candidate) => candidate.status === 'blocked' &&
+                candidate.character?.id === id &&
+                !unmetRequirement(upgraded, candidate.requirements))
+            .map((candidate) => ({ index: candidate.index, points: candidate.remaining }));
+        if (!unlockedActions.some((candidate) => candidate.index === action.index)) continue;
+        if (levers.some((lever) => lever.kind === kind && lever.character?.id === id &&
+            lever.from === from && lever.to === to)) continue;
+        const key = `${id}|${kind}|${from}|${to}`;
+        const previous = requirementLevers.get(key);
+        if (previous) {
+            const merged = new Map(previous.unlockedActions.map((item) => [item.index, item]));
+            unlockedActions.forEach((item) => merged.set(item.index, item));
+            previous.unlockedActions = [...merged.values()];
+            previous.unlockedCappedPoints = previous.unlockedActions.reduce((total, item) => total + item.points, 0);
+            previous.gain = previous.unlockedCappedPoints;
+            previous.reachableTierAfter = tierFor(projected + previous.gain);
+        } else {
+            const gain = unlockedActions.reduce((total, item) => total + item.points, 0);
+            requirementLevers.set(key, { kind, character: characterRef(id), from, to, steps: to - from,
+                crossed: [], uncappedPoints: 0, unlockedActions, unlockedCappedPoints: gain,
+                gain, reachableTierAfter: tierFor(projected + gain), assumptions: [],
+                source: 'blocked-objective-requirement' });
+        }
+    }
+    levers.push(...requirementLevers.values());
     levers.sort((a, b) => (b.gain - a.gain) || (a.steps - b.steps));
 
     // Dépenses sans plafond : affichées avec les ressources, jamais additionnées (pas de plafond)
