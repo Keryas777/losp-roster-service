@@ -117,14 +117,16 @@ const server=createServer(async(req,res)=>{
     let body;
     if(resource==="status")body=currentConnected?{status:"connected",storageNamespace:currentNamespace,scopes:["m3p.f.pr.act","m3p.f.pr.ros","m3p.f.pr.inv"]}:{status:"disconnected",reason:"session-revoked"};
     else if(resource==="character-names")body={status:"ok",source:"verified-r2-game-archive",total:2,characters:[
-      {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man"}]};
+      {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
     else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]};
-    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],storedAt:new Date().toISOString()}))};
-    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
+      {id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}},
+      {id:"AbsorbingMan",activeYellow:6,activeRed:0,gearTier:19,level:90}]};
+    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>({...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()}))};
+    else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -201,6 +203,9 @@ try{
   await page.waitForTimeout(250);
   await page.locator("#selected-event").getByText(/Homme-absorbant/).first().waitFor();
   await page.locator("#selected-event").getByText("Borne haute vérifiée",{exact:false}).waitFor();
+  await page.locator("#selected-event details.upgrade-cost").filter({hasText:"Fragments jaunes restants selon l’inventaire personnel : 75."}).waitFor();
+  assert.ok(await page.locator("#selected-event details.upgrade-cost").filter({hasText:"75 · Fragments · Homme-absorbant"}).count()>0,
+    `${browserName} uses the current shard count with the official character-item mapping`);
   assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
   assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
   assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
@@ -512,6 +517,7 @@ try{
   assert.equal(await page.getByText(/event-list-unavailable|\/player\/v1\/events/).count(),0);
   assert.ok(apiCalls.some(call=>call.resource==="roster"));
   assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"&&call.lang==="fr"));
+  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="SHARD"&&call.lang==="fr"));
   const finalDetailCounts=Object.entries(apiCalls.filter(call=>call.resource==="detail").reduce((counts,call)=>{
     counts[call.eventId]=(counts[call.eventId]||0)+1;return counts;
   },{})).sort(([a],[b])=>a.localeCompare(b));

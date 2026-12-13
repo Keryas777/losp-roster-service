@@ -87,6 +87,9 @@ test("official XP, yellow-star, ability, and ISO-matrix curves preserve units an
   const fixtures=cases.map(([field,data],index)=>fixture(data,{path:official+field,
     objectRun:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
     pointerRun:String(index+1).padStart(8,"0")+"-bbbb-4ccc-8ddd-eeeeeeeeeeee"}));
+  fixtures.push(fixture({id:"Hero",starItems:[{item:{id:"SHARD_HERO"}}]},{path,
+    objectRun:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    pointerRun:"99999999-bbbb-4ccc-8ddd-eeeeeeeeeeee"}));
   const values=new Map(fixtures.flatMap(item=>[...item.values.entries()]));
   const reads=[];
   const bucket={get:async key=>{reads.push(key);const text=values.get(key);return text===undefined?null:{
@@ -106,12 +109,14 @@ test("official XP, yellow-star, ability, and ISO-matrix curves preserve units an
   assert.equal(stars.status,"known");assert.equal(stars.costQuality,"partial");
   assert.deepEqual(stars.shardRange,{minimum:0,maximum:135});
   assert.deepEqual(stars.costs,[{itemId:"SC",quantity:99000}]);
+  assert.equal(stars.yellowStarShardItemId,"SHARD_HERO");
+  assert.equal(stars.shardItemStoredAt,new Date(now-60_000).toISOString());
   assert.equal(ability.status,"known");assert.equal(ability.prerequisite.status,"met");
   assert.deepEqual(ability.costs,[{itemId:"T1",quantity:35},{itemId:"SC",quantity:3000}]);
   assert.equal(matrix.status,"known");assert.equal(matrix.costScope,"iso-matrix-only");
   assert.deepEqual(matrix.costs,[{itemId:"ISO_T1",quantity:500},{itemId:"ISO_T2",quantity:500}]);
   assert.equal(matrix.prerequisite.characterLevel,85);
-  assert.equal(reads.length,24);
+  assert.equal(reads.length,27);
 });
 
 test("missing tier slots remain unknown instead of becoming a zero cost",()=>{

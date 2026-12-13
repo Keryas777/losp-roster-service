@@ -1,5 +1,5 @@
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
-import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, sharedUpgradeRecommendations } from "./lib/index.js";
+import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
 import { installCalendarSnapshot, currentCalendarGroups, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -74,6 +74,7 @@ async function api(params){
 }
 function personalApi(params){
   const key=new URLSearchParams(params).toString();
+  if(params.resource==="inventory"&&params.itemType==="SHARD")return api(params).catch(error=>({error}));
   if(!state.personalRequests.has(key))state.personalRequests.set(key,api(params).catch(error=>({error})));
   return state.personalRequests.get(key);
 }
@@ -162,6 +163,12 @@ async function ensureUpgradeCosts(levers){
 function upgradeMaterialName(itemId,kind="gearTier"){
   const known=inventoryItemName({item:{id:itemId}},itemId);
   if(known!=="Ressource à identifier")return known;
+  if(/^SHARD_[A-Z0-9:_-]+$/.test(itemId)){
+    const mapped=state.characters.find(item=>item.yellowStarShardItemId===itemId)||
+      [...state.upgradeCosts.values()].find(cost=>cost?.yellowStarShardItemId===itemId);
+    const character=mapped?.id?state.characters.find(item=>item.id===mapped.id):mapped;
+    return character?"Fragments · "+characterNameFr(character):"Fragments de personnage à identifier";
+  }
   if(kind==="iso"||kind==="isoMatrix")return "Ressource ISO-8 à identifier";
   if(kind==="ability")return "Matériel de capacité à identifier";
   if(kind==="level"&&/^CONSUMABLE_XPLVL/.test(itemId))return "Module d’entraînement à identifier";
@@ -182,11 +189,20 @@ function upgradeStockValue(itemId,kind="gearTier"){
   }
   return null;
 }
+function resolvedUpgradeCost(target){
+  const cost=state.upgradeCosts.get(upgradeCostKey(target));
+  if(target?.kind!=="yellowStars")return cost||null;
+  const character=state.characters.find(item=>item.id===target.id);
+  const mappedIds=[cost?.yellowStarShardItemId,character?.yellowStarShardItemId].filter(value=>typeof value==="string");
+  const shardItemId=new Set(mappedIds).size===1?mappedIds[0]:null;
+  return resolveYellowStarShardCost(cost,{shardItemId,
+    inventory:state.inventory});
+}
 function appendUpgradeCost(parent,lever){
   if(!["gearTier","iso","level","yellowStars","ability"].includes(lever?.kind))return;
   const target=upgradeCostTarget(lever);
   if(!target){parent.append(el("p","warning",lever.kind==="iso"?"Classe ISO-8 active indisponible; coût et faisabilité inconnus.":"Identité du personnage indisponible; coût et faisabilité inconnus."));return;}
-  const cost=state.upgradeCosts.get(upgradeCostKey(target));
+  const cost=resolvedUpgradeCost(target);
   const isIso=lever.kind==="iso";
   const labels={iso:"Coût de classe ISO-8",gearTier:"Recette complète d’équipement",
     level:"Coût d’entraînement",yellowStars:"Coût d’amélioration des étoiles jaunes",
@@ -212,7 +228,9 @@ function appendUpgradeCost(parent,lever){
       "Les emplacements déjà équipés au palier de départ sont retirés; les emplacements vides et les paliers suivants sont comptés.":
       "La recette couvre les emplacements des paliers demandés. Sans état des six emplacements du roster, elle constitue une borne haute."):
     lever.kind==="level"?"La progression XP partielle du personnage manque. Cette borne haute part du seuil inférieur de son niveau et utilise des modules N1 officiels.":
-    lever.kind==="yellowStars"?"Le coût en or est calculé; les fragments restants forment un intervalle, car le roster ne donne ni les fragments accumulés ni leur identifiant de stock individuel.":
+    lever.kind==="yellowStars"?(cost.costQuality==="exact"?
+      "Le seuil officiel, les fragments explicitement présents dans l’inventaire et le coût en or déterminent le coût restant exact.":
+      "Le coût en or est calculé; les fragments restants forment un intervalle tant que l’identifiant officiel ou le stock explicite du personnage manque."):
     lever.kind==="ability"?"Les coûts de cette capacité sont exacts pour le rang demandé. Les prérequis de niveau sont vérifiés séparément.":
     "Coût officiel archivé."));
   const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true,hasManual=false;
@@ -239,7 +257,9 @@ function appendUpgradeCost(parent,lever){
   if(cost.prerequisite?.status==="unmet")details.append(el("p","warning","Prérequis de niveau personnage non atteint : "+fmt(cost.prerequisite.currentCharacterLevel)+"/"+fmt(cost.prerequisite.characterLevel)+"."));
   if(cost.prerequisite?.status==="unknown")details.append(el("p","warning","Prérequis de niveau personnage non vérifiable; le coût est affiché sans confirmer sa faisabilité."));
   if(cost.xpRange)details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; route haute : "+fmt(cost.xpRoute?.moduleCount)+" module(s), "+fmt(cost.xpRoute?.xpGranted)+" XP et "+fmt(cost.xpRoute?.moduleCount*cost.xpRoute?.goldPerModule)+" or."));
-  if(cost.shardRange)details.append(el("p","row-detail","Fragments jaunes restants : "+fmt(cost.shardRange.minimum)+" à "+fmt(cost.shardRange.maximum)+"; l’identifiant de fragment propre au personnage n’est pas établi."));
+  if(cost.shardRange)details.append(el("p","row-detail",cost.costQuality==="exact"?
+    "Fragments jaunes restants selon l’inventaire personnel : "+fmt(cost.shardRange.minimum)+"." :
+    "Fragments jaunes restants : "+fmt(cost.shardRange.minimum)+" à "+fmt(cost.shardRange.maximum)+"; le stock propre au personnage n’est pas établi."));
   if(!materials.length)details.append(el("p",isIso?"warning":"ok",isIso?
     "La classe de combat ne demande aucun ion dans la portion vérifiée; le coût ISO complet reste inconnu.":"Aucun composant n’est requis selon les données officielles."));
   else if(!stockKnown)details.append(el("p","row-detail",isIso?
@@ -250,13 +270,15 @@ function appendUpgradeCost(parent,lever){
     lever.kind==="gearTier"&&cost.costQuality==="verified-upper-bound"?"Le stock est inférieur à la recette complète; les emplacements déjà équipés ne sont pas détaillés, donc le coût restant est inconnu.":
     lever.kind==="gearTier"?"Le stock connu ne couvre pas le coût restant exact des emplacements non équipés.":
     lever.kind==="level"?"Le stock ne couvre pas la route haute officielle; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
-    lever.kind==="yellowStars"?"Le stock d’or connu ne couvre pas le coût officiel de promotion. Le stock de fragments reste distinct et inconnu.":
+    lever.kind==="yellowStars"&&cost.costQuality!=="exact"?"Le stock d’or connu ne couvre pas le coût officiel de promotion. Le stock de fragments reste distinct et inconnu.":
     "Le stock connu ne couvre pas le coût exact de cette amélioration."));
   else if(stockKnown)details.append(el("p",isIso?"warning":"ok",isIso?
     "Le stock couvre les ions de classe connus; cela ne confirme pas la faisabilité ISO complète.":
     lever.kind==="level"?(hasManual?"Le stock saisi couvre la borne haute officielle.":"L’inventaire couvre la borne haute officielle.")+
       " Vérifie aussi que le niveau de joueur autorise cette cible.":
-    lever.kind==="yellowStars"?"Le stock d’or couvre le coût de promotion, mais les fragments personnels restent inconnus.":
+    lever.kind==="yellowStars"?(cost.costQuality==="exact"?
+      "L’inventaire couvre le coût exact en or et fragments de cette promotion.":
+      "Le stock d’or couvre le coût de promotion, mais les fragments personnels restent inconnus."):
     cost.prerequisite?.status==="unmet"?"Les ressources sont présentes, mais le prérequis de niveau bloque l’amélioration.":
     lever.kind==="ability"?cost.prerequisite?.status==="met"?"L’inventaire couvre le coût exact et le prérequis de niveau est satisfait.":
       "L’inventaire couvre le coût exact, sous réserve de confirmer le prérequis de niveau.":
@@ -333,12 +355,14 @@ async function loadCatalog(){
       api({resource:"character-names"}).catch(()=>({characters:[]}))
     ]);
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
-    const englishNames=new Map((Array.isArray(nameData?.characters)?nameData.characters:[])
+    const officialCharacters=new Map((Array.isArray(nameData?.characters)?nameData.characters:[])
       .filter(item=>typeof item?.id==="string"&&typeof item?.nameEn==="string")
-      .map(item=>[item.id,item.nameEn]));
+      .map(item=>[item.id,item]));
     const regular=traits?.characters||{},special=eventTraits?.characters||{};
     state.characters=(Array.isArray(catalog)?catalog:[]).filter(item=>item?.id&&item.player_Character===true).map(item=>({
-      id:item.id,nameEn:item.nameEn||englishNames.get(item.id)||null,
+      id:item.id,nameEn:item.nameEn||officialCharacters.get(item.id)?.nameEn||null,
+      ...(typeof officialCharacters.get(item.id)?.yellowStarShardItemId==="string"?
+        {yellowStarShardItemId:officialCharacters.get(item.id).yellowStarShardItemId}:{}),
       // nameKey is supplied by the official French character-list feed. Use it only as a display fallback,
       // never as the English analysis name; raw IDs fall back to the verified English name.
       nameFr:item.nameFr||(typeof item.nameKey==="string"&&item.nameKey.trim()&&item.nameKey!==item.id?item.nameKey.trim():null),
@@ -412,6 +436,10 @@ function inventoryItemId(row){
 function inventoryRows(row){return Array.isArray(row?.data)?row.data:[];}
 function installInventoryResult(type,result){
   if(result?.error){
+    if(type==="SHARD"){
+      state.inventoryTypes[type]={error:result.error,rows:[],retrievedAt:null,asOf:null,cache:null};
+      return;
+    }
     const previous=state.inventoryTypes[type];
     state.inventoryTypes[type]=previous?.rows?{...previous,refreshError:result.error}:{error:result.error,rows:[],retrievedAt:null,asOf:null,cache:null};
     return;
@@ -420,8 +448,8 @@ function installInventoryResult(type,result){
   state.inventoryTypes[type]={rows,retrievedAt:result.retrievedAt||null,asOf:result.upstream?.asOf||null,
     unchanged:Boolean(result.upstream?.unchanged),cache:result.cache||null,error:null};
   for(const item of rows){
-    const id=inventoryItemId(item),quantity=typeof item?.quantity==="number"?item.quantity:Number(item?.quantity);
-    if(id&&Number.isFinite(quantity))state.inventory[id]=quantity;
+    const id=inventoryItemId(item),quantity=normalizeInventoryQuantity(item?.quantity);
+    if(id&&quantity!==null)state.inventory[id]=quantity;
   }
 }
 function stockEstimate(resource){
@@ -1169,7 +1197,7 @@ function stepUpgradeCostAssessment(step,plan){
   for(const lever of distinctSelected.values()){
     const target=upgradeCostTarget(lever);
     if(!target)return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
-    const cost=state.upgradeCosts.get(upgradeCostKey(target));
+    const cost=resolvedUpgradeCost(target);
     if(cost?.status!=="known")return {status:"unknown",materials:[...materials.values()],unknownStock:[],shortfalls:[],declaredStock:false};
     if(lever.kind==="iso"&&cost.costScope!=="complete-iso-upgrade")isoClassOnly=true;
     if(lever.kind==="gearTier"&&cost.costQuality==="verified-upper-bound")gearRecipeOnly=true;
@@ -1305,7 +1333,7 @@ function renderPlan(){
     events:activeEvents().filter(item=>!state.skipped.has(String(item.id))).map(item=>({en:getEvent(item.id,"en"),fr:getEvent(item.id,"fr")})).filter(item=>item.en),
     roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,now:Math.floor(Date.now()/1000),priority:state.recommendationPriority,
     costs:state.upgradeCosts,isoClassFor:activeIsoClass,
-    costFor:target=>{const key=upgradeCostKey(upgradeCostTarget(target)||{});return state.upgradeCosts.get(key)||null;},
+    costFor:target=>resolvedUpgradeCost(upgradeCostTarget(target)||{}),
     stockFor:(itemId,kind)=>{const stock=upgradeStockValue(itemId,kind);return stock&&{quantity:stock.quantity};}
   });
   const sharedPanel=el("section","panel-card");sharedPanel.append(el("h3","","Améliorations utiles à plusieurs événements"));
@@ -1387,6 +1415,7 @@ function inventoryQuantityText(item){
 function inventoryAllRows(){
   const rows=[];
   for(const [type,snapshot] of Object.entries(state.inventoryTypes)){
+    if(type==="SHARD")continue;
     for(const item of snapshot?.rows||[]){const id=inventoryItemId(item);if(id)rows.push({type,item,id});}
   }
   return rows;
@@ -1513,16 +1542,16 @@ async function refreshLedger(){
 }
 async function refreshInventory(){
   if(!state.storageNamespace)return;
-  const button=$("refresh-inventory");button.disabled=true;$("inventory-sync-status").textContent="Réutilisation des données déjà chargées…";
+  const button=$("refresh-inventory");button.disabled=true;$("inventory-sync-status").textContent="Actualisation de l’inventaire personnel…";
   try{
     const safe=itemType=>personalApi({resource:"inventory",itemType,lang:"fr"});
-    const [consumables,isoitems]=await Promise.all([safe("CONSUMABLE"),safe("ISOITEM")]);
-    installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);
+    const [consumables,isoitems,shards]=await Promise.all([safe("CONSUMABLE"),safe("ISOITEM"),safe("SHARD")]);
+    installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);installInventoryResult("SHARD",shards);
     const hasKnown=Object.values(state.inventoryTypes).some(item=>Array.isArray(item.rows)&&!item.error);
-    state.inventory=hasKnown?{}:null;state.inventoryReason=consumables.error||isoitems.error||null;
+    state.inventory=hasKnown?{}:null;state.inventoryReason=consumables.error||isoitems.error||shards.error||null;
     if(state.inventory)for(const snapshot of Object.values(state.inventoryTypes))for(const item of snapshot.rows||[]){
-      const id=inventoryItemId(item),quantity=typeof item?.quantity==="number"?item.quantity:Number(item?.quantity);
-      if(id&&Number.isFinite(quantity))state.inventory[id]=quantity;
+      const id=inventoryItemId(item),quantity=normalizeInventoryQuantity(item?.quantity);
+      if(id&&quantity!==null)state.inventory[id]=quantity;
     }
     renderStock();if(state.selectedId){state.analysis=currentAnalysis();renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),state.analysis);if(state.tab==="plan")renderPlan();}
   }finally{button.disabled=false;}
@@ -1572,11 +1601,12 @@ async function loadOverview({refreshRoster=false}={}){
   }
   if(state.storageNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
   renderConnection(session);
-  const [french,english,roster,consumables,isoitems]=await Promise.all([
+  const [french,english,roster,consumables,isoitems,shards]=await Promise.all([
     personalApi({resource:"events",lang:"fr"}),personalApi({resource:"events",lang:"en"}),
     personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"inventory",itemType:"CONSUMABLE",lang:"fr"}),
     personalApi({resource:"inventory",itemType:"ISOITEM",lang:"fr"}),
+    personalApi({resource:"inventory",itemType:"SHARD",lang:"fr"}),
     Promise.all([loadCatalog(),loadCalendar()])
   ]);
   if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));state.refreshing=false;$("refresh").disabled=false;return;}
@@ -1585,10 +1615,10 @@ async function loadOverview({refreshRoster=false}={}){
   // for labels and event presentation.
   state.eventsEn=Array.isArray(english.data)?english.data:state.eventsFr;
   state.roster=Array.isArray(roster.data)?roster.data:null;state.rosterRetrievedAt=roster.retrievedAt||null;state.rosterResolved=true;
-  const invOk=[consumables,isoitems].some(result=>!result.error);
-  state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||null;
+  const invOk=[consumables,isoitems,shards].some(result=>!result.error);
+  state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||shards.error||null;
   state.inventoryTypes={};
-  if(state.inventory){installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);}
+  if(state.inventory){installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);installInventoryResult("SHARD",shards);}
   buildObservations();renderEvents();
   if(state.initialEventId){
     const requestedId=state.initialEventId;state.initialEventId=null;

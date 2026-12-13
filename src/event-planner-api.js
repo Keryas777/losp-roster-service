@@ -96,7 +96,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
   if((resource==="events"&&!['en','fr'].includes(lang))||
     (["detail","roster","inventory"].includes(resource)&&lang!=="fr"))return json({error:"invalid-request"},400);
   if(resource==="detail"&&(!eventId||!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)))return json({error:"invalid-request"},400);
-  if(resource==="inventory"&&!['CONSUMABLE','ISOITEM'].includes(itemType))return json({error:"invalid-request"},400);
+  if(resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(itemType))return json({error:"invalid-request"},400);
   if(url.searchParams.has("refresh")&&!refresh)return json({error:"invalid-request"},400);
   const scope=requiredScope[resource];
   if(!granted.has(scope))return json({error:"scope-insufficient",requiredScope:scope},403);

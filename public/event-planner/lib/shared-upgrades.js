@@ -32,14 +32,42 @@ export function assessUpgradeFeasibility({ kind, characterId, isoClass = null, a
   }
   // A low stock count against an upper bound or a partial shard cost does not
   // prove that the exact remaining cost is unaffordable.
-  if(short)return quality==="exact"&&kind!=="yellowStars"?"short":"unknown";
+  if(short)return quality==="exact"?"short":"unknown";
   if(!resolved.costs.length&&quality==="exact"&&resolved.prerequisite?.status==="met")return "available";
-  if(kind==="yellowStars"||kind==="level"||quality==="partial"||
+  if(kind==="level"||quality==="partial"||
       resolved.prerequisite?.status==="unknown")return "covered";
   if(kind==="gearTier"&&quality==="verified-upper-bound")
     return resolved.prerequisite?.status==="met"?"available":"covered";
   if(resolved.prerequisite&&resolved.prerequisite.status!=="met")return "covered";
   return "available";
+}
+
+// Resolve yellow-star fragments only from an explicit personal inventory row
+// matched to the official CharacterInfo.starItems[0] item ID. Missing rows stay
+// unknown; an absent inventory entry is never interpreted as a zero balance.
+export function resolveYellowStarShardCost(cost,{shardItemId=null,inventory=null}={}){
+  if(cost?.status!=="known"||cost.kind!=="yellowStars"||
+     !cost.shardRange||!Number.isSafeInteger(cost.shardRange.maximum)||
+     !Array.isArray(cost.costs)||typeof shardItemId!=="string"||
+     !Object.hasOwn(inventory||{},shardItemId))return cost;
+  const held=inventory[shardItemId];
+  if(!Number.isSafeInteger(held)||held<0)return cost;
+  const remaining=Math.max(0,cost.shardRange.maximum-held),totals=new Map();
+  for(const item of cost.costs){
+    if(typeof item?.itemId!=="string"||!Number.isSafeInteger(item.quantity)||item.quantity<0)return cost;
+    totals.set(item.itemId,(totals.get(item.itemId)||0)+item.quantity);
+  }
+  if(remaining)totals.set(shardItemId,(totals.get(shardItemId)||0)+remaining);
+  return {...cost,costQuality:"exact",costScope:"gold-and-personal-shards",
+    shardItemId,shardsHeld:held,shardRange:{minimum:remaining,maximum:remaining},
+    costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
+}
+
+export function normalizeInventoryQuantity(raw){
+  if(typeof raw==="number")return Number.isSafeInteger(raw)&&raw>=0?raw:null;
+  if(typeof raw!=="string"||!raw.trim())return null;
+  const quantity=Number(raw);
+  return Number.isSafeInteger(quantity)&&quantity>=0?quantity:null;
 }
 
 // Compare already-loaded active event scoring data against the current roster. This is a local projection:

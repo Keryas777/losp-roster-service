@@ -116,6 +116,14 @@ function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
     costs:[...totals].map(([itemId,quantity])=>({itemId,quantity}))};
 }
 
+const characterUpgradePath=id=>"/game/v1/characters/"+id+
+  "?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
+function officialYellowStarShardItemId(character){
+  const first=Array.isArray(character?.starItems)?character.starItems[0]:null;
+  const id=typeof first==="string"?first:first?.id??first?.item?.id;
+  return typeof id==="string"&&/^SHARD_[A-Z0-9:_-]{1,190}$/.test(id)?id:null;
+}
+
 function iso8AbilityCosts(data,classId,from,to){
   const levels=data?.[classId];
   if(!levels||typeof levels!=="object"||Array.isArray(levels))
@@ -266,6 +274,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
     if(target.kind==="iso")sourcePaths.add("/game/v1/upgradeData/iso8AbilityUpgradeCosts");
     if(target.kind==="level")for(const field of ["characterLevelTotalXp","characterXpCosts"])sourcePaths.add("/game/v1/upgradeData/"+field);
     if(target.kind==="yellowStars")for(const field of ["yellowStarTotalShards","yellowStarTotalCosts"])sourcePaths.add("/game/v1/upgradeData/"+field);
+    if(target.kind==="yellowStars")sourcePaths.add(characterUpgradePath(target.id));
     if(target.kind==="ability")for(const field of ["abilityLevelRequirements","abilityUpgradeCosts"])sourcePaths.add("/game/v1/upgradeData/"+field);
     if(target.kind==="isoMatrix")for(const field of ["iso8MatrixLevelRequirements","iso8MatrixUpgradeCosts"])sourcePaths.add("/game/v1/upgradeData/"+field);
   }
@@ -301,7 +310,11 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         kind==="ability"?abilityUpgradeCosts(loaded[1].payload,loaded[0].payload,target.ability,target.from,target.to,target.characterLevel):
         iso8MatrixCosts(loaded[1].payload,loaded[0].payload,target.from,target.to,target.characterLevel);
       const storedAt=loaded.reduce((latest,item)=>!latest||Date.parse(item.storedAt)>Date.parse(latest)?item.storedAt:latest,null);
-      results.push({...target,...computed,...(storedAt?{storedAt}:{})});
+      const characterSource=kind==="yellowStars"?sources.get(characterUpgradePath(target.id)):null;
+      const shardItemId=characterSource?.status==="available"?
+        officialYellowStarShardItemId(characterSource.payload):null;
+      results.push({...target,...computed,...(storedAt?{storedAt}:{}),
+        ...(shardItemId?{yellowStarShardItemId:shardItemId,shardItemStoredAt:characterSource.storedAt}:{})});
       continue;
     }
     const path="/game/v1/characters/"+target.id+
@@ -323,4 +336,5 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
 export const readPlannerGearUpgradeCosts=readPlannerUpgradeCosts;
 export {readVerifiedGameObject};
 export const eventPlannerUpgradeCostInternals={readVerifiedGameObject,gearTierCosts,iso8AbilityCosts,
-  officialItemCosts,levelUpgradeCosts,yellowStarUpgradeCosts,abilityUpgradeCosts,iso8MatrixCosts};
+  officialItemCosts,levelUpgradeCosts,yellowStarUpgradeCosts,officialYellowStarShardItemId,
+  abilityUpgradeCosts,iso8MatrixCosts};

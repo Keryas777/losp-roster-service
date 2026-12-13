@@ -19,7 +19,7 @@ const PERSONAL_SCOPES="openid offline m3p.f.pr.act m3p.f.pr.ros m3p.f.pr.inv";
 const event={id:"event-1",type:"milestone",milestone:{scoring:{methods:[],brackets:[]},brackets:[]}};
 
 function setup(provider,scopeForKey=()=>PERSONAL_SCOPES,tokenForKey=()=>"private-test-token"){
-  const calls=[],instances=new Map(),storageByKey=new Map(),r2Reads=[];let internalCalls=0;
+  const calls=[],instances=new Map(),storageByKey=new Map(),storageCalls=[],r2Reads=[];let internalCalls=0;
   const env={EVENT_PLANNER_ENABLED:"true",PERSONAL_EVENT_LAB_ADMIN_EMAIL:ACCESS_OWNER,MSF_ADMIN_ENABLED:"true",
     CF_ACCESS_TEAM_DOMAIN:"planner-test.cloudflareaccess.com",CF_ACCESS_AUD:"a".repeat(32),MSF_ADMIN_EMAILS:ACCESS_OWNER,
     CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_ENCRYPTION_KEY_HEX:"a".repeat(64),
@@ -30,7 +30,8 @@ function setup(provider,scopeForKey=()=>PERSONAL_SCOPES,tokenForKey=()=>"private
       internalCalls++;
       if(!instances.has(key)){
         const values=new Map();storageByKey.set(key,values);
-        const storage={get:async name=>values.get(name),put:async(name,value)=>values.set(name,value),
+        const storage={get:async name=>{storageCalls.push({operation:"get",name});return values.get(name);},
+          put:async(name,value)=>{storageCalls.push({operation:"put",name});values.set(name,value);},
           list:async({prefix=""}={})=>new Map([...values].filter(([name])=>name.startsWith(prefix))),
           setAlarm:async()=>{},deleteAlarm:async()=>{},delete:async name=>values.delete(name)};
         instances.set(key,new PersonalEventProgressCache({storage},{}));
@@ -44,7 +45,7 @@ function setup(provider,scopeForKey=()=>PERSONAL_SCOPES,tokenForKey=()=>"private
   };
   const request=(path,origin=ORIGIN,cookie=COOKIE,access=true)=>new Request(ORIGIN+path,{
     headers:{...(access?{"Cf-Access-Jwt-Assertion":OWNER_JWT}:{}),...(origin?{Origin:origin}:{}),...(cookie?{Cookie:cookie}:{})}});
-  return {env,calls,request,storageByKey,r2Reads,get internalCalls(){return internalCalls;}};
+  return {env,calls,request,storageByKey,storageCalls,r2Reads,get internalCalls(){return internalCalls;}};
 }
 const payload=(data,meta={})=>Response.json({data,meta:{page:1,perPage:100,
   ...(Array.isArray(data)?{perTotal:data.length}:{}),asOf:"version-1",...meta}});
@@ -349,6 +350,26 @@ test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async
   assert.equal(body.upstream.unchanged,true);assert.equal(call,2);
   const bad=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=PLAYER"),f.env);
   assert.equal(bad.status,400);assert.equal(call,2);
+});
+
+test("SHARD inventory is fetched directly and is never read from or written to Durable Object storage",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/inventory");
+    assert.equal(parsed.searchParams.get("itemType"),"SHARD");
+    assert.equal(parsed.searchParams.has("since"),false);
+    return payload([{item:{id:"SHARD_HERO"},quantity:17}],{perTotal:1,asOf:"private-shards"});
+  });
+  const path="/admin/api/event-planner?resource=inventory&itemType=SHARD&lang=fr";
+  const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
+  const body=await first.json();
+  assert.equal(first.status,200);assert.equal(body.data[0].quantity,17);
+  assert.deepEqual(body.cache,{hit:false,persisted:false});
+  assert.deepEqual(f.storageCalls,[]);
+  assert.equal([...f.storageByKey.values()].every(storage=>storage.size===0),true);
+  const second=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
+  assert.equal(second.status,200);assert.equal(f.calls.length,2,"the personal shard balance is freshly read for each request");
+  assert.deepEqual(f.storageCalls,[]);
+  assert.equal([...f.storageByKey.values()].every(storage=>storage.size===0),true);
 });
 
 test("planner cookie session is accepted independently from the captain-cookie namespace",async()=>{

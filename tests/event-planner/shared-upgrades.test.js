@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessUpgradeFeasibility, sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
+import { assessUpgradeFeasibility, normalizeInventoryQuantity, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
 
 const now=1_800_000_000;
 const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:null,traits:[]}];
@@ -16,6 +16,31 @@ function isoEvent(id,name){
     milestone:{scoring:{methods:[{description:"Upgrade any character to T3 Level 1 Iso-8",points:25}],cappedScorings:[]},
       brackets:[{objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{}}}]}};
 }
+
+test("yellow-star costs become exact only with the official character shard ID and an explicit inventory row",()=>{
+  const partial={kind:"yellowStars",status:"known",costQuality:"partial",costs:[{itemId:"SC",quantity:1000}],
+    shardRange:{minimum:0,maximum:135}};
+  const absent=resolveYellowStarShardCost(partial,{shardItemId:"SHARD_HERO",inventory:{SC:5000}});
+  assert.equal(absent.costQuality,"partial","missing personal shard rows remain unknown");
+  const exact=resolveYellowStarShardCost(partial,{shardItemId:"SHARD_HERO",inventory:{SC:5000,SHARD_HERO:100}});
+  assert.equal(exact.costQuality,"exact");assert.deepEqual(exact.shardRange,{minimum:35,maximum:35});
+  assert.deepEqual(exact.costs,[{itemId:"SC",quantity:1000},{itemId:"SHARD_HERO",quantity:35}]);
+  const stockFor=id=>({quantity:id==="SC"?1000:id==="SHARD_HERO"?35:null});
+  assert.equal(assessUpgradeFeasibility({kind:"yellowStars",from:5,to:6,cost:exact,stockFor}),"available");
+  assert.equal(assessUpgradeFeasibility({kind:"yellowStars",from:5,to:6,cost:exact,
+    stockFor:id=>({quantity:id==="SC"?1000:0})}),"short","an explicitly known zero balance proves the exact shortfall");
+  const heldEnough=resolveYellowStarShardCost(partial,{shardItemId:"SHARD_HERO",inventory:{SC:5000,SHARD_HERO:200}});
+  assert.deepEqual(heldEnough.shardRange,{minimum:0,maximum:0});
+  assert.deepEqual(heldEnough.costs,[{itemId:"SC",quantity:1000}]);
+  assert.equal(resolveYellowStarShardCost(partial,{shardItemId:"SHARD_HERO",inventory:{SHARD_HERO:null}}).costQuality,"partial");
+});
+
+test("inventory quantities preserve explicit zero but reject absent, null, fractional, and negative values",()=>{
+  assert.equal(normalizeInventoryQuantity(0),0);
+  assert.equal(normalizeInventoryQuantity("0"),0);
+  for(const value of [undefined,null,"",NaN,1.5,-1,"not-a-number"])
+    assert.equal(normalizeInventoryQuantity(value),null,String(value));
+});
 
 test("shared upgrades combine the same personal action across active events without implying affordability",()=>{
   const result=sharedUpgradeRecommendations({
