@@ -248,7 +248,7 @@ try{
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,detailCallsBeforeFilteredLink,`${browserName} filtered event deep links never fetch personal details`);
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
-  await page.locator(".planner-event-card").first().waitFor();
+  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
