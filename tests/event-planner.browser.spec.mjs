@@ -555,6 +555,11 @@ try{
   const trainingCost=page.locator("#plan-view .upgrade-cost").filter({hasText:"Borne haute vérifiée"}).first();
   await trainingCost.locator("summary").click();
   await trainingCost.getByText(/Route officielle au coût d’or minimal/).waitFor();
+  const strategyLine=await trainingCost.locator("p.row-detail").filter({hasText:"XP restant vérifié"}).innerText();
+  assert.match(strategyLine,/1 × Module d’entraînement N4 \+ 1 × Module d’entraînement N2/,
+    `${browserName} the minimum-gold strategy combines the official N4 and N2 modules`);
+  assert.match(strategyLine,/1\s*800 XP et 11\s*250 or/,
+    `${browserName} the selected route keeps XP and gold costs explicit`);
   const trainingModules=trainingCost.locator(".upgrade-cost-list");
   await trainingModules.getByText("1 · Module d’entraînement N4",{exact:true}).waitFor();
   await trainingModules.getByText("1 · Module d’entraînement N2",{exact:true}).waitFor();
