@@ -203,6 +203,7 @@ try{
   await page.waitForTimeout(250);
   await page.locator("#selected-event").getByText(/Homme-absorbant/).first().waitFor();
   await page.locator("#selected-event").getByText("Borne haute vérifiée",{exact:false}).waitFor();
+  console.log("SHARD_DEBUG",JSON.stringify({apiCalls,upgradeCostCalls,selectedText:(await page.locator("#selected-event").innerText()).slice(0,5000)}));
   await page.locator("#selected-event details.upgrade-cost").filter({hasText:"Fragments jaunes restants selon l’inventaire personnel : 75."}).waitFor();
   assert.ok(await page.locator("#selected-event details.upgrade-cost").filter({hasText:"75 · Fragments · Homme-absorbant"}).count()>0,
     `${browserName} uses the current shard count with the official character-item mapping`);
