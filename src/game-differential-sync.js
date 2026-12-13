@@ -378,6 +378,12 @@ function alternatives(task){
   const path=task.path,base=path.split("?")[0];
   const root=GAME_ROOTS.find(x=>x.path===base);
   const result=[];
+  // The documented ISO fusion detail can exceed the full object expansion.
+  // Try only the one documented reduced representation after that exact 472;
+  // archive its real response and receipt, without assuming its data shape.
+  if(path==="/game/v1/upgradeData/iso8FuseCosts")
+    result.push({path:path+"?itemFormat=id",recoveryOf:path,
+      recoveryPart:"reduced-item-format"});
   if(task.recoveryPart==="abilities")
     result.push(...splitFailedAbilities(task));
   else result.push(...characterRecoveryTasks(path));

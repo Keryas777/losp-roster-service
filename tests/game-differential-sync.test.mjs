@@ -505,6 +505,68 @@ test("HTTP 472 on an unpageable root immediately schedules its documented finite
   assert.notEqual(result.status.lastOutcome,"cooldown");
 });
 
+test("ISO fusion 472 tries one documented reduced representation and archives its exact response",async()=>{
+  const full="/game/v1/upgradeData/iso8FuseCosts";
+  const reduced=full+"?itemFormat=id";
+  const reducedPayload={data:{opaqueOfficialStructure:[{id:"ISO_FUSE_REFERENCE",quantity:7}]},
+    meta:{asOf:"2026-10-23T00:00:00Z"}};
+  const f=fixture({api:url=>url.endsWith(full)?
+    new Response("full representation too large",{status:472}):
+    url.endsWith(reduced)?Response.json(reducedPayload):
+    Response.json({data:[],meta:{perTotal:0}})});
+  await f.seed();
+  const run="70aa2222-3333-4333-8333-aabbccddeeff";
+  f.store.set(DIFF+"state.json",JSON.stringify({version:1,runId:run,
+    sourceRun:SOURCE,status:"checking",scanPhase:"done",writeIndex:1,
+    readIndex:0,readOffset:0,queued:1,checked:0,changed:0,unchanged:0,
+    failed:0,retries:0,pauseUntil:null,
+    startedAt:new Date(NOW-3600000).toISOString()}));
+  f.store.set(DIFF+"runs/"+run+"/tasks/0000000.json",JSON.stringify([{path:full}]));
+
+  const result=await finish(f);
+  assert.equal(result.status.status,"partial","the full 472 remains an explicit gap");
+  const isoCalls=f.calls.map(call=>new URL(call.url).pathname+new URL(call.url).search)
+    .filter(path=>path.startsWith(full));
+  assert.deepEqual(isoCalls,[full,reduced],"only one documented fallback is requested");
+
+  const original=JSON.parse(f.store.get(DIFF+"recovery/pending/"+sha(full)+".json"));
+  assert.equal(original.status,"pending","the reduced part does not rewrite the failed full response");
+  assert.deepEqual(original.recoveredParts,[reduced]);
+  assert.equal(f.store.has(DIFF+"recovery/pending/"+sha(reduced)+".json"),false,
+    "a verified success is indexed directly; it is not given a speculative pending record");
+  const latest=latestFor(f,reduced);
+  assert.ok(latest,"the verified reduced response is indexed as its own path");
+  const stored=f.store.get(latest.objectKey);
+  assert.equal(sha(stored),latest.sha256,"the pointer hashes the exact archived bytes");
+  assert.deepEqual(JSON.parse(stored),reducedPayload,
+    "the collector preserves the official response without assuming a schema");
+});
+
+test("ISO fusion reduced-format 472 does not trigger another representation probe",async()=>{
+  const full="/game/v1/upgradeData/iso8FuseCosts";
+  const reduced=full+"?itemFormat=id";
+  const f=fixture({api:url=>url.includes("/game/v1/upgradeData/iso8FuseCosts")?
+    new Response("representation too large",{status:472}):
+    Response.json({data:[],meta:{perTotal:0}})});
+  await f.seed();
+  const run="70aa2222-3333-4333-8333-aabbccddeeff";
+  f.store.set(DIFF+"state.json",JSON.stringify({version:1,runId:run,
+    sourceRun:SOURCE,status:"checking",scanPhase:"done",writeIndex:1,
+    readIndex:0,readOffset:0,queued:1,checked:0,changed:0,unchanged:0,
+    failed:0,retries:0,pauseUntil:null,
+    startedAt:new Date(NOW-3600000).toISOString()}));
+  f.store.set(DIFF+"runs/"+run+"/tasks/0000000.json",JSON.stringify([{path:full}]));
+
+  const result=await finish(f);
+  assert.equal(result.status.status,"partial");
+  assert.deepEqual(f.calls.map(call=>new URL(call.url).pathname+new URL(call.url).search)
+    .filter(path=>path.startsWith(full)),[full,reduced]);
+  assert.equal(JSON.parse(f.store.get(DIFF+"recovery/pending/"+sha(full)+".json")).status,
+    "pending");
+  assert.equal(JSON.parse(f.store.get(DIFF+"recovery/pending/"+sha(reduced)+".json")).status,
+    "pending");
+});
+
 test("HTTP 472 on pageable list halves perPage and resets to page one without waiting",async()=>{
   const f=fixture({api:url=>url.includes(
     "/game/v1/characters?page=1&perPage=100")?
