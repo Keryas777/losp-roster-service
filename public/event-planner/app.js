@@ -1,5 +1,8 @@
+Warning: truncated output (original token count: 35392)
+Total output lines: 1712
+
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
-import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
+import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
 import { installCalendarSnapshot, currentCalendarGroups, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -15,6 +18,8 @@ const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
 const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
+const emptyInventorySnapshot={};
+const trainingRouteCache=new WeakMap();
 const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -188,8 +193,22 @@ function upgradeStockValue(itemId,kind="gearTier"){
   }
   return null;
 }
+function cachedTrainingRoutes(cost){
+  const inventory=state.inventory&&typeof state.inventory==="object"?state.inventory:emptyInventorySnapshot;
+  let routesByCost=trainingRouteCache.get(inventory);
+  if(!routesByCost){routesByCost=new WeakMap();trainingRouteCache.set(inventory,routesByCost);}
+  if(!routesByCost.has(cost))routesByCost.set(cost,optimizeTrainingRoutes(cost,{inventory:state.inventory}));
+  return routesByCost.get(cost);
+}
 function resolvedUpgradeCost(target){
   const cost=state.upgradeCosts.get(upgradeCostKey(target));
+  if(target?.kind==="level"&&cost?.status==="known"){
+    const routes=cachedTrainingRoutes(cost);
+    const selected=routes.status==="known"?(routes.stockCovered||routes.lowestGold):null;
+    if(selected)return {...cost,costs:selected.costs,selectedXpRoute:selected,
+      trainingRouteMode:routes.stockCovered?"stock-covered":"minimum-gold",trainingStrategies:routes};
+    return cost;
+  }
   if(target?.kind!=="yellowStars")return cost||null;
   const character=state.characters.find(item=>item.id===target.id);
   const mappedIds=[cost?.yellowStarShardItemId,character?.yellowStarShardItemId].filter(value=>typeof value==="string");
@@ -226,7 +245,7 @@ function appendUpgradeCost(parent,lever){
     lever.kind==="gearTier"?(cost.costQuality==="exact"?
       "Les emplacements déjà équipés au palier de départ sont retirés; les emplacements vides et les paliers suivants sont comptés.":
       "La recette couvre les emplacements des paliers demandés. Sans état des six emplacements du roster, elle constitue une borne haute."):
-    lever.kind==="level"?"La progression XP partielle du personnage manque. Cette borne haute part du seuil inférieur de son niveau et utilise des modules N1 officiels.":
+    lever.kind==="level"?"La progression XP partielle manque. Les routes combinent les modules officiels; une route n’est marquée couverte que si chaque module et l’or sont explicitement présents dans l’inventaire synchronisé.":
     lever.kind==="yellowStars"?(cost.costQuality==="exact"?
       "Le seuil officiel, les fragments explicitement présents dans l’inventaire et le coût en or déterminent le coût restant exact.":
       "Le coût en or est calculé; les fragments restants forment un intervalle tant que l’identifiant officiel ou le stock explicite du personnage manque."):
@@ -255,7 +274,25 @@ function appendUpgradeCost(parent,lever){
   details.append(list);
   if(cost.prerequisite?.status==="unmet")details.append(el("p","warning","Prérequis de niveau personnage non atteint : "+fmt(cost.prerequisite.currentCharacterLevel)+"/"+fmt(cost.prerequisite.characterLevel)+"."));
   if(cost.prerequisite?.status==="unknown")details.append(el("p","warning","Prérequis de niveau personnage non vérifiable; le coût est affiché sans confirmer sa faisabilité."));
-  if(cost.xpRange)details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; route haute : "+fmt(cost.xpRoute?.moduleCount)+" module(s), "+fmt(cost.xpRoute?.xpGranted)+" XP et "+fmt(cost.xpRoute?.moduleCount*cost.xpRoute?.goldPerModule)+" or."));
+  if(cost.xpRange){
+    const route=cost.selectedXpRoute||cost.xpRoute;
+    const modules=Array.isArray(route?.modules)?route.modules:
+      route?.moduleId?[{moduleId:route.moduleId,moduleCount:route.moduleCount}]:[];
+    const label=modules.length?modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + "):"route officielle indisponible";
+    const gold=Number.isSafeInteger(route?.goldCost)?route.goldCost:
+      Number(route?.moduleCount)*Number(route?.goldPerModule);
+    const mode=cost.trainingRouteMode==="stock-covered"?"Route couverte par le stock synchronisé":
+      cost.trainingRouteMode==="minimum-gold"?"Route officielle au coût d’or minimal; stock à vérifier":"Route haute officielle";
+    details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; "+mode+" : "+label+", "+fmt(route?.xpGranted)+" XP et "+fmt(gold)+" or."));
+    const seenStrategies=new Set([JSON.stringify(route?.costs||[])]);
+    for(const [key,title] of [["lowestGold","Alternative au coût d’or minimal"],["leastOverfill","Alternative avec le plus faible surplus"]]){
+      const alternative=cost.trainingStrategies?.[key],signature=JSON.stringify(alternative?.costs||[]);
+      if(!alternative||seenStrategies.has(signature))continue;
+      seenStrategies.add(signature);
+      const alternativeLabel=alternative.modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + ");
+      details.append(el("p","row-detail",title+" (stock à vérifier) : "+alternativeLabel+", "+fmt(alternative.xpGranted)+" XP et "+fmt(alternative.goldCost)+" or."));
+    }
+  }
   if(cost.shardRange)details.append(el("p","row-detail",cost.costQuality==="exact"?
     "Fragments jaunes restants selon l’inventaire personnel : "+fmt(cost.shardRange.minimum)+"." :
     "Fragments jaunes restants : "+fmt(cost.shardRange.minimum)+" à "+fmt(cost.shardRange.maximum)+"; le stock propre au personnage n’est pas établi."));
@@ -268,7 +305,7 @@ function appendUpgradeCost(parent,lever){
     "Ions manquants pour le coût de classe connu : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")+". Les autres coûts ISO restent inconnus.":
     lever.kind==="gearTier"&&cost.costQuality==="verified-upper-bound"?"Le stock est inférieur à la recette complète; les emplacements déjà équipés ne sont pas détaillés, donc le coût restant est inconnu.":
     lever.kind==="gearTier"?"Le stock connu ne couvre pas le coût restant exact des emplacements non équipés.":
-    lever.kind==="level"?"Le stock ne couvre pas la route haute officielle; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
+    lever.kind==="level"?"Le stock ne couvre pas cette route officielle pour la borne XP haute; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
     lever.kind==="yellowStars"&&cost.costQuality!=="exact"?"Le stock d’or connu ne couvre pas le coût officiel de promotion. Le stock de fragments reste distinct et inconnu.":
     "Le stock connu ne couvre pas le coût exact de cette amélioration."));
   else if(stockKnown)details.append(el("p",isIso?"warning":"ok",isIso?
@@ -762,277 +799,7 @@ function addActionRow(list,action,{portrait=true}={}){
   if(action.progressState==="available"&&Number.isFinite(action.progress)&&Number.isFinite(action.cap)&&action.cap>0){
     const percent=Math.max(0,Math.min(100,action.progress/action.cap*100)),track=el("div","objective-progress");
     track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression de "+name);
-    track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax",String(action.cap));track.setAttribute("aria-valuenow",String(Math.max(0,Math.min(action.progress,action.cap))));
-    const fill=el("span");fill.style.width=percent+"%";track.append(fill);copy.append(track);
-  }
-  row.append(copy);list.append(row);
-}
-function reasonText(action){
-  const reason=action.reason||{};
-  if(reason.code==="notOwned")return "Personnage non présent dans ton équipe";
-  if(reason.code==="noCharacter")return "Aucun de tes personnages ne remplit les prérequis";
-  if(reason.code==="rosterUnavailable")return "Ton équipe n’est pas disponible; faisabilité inconnue";
-  if(reason.code==="external")return "Objectif associé à une offre ou un achat";
-  if(reason.code==="traitShort")return Number.isFinite(reason.have)&&Number.isFinite(reason.need)?"Équipe : "+reason.have+"/"+reason.need+" personnages admissibles":"Prérequis d’équipe non remplis";
-  return rosterRequirementText(reason.code,reason)||"Condition de personnage non remplie";
-}
-function objectiveSection(title,rows,emptyText){
-  const section=el("section","panel-card");section.append(el("h3","",title));
-  if(!rows.length){section.append(el("p","muted",emptyText));return section;}
-  const list=el("ul","action-list");rows.forEach(action=>addActionRow(list,action));section.append(list);return section;
-}
-function addSafeImage(parent,url,className,alt=""){
-  if(typeof url!=="string"||!/^https:\/\/assets\.marvelstrikeforce\.com\//.test(url))return;
-  const image=el("img",className);image.src=url;image.alt=alt;image.loading="lazy";parent.append(image);
-}
-function rewardNameFr(item){
-  const id=typeof item?.id==="string"?item.id:null;
-  if(typeof item?.characterId==="string"){
-    const character=state.characters.find(entry=>String(entry.id)===item.characterId);
-    if(character)return characterNameFr(character);
-  }
-  const catalog=id?inventoryCatalogItem(id):null;
-  if(typeof catalog?.names?.fr==="string"&&catalog.names.fr.trim())return catalog.names.fr;
-  const supplied=typeof item?.name==="string"?stripTags(item.name):"";
-  if(supplied&&supplied!==id)return supplied;
-  return "Récompense non identifiée";
-}
-function appendRewardReference(parent,id,label){
-  if(typeof id!=="string"||!id||label!=="Récompense non identifiée")return;
-  const details=el("details","reward-reference"),code=el("code","",id);
-  details.append(el("summary","","Référence technique"),code);parent.append(details);
-}
-function renderCommandCenterReward(reward){
-  const row=el("span","cc-reward");
-  if(reward.icon)addSafeImage(row,reward.icon,"reward-icon");
-  const label=reward.id?.startsWith("EVTA_META_")?"points de phase":rewardNameFr(reward);
-  row.append(el("span","",`${fmt(reward.quantity)} ${label}`));
-  appendRewardReference(row,reward.id,label);return row;
-}
-function renderCommandCenterLines(parent,mission){
-  if(!mission?.lines?.length)return;
-  const list=el("ul","cc-lines");
-  for(const line of mission.lines){
-    const row=el("li","cc-line"+(line.done?" cc-line--done":line.progressKnown?"":" cc-line--unknown"));
-    const copy=el("div","cc-line__text"),label=el("span","cc-line__label",line.label||"Action sans libellé");
-    if(line.premium)label.append(el("span","status status--unknown","Passe Premium"));
-    if(line.claimable===true)label.append(el("span","status status--resource","À récupérer"));
-    copy.append(label);
-    copy.append(el("span","cc-line__progress",line.progressKnown?`${fmt(line.soFar)} / ${fmt(line.cap)}`:"Progression inconnue"));
-    row.append(copy);
-    if(line.rewards?.length){const rewards=el("div","cc-plan-rewards");line.rewards.forEach(reward=>rewards.append(renderCommandCenterReward(reward)));row.append(rewards);}
-    if(line.points!==null&&line.points>0)row.append(el("strong","cc-line__points",`+${fmt(line.points)} points de phase`));
-    list.append(row);
-  }
-  parent.append(list);
-}
-function rewardListRows(parent,rewards){
-  const values=Array.isArray(rewards?.allOf)?rewards.allOf:Array.isArray(rewards?.anyOf)?rewards.anyOf:[];
-  if(!values.length)return;
-  const list=el("ul","event-data-rewards");
-  for(const entry of values){
-    const item=entry?.item&&typeof entry.item==="object"?entry.item:entry;
-    const label=rewardNameFr(item);
-    const row=el("li","event-data-reward");
-    if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
-    row.append(el("span","",label));
-    if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
-    appendRewardReference(row,item?.id,label);
-    list.append(row);
-  }
-  parent.append(list);
-}
-function renderMilestoneData(parent,milestone,title="Paliers et objectifs"){
-  if(!milestone||typeof milestone!=="object")return;
-  const scoring=milestone.scoring&&typeof milestone.scoring==="object"?milestone.scoring:{};
-  const brackets=Array.isArray(milestone.brackets)?milestone.brackets:[];
-  const methods=Array.isArray(scoring.methods)?scoring.methods:[],cappedScorings=Array.isArray(scoring.cappedScorings)?scoring.cappedScorings:[];
-  if(!methods.length&&!cappedScorings.length&&!brackets.length)return;
-  const section=el("details","event-source-details");section.append(el("summary","",title));
-  if(typeof scoring.description==="string"&&scoring.description.trim())section.append(el("p","row-detail",stripTags(scoring.description)));
-  if(typeof milestone.typeName==="string"&&milestone.typeName.trim())section.append(el("p","row-detail",stripTags(milestone.typeName)));
-  if(methods.length){
-    section.append(el("h4","","Sources de points"));const rows=el("ul","event-data-list");
-    for(const method of methods){const row=el("li","event-data-reward");row.append(el("span","",stripTags(method?.description||"Action")));
-      if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${fmt(method.points)} pts`));rows.append(row);}
-    section.append(rows);
-  }
-  if(cappedScorings.length){
-    section.append(el("h4","","Actions plafonnées"));const rows=el("ul","event-data-list");
-    for(const entry of cappedScorings){
-      const row=el("li","event-source-line"),methods=(entry?.methods||[]).map(method=>stripTags(method?.description||"Action")).filter(Boolean);
-      row.append(el("strong","",methods.join(" / ")||"Action"));
-      const meta=[];
-      if(typeof entry?.cap==="number"&&Number.isFinite(entry.cap))meta.push(`Plafond : ${fmt(entry.cap)}`);
-      if(typeof entry?.rewardTier==="number"&&Number.isFinite(entry.rewardTier))meta.push(`Palier de récompense : ${fmt(entry.rewardTier)}`);
-      if(typeof entry?.soFar==="number"&&Number.isFinite(entry.soFar))meta.push(`Progression : ${fmt(entry.soFar)}${typeof entry.cap==="number"&&Number.isFinite(entry.cap)?` / ${fmt(entry.cap)}`:""}`);
-      else meta.push("Progression inconnue");
-      row.append(el("span","row-detail",meta.join(" · ")));if(entry?.isPremium)row.append(el("span","status status--unknown","Passe Premium"));rows.append(row);
-    }
-    section.append(rows);
-  }
-  for(const bracket of brackets){
-    const objective=bracket?.objective&&typeof bracket.objective==="object"?bracket.objective:{},tiers=objective.tiers&&typeof objective.tiers==="object"?objective.tiers:{};
-    const ranges=Array.isArray(bracket?.ranges)?bracket.ranges:[];
-    const rows=el("div","event-tier-data");
-    for(const [tierId,tier] of Object.entries(tiers).sort(([a],[b])=>Number(a)-Number(b))){
-      const row=el("article","event-data-tier"),head=el("div","event-data-tier__head");
-      head.append(el("strong","",`Palier ${tierId}`));if(typeof tier?.goal==="number"&&Number.isFinite(tier.goal))head.append(el("span","",`${fmt(tier.goal)} pts`));
-      row.append(head);rewardListRows(row,tier?.rewards);rows.append(row);
-    }
-    for(const [key,value] of Object.entries(objective)){
-      if(["tiers","progress","contribution","cappedScorings"].includes(key)||value==null||typeof value==="object")continue;
-      const row=el("p","row-detail",`${key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase())} : ${String(value)}`);rows.append(row);
-    }
-    for(const range of ranges){
-      const row=el("article","event-data-tier"),kind=range?.type==="rank"?"Classement":"Meilleurs classements";
-      row.append(el("strong","",`${kind} · ${range?.start===range?.stop?`#${range?.start}`:`#${range?.start}–${range?.stop}`}`));
-      if(typeof range?.minRangeScore==="number"&&Number.isFinite(range.minRangeScore))row.append(el("p","row-detail",`Score minimum : ${fmt(range.minRangeScore)} pts`));
-      rewardListRows(row,range?.rewards);rows.append(row);
-    }
-    if(rows.childNodes.length){const details=el("details","event-bracket-details");details.append(el("summary","",`${bracket?.id&&bracket.id!=="default"?`Objectifs · ${bracket.id}`:"Objectifs"}`),rows);section.append(details);}
-  }
-  parent.append(section);
-}
-function renderPlayerProgress(parent,event){
-  const progressBrackets=[...(Array.isArray(event?.brackets)?event.brackets:[]),...(Array.isArray(event?.[event?.type]?.brackets)?event[event.type].brackets:[]),...(Array.isArray(event?.milestone?.brackets)?event.milestone.brackets:[])];
-  const active=progressBrackets.find(bracket=>bracket?.objective?.progress||bracket?.objective?.contribution);
-  const objective=active?.objective,progress=objective?.progress||objective?.contribution||null;
-  const capped=Array.isArray(objective?.cappedScorings)&&objective.cappedScorings.length?objective.cappedScorings:event?.milestone?.scoring?.cappedScorings;
-  if(!progress&&!(Array.isArray(capped)&&capped.length))return;
-  const section=el("section","panel-card event-player-progress");section.append(el("h3","","Ta progression"+(active?.id&&active.id!=="default"?" · "+active.id:"")));
-  const facts=[];
-  if(typeof progress?.points==="number"&&Number.isFinite(progress.points)&&typeof progress?.goal==="number"&&Number.isFinite(progress.goal)&&progress.goal>0)facts.push(`${fmt(progress.points)} / ${fmt(progress.goal)} points`);
-  if(typeof progress?.goalTier==="number"&&Number.isFinite(progress.goalTier))facts.push(`Palier visé : ${fmt(progress.goalTier+(Number(progress.completionOffset)||0))}`);
-  if(typeof progress?.rank==="number"&&Number.isFinite(progress.rank))facts.push(`Classement : #${fmt(progress.rank)}`);
-  if(typeof progress?.completedTier==="number"&&Number.isFinite(progress.completedTier))facts.push(`Dernier palier terminé : ${fmt(progress.completedTier+(Number(progress.completionOffset)||0))}`);
-  if(typeof progress?.playerContribution==="number"&&Number.isFinite(progress.playerContribution))facts.push(`Ta contribution : ${fmt(progress.playerContribution)} points`);
-  if(facts.length)facts.forEach(text=>section.append(el("p","row-detail",text)));
-  const offset=Number.isFinite(Number(progress?.completionOffset))?Number(progress.completionOffset):0;
-  const tiers=value=>Array.isArray(value)?[...new Set(value.map(tier=>typeof tier==="number"&&Number.isFinite(tier)&&tier>=0?tier:typeof tier==="string"&&/^\d+$/.test(tier.trim())?Number(tier):null).filter(Number.isFinite).map(tier=>tier+offset))]:[];
-  const regularClaims=tiers(progress?.claimableTiers),premiumClaims=tiers(progress?.claimableTiersPremium),claimable=[...new Set([...regularClaims,...premiumClaims])];
-  if(claimable.length)section.append(el("p","status status--resource",`Paliers à récupérer dans le jeu : ${claimable.map(tier=>`${fmt(tier)}${premiumClaims.includes(tier)?" Premium":""}`).join(", ")}.`));
-  if(typeof progress?.points==="number"&&Number.isFinite(progress.points)&&typeof progress?.goal==="number"&&Number.isFinite(progress.goal)&&progress.goal>0){
-    const percent=Math.max(0,Math.min(100,Math.round(progress.points/progress.goal*100))),track=el("div","event-player-progress-track");
-    track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression de l’objectif");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");track.setAttribute("aria-valuenow",String(percent));
-    const fill=el("span","event-player-progress-bar");fill.style.width=percent+"%";track.append(fill);section.append(track);
-  }
-  if(Array.isArray(capped)&&capped.length){const details=el("details","event-progress-details"),list=el("ul","event-progress-caps");details.append(el("summary","","Progression par action"));for(const [index,line] of capped.entries()){
-    const label=(line?.methods||[]).map(method=>stripTags(method?.description||"")).filter(Boolean).join(" / ")||"Action";
-    const row=el("li","event-progress-cap");row.append(el("span","",label));
-    const known=typeof line?.soFar==="number"&&Number.isFinite(line.soFar)&&typeof line?.cap==="number"&&Number.isFinite(line.cap);
-    row.append(el("strong","",known?`${fmt(line.soFar)} / ${fmt(line.cap)}`:"Progression inconnue"));
-    if(line?.isPremium)row.append(el("span","status status--unknown","Passe Premium"));list.append(row);
-  }details.append(list);section.append(details);}
-  parent.append(section);
-}
-function renderUncappedSources(parent,event){
-  const methods=Array.isArray(event?.milestone?.scoring?.methods)?event.milestone.scoring.methods:[];
-  if(!methods.length)return;
-  const section=el("section","panel-card event-uncapped-sources");section.append(el("h3","","Sources de points sans plafond"));
-  const list=el("ul","event-data-list");
-  for(const method of methods){
-    const row=el("li","event-data-reward"),label=stripTags(method?.description||"Action");row.append(el("span","",label||"Action"));
-    if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${fmt(method.points)} pts`));
-    list.append(row);
-  }
-  section.append(list);parent.append(section);
-}
-function eventDataKeyLabel(key){
-  const labels={gearTier:"Palier d’équipement",level:"Niveau"};
-  return labels[key]||key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase());
-}
-function renderEventData(parent,value,title,depth=0){
-  if(value==null||depth>3)return;
-  if(typeof value!=="object"){
-    if(typeof value==="string"&&/^https?:\/\//i.test(value)){const link=el("a","", "Voir le contenu");link.href=value;link.target="_blank";link.rel="noreferrer";parent.append(link);}
-    else parent.append(el("span","",typeof value==="boolean"?(value?"Oui":"Non"):typeof value==="string"?stripTags(value):String(value)));
-    return;
-  }
-  const entries=Array.isArray(value)?value.slice(0,100).map((item,index)=>[String(index+1),item]):Object.entries(value).slice(0,100);
-  const section=depth===0?el("details",`event-data event-data--depth-${depth}`):el("dl",`event-data-list event-data--depth-${depth}`),list=depth===0?el("dl","event-data-list"):section;
-  if(depth===0)section.append(el("summary","",title));
-  for(const [key,item] of entries){const row=el("div","event-data-entry");row.append(el("dt","",eventDataKeyLabel(key)));
-    const body=el("dd");renderEventData(body,item,"",depth+1);row.append(body);list.append(row);}
-  if(depth===0)section.append(list);parent.append(section);
-}
-function commandPlanReason(reason){
-  const codes={notOwned:"Personnage absent du roster",yellowStars:"Étoiles jaunes insuffisantes",redStars:"Étoiles rouges insuffisantes",gearTier:"Équipement insuffisant",level:"Niveau insuffisant",traitShort:"Pas assez de personnages admissibles",rosterUnavailable:"Roster indisponible",unknownName:"Personnage non identifié",unknownTrait:"Trait non identifié",unknownMode:"Mode de jeu non reconnu",unknownForm:"Forme d’objectif non reconnue",progressUnavailable:"Progression inconnue",feasibilityUnavailable:"Faisabilité inconnue"};
-  return codes[typeof reason==="string"?reason:reason?.code]||"Condition à vérifier";
-}
-function appendCommandCombatPlan(parent,plan){
-  const verdict=plan?.verdict;
-  if(!verdict){parent.append(el("p","warning","Faisabilité indisponible."));return;}
-  const feasible=(verdict.doable||0)+(verdict.resource||0);
-  const label=verdict.status==="done"?"Toutes les actions sont terminées":
-    verdict.status==="all"?`Tout est faisable avec ton roster · ${fmt(verdict.open)} objectif(s)`:
-    verdict.status==="partial"?`${fmt(feasible)} objectif(s) faisable(s) sur ${fmt(verdict.open)}`:
-    verdict.unknown?"Progression ou faisabilité inconnue":"Aucune action faisable avec ce roster";
-  const verdictBox=el("p",verdict.status==="all"||verdict.status==="done"?"cc-verdict cc-verdict--ok":verdict.status==="partial"?"cc-verdict cc-verdict--warn":"cc-verdict cc-verdict--muted",label);
-  parent.append(verdictBox);
-  if(verdict.points!==null)parent.append(el("p","row-detail",`Gains connus des actions faisables : +${fmt(verdict.points)} points de phase.`));
-  if(plan.actions?.length){
-    parent.append(el("h5","cc-plan-heading","Combats et dépenses à faire"));
-    for(const action of plan.actions){
-      const card=el("article","cc-plan-action"),head=el("div","cc-plan-action-head");
-      if(action.character?.portrait)addSafeImage(head,action.character.portrait,"character-portrait",action.title);
-      head.append(el("strong","",action.title||"Action"));
-      const count=action.kind==="spend"?`${fmt(action.units?.remaining)} ${action.units?.resourceLabel||"à dépenser"}`:
-        action.kind==="login"?`${fmt(action.fights)} connexion(s)`:
-        action.fights==null?"Nombre inconnu":`${fmt(action.fights)} combat(s)`;
-      head.append(el("span","cc-plan-action-count",count));card.append(head);
-      if(action.points!==null)card.append(el("p","row-detail",`Jusqu’à +${fmt(action.points)} points de phase.`));
-      else card.append(el("p","row-detail","Points de phase indisponibles pour cette série."));
-      const lineLabels=(action.lines||[]).map(line=>line.label).filter(Boolean);
-      if(lineLabels.length)card.append(el("p","row-detail","Objectifs concernés : "+lineLabels.join(" · ")));
-      if(action.rewards?.length){const rewards=el("div","cc-plan-rewards");action.rewards.forEach(reward=>rewards.append(renderCommandCenterReward(reward)));card.append(rewards);}
-      parent.append(card);
-    }
-  }
-  if(plan.unlocks?.length){
-    parent.append(el("h5","cc-plan-heading","Objectifs à débloquer"));
-    for(const unlock of plan.unlocks){
-      const card=el("article","cc-plan-action cc-plan-action--blocked");
-      card.append(el("strong","",unlock.title||"Personnage ou équipe"));
-      card.append(el("p","row-detail",`${fmt(unlock.lines.length)} objectif(s) · ${[...new Set(unlock.lines.map(line=>commandPlanReason(line.reason)))].join(" · ")}`));
-      if(unlock.points!==null)card.append(el("p","row-detail",`Potentiel de la série : +${fmt(unlock.points)} points de phase si les prérequis sont remplis.`));
-      parent.append(card);
-    }
-  }
-  if(plan.unknown?.length){
-    const unknown=el("details","cc-plan-unknown");unknown.append(el("summary","",`Objectifs non analysés ou progression inconnue · ${plan.unknown.length}`));
-    for(const item of plan.unknown)unknown.append(el("p","row-detail",`${item.label||"Objectif sans libellé"} · ${commandPlanReason(item.reason)}${item.premium?" · objectif Passe Premium":""}`));
-    parent.append(unknown);
-  }
-}
-function renderCommandCenterMissions(wrapper){
-  const wrapperEn=getEvent(wrapper?.id,"en")||wrapper;
-  if(!isCommandCenterWrapper(wrapperEn))return null;
-  const now=Math.floor(Date.now()/1000),all=commandCenterFeeders(wrapperEn,state.eventsEn,now);
-  const visible=all.filter(feeder=>!state.skipped.has(String(feeder.id)));
-  const tiersById={},localizedById={};
-  for(const item of [wrapperEn,...all]){
-    const id=String(item.id),detail=state.details.get(id)?.fr;
-    const tiers=commandCenterTiersFromDetail(detail||getEvent(id,"fr")||item);
-    if(tiers)tiersById[id]=tiers;
-    localizedById[id]=detail||getEvent(id,"fr")||item;
-  }
-  const parentDetail=state.details.get(String(wrapperEn.id))?.fr;
-  const parentData=parentDetail||wrapper;
-  const command=buildCommandCenter(parentData,all,tiersById,now,localizedById);
-  const section=el("section","panel-card command-center-missions");
-  section.append(el("h3","","Poste de commandement · progression et récompenses"));
-  const parentSummary=el("div","cc-parent-summary");
-  const reward=command.rewards;
-  parentSummary.append(el("strong","",reward.points===null?"Progression personnelle indisponible":`${fmt(reward.points)} points de phase`));
-  parentSummary.append(el("span","row-detail",`Dernier palier réclamé : ${reward.completedTier===null?"indisponible":fmt(reward.completedTier)} · objectif : ${reward.tierCount===null?"indisponible":fmt(reward.tierCount)}`));
-  parentSummary.append(el("span","row-detail",command.openLines?`${fmt(command.openLines)} objectif(s) non terminé(s) ou à vérifier dans les séries en cours.`:"Aucun objectif ouvert confirmé dans les séries disponibles."));
-  parentSummary.append(el("span","row-detail",reward.pointsAvailable===null?"Points potentiels du poste indisponibles tant qu’un compteur ou une récompense reste inconnu.":`Points de phase disponibles dans les séries en cours : +${fmt(reward.pointsAvailable)}${reward.reachableTier!==null?` · palier projeté ${fmt(reward.reachableTier)}`:""}.`));
-  parentSummary.append(el("span","row-detail",command.claimableCount===null?"Récompenses à récupérer : donnée indisponible.":command.claimableCount?`${fmt(command.claimableCount)} récompense(s) à récupérer dans le jeu.`:"Aucune récompense à récupérer confirmée."));
-  section.append(parentSummary);
-  const parentTiers=reward.tiers||[];
-  if(parentTiers.length){
-    const tierDetails=el("details","cc-parent-tiers"),tierList=el("ol","cc-parent-tier-list");
+    track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax",String(actio…5392 tokens truncated…l("ol","cc-parent-tier-list");
     tierDetails.append(el("summary","",`Paliers et récompenses du poste · ${parentTiers.length}`));
     for(const tier of parentTiers){
       const row=el("li","cc-parent-tier");

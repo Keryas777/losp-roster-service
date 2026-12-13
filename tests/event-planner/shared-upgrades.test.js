@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessUpgradeFeasibility, normalizeInventoryQuantity, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
+import { assessUpgradeFeasibility, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "../../public/event-planner/lib/shared-upgrades.js";
 
 const now=1_800_000_000;
 const characters=[{id:"CaptainAmerica",nameEn:"Captain America",nameFr:"Captain America",portrait:null,traits:[]}];
@@ -40,6 +40,75 @@ test("inventory quantities preserve explicit zero but reject absent, null, fract
   assert.equal(normalizeInventoryQuantity("0"),0);
   for(const value of [undefined,null,"",NaN,1.5,-1,"not-a-number"])
     assert.equal(normalizeInventoryQuantity(value),null,String(value));
+});
+
+test("training optimizer combines official module sizes and confirms only routes covered by explicit inventory",()=>{
+  const cost={status:"known",costQuality:"verified-upper-bound",xpRange:{minimum:1771,maximum:1800},
+    alternatives:[
+      {xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},
+      {xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},
+      {xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},
+      {xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}
+    ]};
+  const routes=optimizeTrainingRoutes(cost,{inventory:{
+    CONSUMABLE_XPLVL80:1,CONSUMABLE_XPLVL40:1,SC:20000
+  }});
+  assert.equal(routes.status,"known");
+  assert.deepEqual(routes.leastOverfill.costs,[
+    {itemId:"CONSUMABLE_XPLVL80",quantity:1},{itemId:"CONSUMABLE_XPLVL40",quantity:1},{itemId:"SC",quantity:11250}
+  ]);
+  assert.deepEqual(routes.stockCovered.modules.map(row=>[row.moduleId,row.moduleCount]),[
+    ["CONSUMABLE_XPLVL80",1],["CONSUMABLE_XPLVL40",1]
+  ]);
+  assert.equal(routes.stockCovered.xpGranted,1800);
+  assert.equal(routes.stockCovered.overage,0);
+  assert.equal(routes.stockCovered.goldCost,11250);
+  assert.deepEqual(routes.stockCovered.costs,[
+    {itemId:"CONSUMABLE_XPLVL80",quantity:1},{itemId:"CONSUMABLE_XPLVL40",quantity:1},{itemId:"SC",quantity:11250}
+  ]);
+  assert.equal(routes.stockCovered.costs.some(item=>item.itemId==="CONSUMABLE_XPLVL20"),false,
+    "a known N4/N2 combination is used without assuming any N1 stock");
+});
+
+test("unknown training inventory never proves an upgrade impossible or turns absence into zero",()=>{
+  const cost={xpRange:{minimum:1,maximum:1650},alternatives:[
+    {xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},
+    {xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},
+    {xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},
+    {xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}
+  ]};
+  const absent=optimizeTrainingRoutes(cost,{inventory:null});
+  assert.equal(absent.status,"known");
+  assert.equal(absent.stockCovered,null);
+  assert.ok(absent.lowestGold);
+  const incomplete=optimizeTrainingRoutes(cost,{inventory:{CONSUMABLE_XPLVL80:1,SC:20000}});
+  assert.equal(incomplete.stockCovered,null,"one insufficient module row is not evidence of an actual shortfall");
+  const noGold=optimizeTrainingRoutes(cost,{inventory:{CONSUMABLE_XPLVL80:1,CONSUMABLE_XPLVL40:1}});
+  assert.equal(noGold.stockCovered,null,"missing gold inventory keeps coverage unknown");
+});
+
+test("training route strategies show the gold and XP-surplus trade-off without folding resource types together",()=>{
+  const cost={xpRange:{maximum:50},alternatives:[
+    {xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:100},
+    {xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:90},
+    {xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:500}
+  ]};
+  const routes=optimizeTrainingRoutes(cost,{inventory:{SC:1000,
+    CONSUMABLE_XPLVL20:1,CONSUMABLE_XPLVL40:1}});
+  assert.deepEqual([routes.leastOverfill.xpGranted,routes.leastOverfill.goldCost],[50,100]);
+  assert.deepEqual([routes.lowestGold.xpGranted,routes.lowestGold.goldCost],[200,90]);
+  assert.deepEqual([routes.stockCovered.xpGranted,routes.stockCovered.goldCost],[50,100],
+    "the inventory route minimizes unused XP before comparing gold within that route");
+  assert.deepEqual(routes.stockCovered.costs,[
+    {itemId:"CONSUMABLE_XPLVL20",quantity:1},{itemId:"SC",quantity:100}
+  ]);
+});
+
+test("training optimizer bounds its XP search and rejects ambiguous official module rows",()=>{
+  const alternatives=[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315}];
+  assert.equal(optimizeTrainingRoutes({xpRange:{maximum:50_000_050},alternatives}).reason,"training-search-limit");
+  assert.equal(optimizeTrainingRoutes({xpRange:{maximum:50},alternatives:[...alternatives,
+    {xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:300}]}).reason,"training-cost-data-unavailable");
 });
 
 test("shared upgrades combine the same personal action across active events without implying affordability",()=>{
