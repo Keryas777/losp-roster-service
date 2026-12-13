@@ -468,7 +468,12 @@ try{
   await page.locator("#event-list-view").waitFor({state:"visible"});
   await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
   const shardCallsBeforeExplicitRefresh=apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length;
+  const explicitShardResponse=page.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.searchParams.get("resource")==="inventory"&&url.searchParams.get("itemType")==="SHARD";
+  });
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await explicitShardResponse;
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length,
     shardCallsBeforeExplicitRefresh+1,`${browserName} explicit overview refresh requests one fresh in-memory SHARD read`);
