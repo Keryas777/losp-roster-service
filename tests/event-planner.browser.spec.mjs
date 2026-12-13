@@ -467,6 +467,11 @@ try{
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator("#event-list-view").waitFor({state:"visible"});
   await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
+  const shardCallsBeforeExplicitRefresh=apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length;
+  await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.locator(".planner-event-card").first().waitFor();
+  assert.equal(apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length,
+    shardCallsBeforeExplicitRefresh+1,`${browserName} explicit overview refresh requests one fresh in-memory SHARD read`);
   const savedForA=await page.evaluate(()=>localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64)));
   const parsedForA=JSON.parse(savedForA||"{}");
   assert.ok(savedForA?.includes("campaign-test"),`${browserName} account A ignored event uses its session-scoped key`);

@@ -74,7 +74,6 @@ async function api(params){
 }
 function personalApi(params){
   const key=new URLSearchParams(params).toString();
-  if(params.resource==="inventory"&&params.itemType==="SHARD")return api(params).catch(error=>({error}));
   if(!state.personalRequests.has(key))state.personalRequests.set(key,api(params).catch(error=>({error})));
   return state.personalRequests.get(key);
 }
@@ -1590,7 +1589,11 @@ async function loadOverview({refreshRoster=false}={}){
   // changes and event analysis reuse the current in-memory response.
   const rosterKey=new URLSearchParams({resource:"roster",lang:"fr"}).toString();
   const refreshKey=new URLSearchParams({resource:"roster",lang:"fr",refresh:"1"}).toString();
-  if(refreshRoster){state.personalRequests.delete(rosterKey);state.personalRequests.delete(refreshKey);}
+  if(refreshRoster){
+    state.personalRequests.delete(rosterKey);state.personalRequests.delete(refreshKey);
+    for(const itemType of ["CONSUMABLE","ISOITEM","SHARD"])
+      state.personalRequests.delete(new URLSearchParams({resource:"inventory",itemType,lang:"fr"}).toString());
+  }
   $("refresh").disabled=true;$("event-count").textContent="Chargement des événements personnels…";
   const session=await api({resource:"status"}).catch(error=>({status:"disconnected",reason:error?.body?.reason||error?.body?.error||"session-unavailable"}));
   const namespace=typeof session.storageNamespace==="string"&&SESSION_NAMESPACE_RX.test(session.storageNamespace)?session.storageNamespace:null;
