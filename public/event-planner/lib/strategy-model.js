@@ -1,0 +1,274 @@
+import { optimizeStrategicPlan } from "./strategy-optimizer.js";
+
+const finiteInt=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+const leverId=lever=>`${lever.character?.id||""}|${lever.kind}|${lever.ability||""}|${lever.from}|${lever.to}`;
+const conflictId=lever=>`${lever.character?.id||""}|${lever.kind}|${lever.ability||""}|${lever.from}`;
+const kindLabel={level:"niveau",gearTier:"équipement",ability:"capacité",yellowStars:"étoiles jaunes",iso:"ISO-8"};
+
+function normalizedCost(lever,cost){
+  if(cost?.status!=="known"||!Array.isArray(cost.costs)||
+     !["exact","verified-upper-bound"].includes(cost.costQuality||"exact"))return null;
+  if(lever.kind==="iso"&&cost.costScope!=="complete-iso-upgrade")return null;
+  if(lever.kind==="yellowStars"&&cost.costQuality!=="exact")return null;
+  if(cost.prerequisite&&cost.prerequisite.status!=="met"&&cost.prerequisite.status!=="unmet")return null;
+  const costs=[];
+  for(const item of cost.costs){
+    if(typeof item?.itemId!=="string"||finiteInt(item.quantity)===null)return null;
+    if(item.quantity>0)costs.push({resource:item.itemId,quantity:item.quantity});
+  }
+  return {costs,costQuality:cost.costQuality||"exact",prerequisite:cost.prerequisite||null};
+}
+
+function normalizedCostVariants(lever,cost){
+  const base=normalizedCost(lever,cost);
+  if(!base)return null;
+  const strategies=lever.kind==="level"&&cost.trainingStrategies?.status==="known"?cost.trainingStrategies:null;
+  const sources=strategies?[...["stockCovered","lowestGold","leastOverfill"].map(key=>({key,route:strategies[key]}))
+    .filter(row=>row.route&&Array.isArray(row.route.costs))]:[{key:"selected",route:{costs:cost.costs}}];
+  const variants=[],seen=new Set();
+  for(const source of sources){
+    const variant=normalizedCost(lever,{...cost,costs:source.route.costs});
+    if(!variant)continue;
+    const signature=JSON.stringify(variant.costs.map(item=>[item.resource,item.quantity]).sort(([a],[b])=>a.localeCompare(b)));
+    if(seen.has(signature))continue;
+    seen.add(signature);
+    const labels={stockCovered:"route couverte par le stock connu",lowestGold:"route à l’or minimal",leastOverfill:"surplus d’XP minimal"};
+    variants.push({...variant,routeKey:source.key,labelSuffix:source.key==="selected"?"":labels[source.key]||source.key});
+  }
+  return variants.length?variants:null;
+}
+
+function candidateLevers(analyses){
+  const candidates=new Map();
+  for(const analysis of analyses){
+    const eventId=String(analysis.event.id);
+    for(const lever of analysis.strategyLevers||analysis.levers||[]){
+      const id=leverId(lever);
+      if(!candidates.has(id))candidates.set(id,{id,lever:{...lever},characterId:String(lever.character?.id||""),
+        conflictKey:conflictId(lever),gains:{},unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
+      const candidate=candidates.get(id);
+      const direct=finiteInt(lever.uncappedPoints)||0;
+      if(direct)candidate.gains[eventId]=(candidate.gains[eventId]||0)+direct;
+      for(const action of lever.unlockedActions||[])candidate.unlocks.push(`${eventId}:${action.index}`);
+    }
+  }
+  return [...candidates.values()].sort((a,b)=>a.id.localeCompare(b.id));
+}
+
+function addPrerequisiteLevers(candidates,getCost){
+  const byId=new Map(candidates.map(candidate=>[candidate.id,candidate]));
+  for(const candidate of [...candidates]){
+    const cost=normalizedCost(candidate.lever,getCost(candidate.lever));
+    if(!cost||cost.prerequisite?.status!=="unmet")continue;
+    const current=finiteInt(cost.prerequisite.currentCharacterLevel),required=finiteInt(cost.prerequisite.characterLevel);
+    if(current===null||required===null||required<=current)continue;
+    const lever={kind:"level",character:candidate.lever.character,from:current,to:required,steps:required-current,
+      uncappedPoints:0,unlockedActions:[],source:"optimizer-prerequisite"};
+    const id=leverId(lever);
+    if(!byId.has(id)){
+      const gains={};
+      for(const level of candidates.filter(item=>item.characterId===candidate.characterId&&item.kind==="level"&&
+        item.lever.from===current&&item.lever.to<=required))for(const [eventId,points] of Object.entries(level.gains))
+          gains[eventId]=(gains[eventId]||0)+points;
+      const synthetic={id,lever,characterId:candidate.characterId,conflictKey:conflictId(lever),gains,unlocks:[],
+        enables:[],kind:"level",cost:null,costVariants:null,availableOptionIds:[],available:true,synthetic:true};
+      byId.set(id,synthetic);candidates.push(synthetic);
+    }
+    const prerequisite=byId.get(id);
+    if(!prerequisite.enables.includes(candidate.id))prerequisite.enables.push(candidate.id);
+  }
+  return candidates;
+}
+
+function prepareCandidateCosts(candidates,getCost,stockFor){
+  for(const candidate of candidates){
+    const variants=normalizedCostVariants(candidate.lever,getCost(candidate.lever));
+    candidate.costVariants=(variants||[]).map((variant,index)=>({...variant,
+      id:variants.length===1?candidate.id:`${candidate.id}|training:${variant.routeKey}`}));
+    candidate.availableOptionIds=[];
+    for(const variant of candidate.costVariants){
+      for(const item of variant.costs){
+        const stock=stockFor(item.resource,candidate.kind);
+        if(!stock||!Number.isSafeInteger(stock.quantity)||stock.quantity<0){variant.unavailableReason="unknown-stock";break;}
+        if(stock.quantity<item.quantity){variant.unavailableReason=variant.costQuality==="verified-upper-bound"?
+          "stock-below-upper-bound":"insufficient-known-stock";break;}
+      }
+      if(!variant.unavailableReason)candidate.availableOptionIds.push(variant.id);
+    }
+  }
+}
+
+function dependencyFor(candidate,candidates){
+  const cost=candidate.costVariants?.[0]||null;
+  if(!cost)return {available:false,reason:"unknown-cost"};
+  if(!cost.prerequisite||cost.prerequisite.status==="met")return {available:true,requiresAny:[]};
+  if(cost.prerequisite.status!=="unmet")return {available:false,reason:"unknown-prerequisite"};
+  const current=finiteInt(cost.prerequisite.currentCharacterLevel),required=finiteInt(cost.prerequisite.characterLevel);
+  if(current===null||required===null)return {available:false,reason:"unknown-prerequisite"};
+  if(current>=required)return {available:true,requiresAny:[]};
+  const levelOptions=candidates.filter(item=>item.characterId===candidate.characterId&&item.kind==="level"&&
+    item.lever.from===current&&item.lever.to>=required)
+    .flatMap(item=>(item.availableOptionIds||[]).map(id=>({id,to:item.lever.to})))
+    .sort((a,b)=>a.to-b.to||a.id.localeCompare(b.id)).map(item=>item.id);
+  return levelOptions.length?{available:true,requiresAny:levelOptions.map(id=>[id])}:{available:false,reason:"unknown-prerequisite"};
+}
+
+function costOptions(candidate,candidates){
+  const label=`${candidate.lever.character?.name||candidate.characterId} · ${kindLabel[candidate.kind]||candidate.kind} ${candidate.lever.from} → ${candidate.lever.to}`;
+  if(!candidate.costVariants?.length)return [{id:candidate.id,label,available:false,reason:"unknown-cost"}];
+  return candidate.costVariants.map(variant=>{
+    const variantLabel=variant.labelSuffix?`${label} · ${variant.labelSuffix}`:label;
+    if(variant.unavailableReason)return {id:variant.id,label:variantLabel,available:false,reason:variant.unavailableReason,
+      costQuality:variant.costQuality};
+    const dependency=dependencyFor(candidate,candidates);
+    if(!dependency.available)return {id:variant.id,label:variantLabel,available:false,reason:dependency.reason};
+    const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
+    return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
+      costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
+      enables:[...candidate.unlocks,...dependentOptions]};
+  });
+}
+
+function sharedActionKey(action,eventId,group){
+  if(action.kind==="login")return "login:daily";
+  if(action.character?.id)return `fight:${action.character.id}:${action.mode||action.kind}`;
+  if(action.subject?.type==="trait")return `fight:trait:${action.subject.traitId}:${action.mode||action.kind}`;
+  if(action.subject?.type==="any")return `fight:any:${action.mode||action.kind}`;
+  return `event:${eventId}:${group.key}`;
+}
+function sharedActionLabel(action,group){
+  if(action.kind==="login")return "Connexion quotidienne";
+  const modes={blitz:"Blitz",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Conquête"};
+  const subject=action.character?.name||group.character?.name||
+    (action.subject?.type==="trait"?"Combat de trait":action.subject?.type==="any"?"Combat avec un personnage admissible":"Action de combat");
+  const mode=modes[group.mode]||modes[action.mode]||"Combat";
+  return `${mode} · ${subject}`;
+}
+
+function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps){
+  const actionsByKey=new Map(),spends=new Map(),unlocks=new Map();
+  for(const candidate of candidates)for(const key of candidate.unlocks){
+    if(!unlocks.has(key))unlocks.set(key,[]);
+    unlocks.get(key).push(...(candidate.availableOptionIds||[]));
+  }
+  for(const analysis of analyses){
+    const eventId=String(analysis.event.id),actions=new Map((analysis.actions||[]).map(action=>[action.index,action]));
+    for(const group of analysis.groups||[]){
+      for(const action of (group.actions||[]).map(index=>actions.get(index)).filter(Boolean)){
+        if(!["doable","blocked"].includes(action.status)||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
+        const remaining=finiteInt(action.remaining);
+        if(remaining===null||remaining<=0)continue;
+        let requiresAny=[];
+        if(action.status==="blocked"){
+          const optionsForAction=unlocks.get(`${eventId}:${action.index}`)||[];
+          if(!optionsForAction.length)continue;
+          requiresAny=optionsForAction.map(id=>[id]);
+        }
+        let available=action.kind==="login"?Math.min(finiteInt(action.remainingActions)??0,finiteInt(action.loginResetWindows)??0):
+          finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
+        if(available<=0)continue;
+        available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
+        const key=sharedActionKey(action,eventId,group);
+        if(!actionsByKey.has(key))actionsByKey.set(key,{id:`action:${key}`,label:sharedActionLabel(action,group),
+          kind:"action",maxUses:0,gainRows:[],lineKeys:new Set()});
+        const option=actionsByKey.get(key),lineKey=`${eventId}:${action.index}`;
+        if(option.lineKeys.has(lineKey))continue;
+        option.lineKeys.add(lineKey);option.maxUses=Math.max(option.maxUses,available);
+        option.gainRows.push({eventId,pointsPerUse:action.pointsPerAction,
+          capPoints:Math.min(remaining,available*action.pointsPerAction),requiresAny});
+      }
+    }
+    for(const action of analysis.actions||[]){
+      if(action.status!=="resource"||!action.resource||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
+      const meta=resourceFor(action.resource);
+      if(!meta?.itemId)continue;
+      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
+      const bucket=spends.get(meta.itemId),remaining=finiteInt(action.remaining);
+      if(remaining===null||remaining<=0)continue;
+      const lineKey=`${eventId}:${action.index}`;
+      if(bucket.lineKeys.has(lineKey))continue;
+      bucket.lineKeys.add(lineKey);
+      const units=finiteInt(action.remainingUnits)??Math.ceil(remaining/action.pointsPerAction);
+      bucket.lines.push({eventId,pointsPerUse:action.pointsPerAction,capPoints:remaining,requiresAny:[]});
+      bucket.maxUnits=Math.max(bucket.maxUnits,units);
+    }
+    for(const source of analysis.uncappedResources||[]){
+      if(!source.resource||!Number.isSafeInteger(source.pointsPerUnit)||source.pointsPerUnit<=0)continue;
+      const meta=resourceFor(source.resource);
+      if(!meta?.itemId)continue;
+      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
+      const bucket=spends.get(meta.itemId),lineKey=`${eventId}:uncapped:${source.index}:${source.resource}`;
+      if(bucket.lineKeys.has(lineKey))continue;
+      bucket.lineKeys.add(lineKey);bucket.uncapped=true;
+      bucket.lines.push({eventId,pointsPerUse:source.pointsPerUnit,
+        capPoints:targetGaps[eventId]*source.pointsPerUnit,requiresAny:[]});
+    }
+  }
+  const options=[...actionsByKey.values()].filter(option=>option.maxUses>0).map(({lineKeys,...option})=>option);
+  for(const [itemId,bucket] of spends){
+    const stock=stockFor(itemId);
+    if(!stock||!Number.isSafeInteger(stock.quantity)||stock.quantity<0){options.push({id:`spend:${itemId}`,
+      label:`Dépense · ${bucket.meta.label||itemId}`,available:false,reason:"unknown-stock"});continue;}
+    const usefulByEvent=new Map();
+    for(const line of bucket.lines)usefulByEvent.set(line.eventId,(usefulByEvent.get(line.eventId)||0)+line.pointsPerUse);
+    const useful=Math.max(0,...[...usefulByEvent].map(([eventId,rate])=>rate>0?Math.ceil(targetGaps[eventId]/rate):0));
+    const maxUses=Math.min(stock.quantity,bucket.uncapped?Math.max(bucket.maxUnits,useful):bucket.maxUnits);
+    if(maxUses>0)options.push({id:`spend:${itemId}`,label:`Dépense · ${bucket.meta.label||itemId}`,
+      kind:"spend",maxUses,gainRows:bucket.lines,costsPerUse:[{resource:itemId,quantity:1}]});
+  }
+  return options;
+}
+
+export function missingStrategicPrerequisiteLevers(analyses,getCost){
+  return addPrerequisiteLevers(candidateLevers(analyses),getCost).filter(candidate=>candidate.synthetic).map(candidate=>candidate.lever);
+}
+
+export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null}={}){
+  const valid=(Array.isArray(analyses)?analyses:[]).filter(analysis=>analysis?.supported&&
+    ["available","estimated"].includes(analysis.event?.progressState)&&Number.isSafeInteger(analysis.event?.points)&&
+    Number.isFinite(analysis.event?.endTime)&&analysis.event.endTime>now);
+  const requested=new Set(Object.keys(targets).filter(id=>targets[id]!=="off"));
+  const included=valid.filter(analysis=>requested.has(String(analysis.event.id)));
+  const events=included.map(analysis=>({id:String(analysis.event.id),name:String(analysis.event.name||analysis.event.id),
+    currentPoints:analysis.event.points,currentTier:Number.isSafeInteger(analysis.event.currentTier)?analysis.event.currentTier:0,
+    endTime:analysis.event.endTime,tiers:analysis.tiers}));
+  if(!events.length)return {status:"unavailable",reason:"select-an-event-with-known-progress",strategies:[],options:[],
+    unknown:{cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0}};
+  const candidates=addPrerequisiteLevers(candidateLevers(included),getCost);
+  prepareCandidateCosts(candidates,getCost,stockFor);
+  const options=candidates.flatMap(candidate=>costOptions(candidate,candidates));
+  let unknownCost=0,unknownStock=0,unknownPrerequisite=0,insufficientStock=0,upperBoundShortfall=0;
+  for(const option of options){
+    if(option.available!==false)continue;
+    if(option.reason==="unknown-stock")unknownStock++;
+    else if(option.reason==="insufficient-known-stock")insufficientStock++;
+    else if(option.reason==="stock-below-upper-bound")upperBoundShortfall++;
+    else if(option.reason==="unknown-prerequisite")unknownPrerequisite++;
+    else unknownCost++;
+  }
+  const maxGaps=Object.fromEntries(events.map(event=>{
+    const maxTier=Number(targets[event.id]);
+    const goal=event.tiers.find(tier=>tier.tier===maxTier)?.goal??event.tiers[0]?.goal??event.currentPoints;
+    return [event.id,Math.max(1,goal-event.currentPoints)];
+  }));
+  options.push(...groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps));
+  const optionResourceIds=new Set(options.flatMap(option=>[...(option.costs||[]),...(option.costsPerUse||[])].map(item=>item.resource)));
+  const relevantResourceMeta=Object.fromEntries([...optionResourceIds].filter(id=>resourceMeta[id]).map(id=>[id,resourceMeta[id]]));
+  const stock={};
+  for(const [id,meta] of Object.entries(relevantResourceMeta)){
+    const value=stockFor(id,meta.kind);
+    stock[id]=value&&Number.isSafeInteger(value.quantity)&&value.quantity>=0?value.quantity:null;
+  }
+  for(const option of options)for(const item of [...(option.costs||[]),...(option.costsPerUse||[])]){
+    if(!Object.hasOwn(stock,item.resource)){
+      const value=stockFor(item.resource);
+      stock[item.resource]=value&&Number.isSafeInteger(value.quantity)&&value.quantity>=0?value.quantity:null;
+    }
+  }
+  const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
+    maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
+  result.options=options;
+  result.unknown={cost:unknownCost,stock:unknownStock,prerequisite:unknownPrerequisite,insufficientStock,upperBoundShortfall};
+  return result;
+}

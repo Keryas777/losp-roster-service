@@ -1,0 +1,132 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+
+const now=1_800_000_000;
+const event=(id,tiers=[{tier:1,goal:10,rewards:[{name:`Reward ${id}`}]}])=>({id,name:id,
+  currentPoints:0,currentTier:0,endTime:now+3600,tiers});
+
+test("exhaustive search prefers two small costed upgrades over one expensive upgrade",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{SC:20},resourceMeta:{SC:{name:"Or"}},
+    options:[
+      {id:"small-a",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:2}]},
+      {id:"small-b",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:2}]},
+      {id:"large",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"SC",quantity:10}]}
+    ]});
+  assert.equal(result.searchMode,"exhaustive");
+  assert.equal(result.searchComplete,true);
+  assert.deepEqual(result.strategies[0].selected.map(({id,uses})=>({id,uses})),[{id:"small-a",uses:1},{id:"small-b",uses:1}]);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["SC",4]]);
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+});
+
+test("a shared upgrade is charged once while it advances two event score tracks",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("alpha"),event("beta")],targets:{alpha:1,beta:1},
+    stock:{MATERIAL_A:5},resourceMeta:{MATERIAL_A:{name:"Matériel rare",rarity:"rare"}},
+    options:[{id:"shared-character-upgrade",kind:"upgrade",maxUses:1,gains:{alpha:10,beta:10},
+      costs:[{resource:"MATERIAL_A",quantity:5}]}]});
+  assert.equal(result.strategies[0].eventsWithTiers,2);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["MATERIAL_A",5]]);
+  assert.equal(result.strategies[0].selected.filter(item=>item.id==="shared-character-upgrade").length,1);
+});
+
+test("one known stock pool cannot be allocated to mutually incompatible upgrades twice",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("alpha"),event("beta")],targets:{alpha:1,beta:1},
+    stock:{MAT:10},options:[
+      {id:"upgrade-alpha",kind:"upgrade",maxUses:1,gains:{alpha:10},costs:[{resource:"MAT",quantity:6}]},
+      {id:"upgrade-beta",kind:"upgrade",maxUses:1,gains:{beta:10},costs:[{resource:"MAT",quantity:6}]}
+    ]});
+  assert.ok(result.strategies.length>=1);
+  for(const strategy of result.strategies){
+    assert.ok(strategy.costs.find(item=>item.resource==="MAT").quantity<=10);
+    assert.equal(strategy.eventsWithTiers,1);
+  }
+  assert.ok(result.strategies.every(strategy=>strategy.selected.length===1));
+});
+
+test("prerequisite upgrades are selected before an upgrade that depends on them",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{SC:0,MAT:3},options:[
+    {id:"gear-21",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"MAT",quantity:3}],requiresAny:[["level-90"]]},
+    {id:"level-90",kind:"upgrade",maxUses:1,gains:{},enables:["prerequisite"],costs:[]}
+  ]});
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.deepEqual(result.strategies[0].selected.map(({id,uses})=>({id,uses})),[{id:"level-90",uses:1},{id:"gear-21",uses:1}]);
+});
+
+test("unlocked combat points are counted only when the player also takes the action",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{MAT:2},options:[
+    {id:"unlock",kind:"upgrade",maxUses:1,gains:{},enables:["fight-line"],costs:[{resource:"MAT",quantity:2}]},
+    {id:"fight",kind:"action",maxUses:1,gainRows:[{eventId:"one",pointsPerUse:10,capPoints:10,requiresAny:[["unlock"]]}]}
+  ]});
+  assert.equal(result.strategies[0].events[0].pointsGained,10);
+  assert.deepEqual(result.strategies[0].selected.map(({id,uses})=>({id,uses})),[{id:"unlock",uses:1},{id:"fight",uses:1}],
+    "the prerequisite upgrade is ordered before the newly available fight");
+  const noFight=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{MAT:2},options:[
+    {id:"unlock",kind:"upgrade",maxUses:1,gains:{},enables:["fight-line"],costs:[{resource:"MAT",quantity:2}]}
+  ]});
+  assert.equal(noFight.strategies.length,0);
+});
+
+test("unknown costs and absent stock remain unknown rather than becoming free",()=>{
+  const costUnknown=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},options:[
+    {id:"unknown-cost",available:false,reason:"unknown-cost"}
+  ]});
+  assert.equal(costUnknown.status,"no-feasible-options");
+  assert.equal(costUnknown.skipped.unknownCost,1);
+  const stockUnknown=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},options:[
+    {id:"unknown-stock",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"MAT",quantity:1}]}
+  ]});
+  assert.equal(stockUnknown.strategies.length,0);
+  assert.equal(stockUnknown.skipped.unknownStock,1);
+});
+
+test("resource trade-offs preserve non-dominated alternatives and avoid spending past a chosen tier",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{GOLD:10,RARE:3},
+    resourceMeta:{GOLD:{category:"gold"},RARE:{rarity:"rare"}},criterion:"gold",options:[
+      {id:"small-step",kind:"action",maxUses:2,gainRows:[{eventId:"one",pointsPerUse:5,capPoints:10}],
+        costsPerUse:[{resource:"GOLD",quantity:1}]},
+      {id:"rare-upgrade",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"RARE",quantity:3}]}
+    ]});
+  assert.ok(result.strategies.some(strategy=>strategy.costs.some(item=>item.resource==="GOLD")));
+  assert.ok(result.strategies.some(strategy=>strategy.costs.some(item=>item.resource==="RARE")));
+  assert.ok(result.strategies.every(strategy=>strategy.events[0].pointsAfter<=10));
+});
+
+test("minimum-gold ranking still reaches the selected target before minimizing gold",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{SC:1},criterion:"gold",options:[
+    {id:"free-progress",kind:"action",maxUses:1,gains:{one:5}},
+    {id:"target-for-gold",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"SC",quantity:1}]}
+  ]});
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["SC",1]]);
+});
+
+test("equal-cost alternatives avoid unnecessary points beyond the chosen target",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},options:[
+    {id:"exact-action",kind:"action",maxUses:1,gains:{one:10}},
+    {id:"overshoot-action",kind:"action",maxUses:1,gains:{one:12}}
+  ]});
+  assert.deepEqual(result.strategies[0].selected.map(item=>item.id),["exact-action"]);
+  assert.equal(result.strategies[0].events[0].pointsAfter,10);
+});
+
+test("event deadlines remove expired scoring opportunities",()=>{
+  const result=optimizeStrategicPlan({now,events:[{...event("one"),endTime:now-1}],
+    options:[{id:"late",kind:"action",maxUses:1,gains:{one:10}}]});
+  assert.equal(result.status,"unavailable");
+  assert.equal(result.strategies.length,0);
+});
+
+test("large scenario stays within deterministic search bounds",()=>{
+  const events=Array.from({length:6},(_,index)=>event(`e${index}`));
+  const options=Array.from({length:300},(_,index)=>({id:`upgrade-${String(index).padStart(3,"0")}`,
+    kind:"upgrade",maxUses:1,gains:{[`e${index%6}`]:1+(index%5)},costs:[]}));
+  const start=performance.now();
+  const result=optimizeStrategicPlan({now,events,options,targets:Object.fromEntries(events.map(row=>[row.id,1])),
+    maxStates:48,maxNodes:2500,exactCombinations:500});
+  const elapsed=performance.now()-start;
+  assert.equal(result.searchMode,"bounded");
+  assert.ok(result.nodes<=2500);
+  assert.ok(result.strategies.length<=5);
+  assert.ok(elapsed<5000,`bounded 300-option scenario should finish quickly, got ${elapsed.toFixed(1)} ms`);
+});

@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {buildStrategicOptimization,missingStrategicPrerequisiteLevers} from "../../public/event-planner/lib/strategy-model.js";
+
+const now=1_800_000_000;
+const tiers=[{tier:1,goal:10,rewards:[{name:"Palier test",quantity:1}]}];
+const event=(id,{endTime=now+3600,points=0}={})=>({id,name:`Événement ${id}`,supported:true,
+  event:{id,name:`Événement ${id}`,points,currentTier:0,progressState:"available",endTime},tiers,levers:[],actions:[],groups:[],uncappedResources:[]});
+const character={id:"CaptainAmerica",name:"Captain America"};
+const gearLever={kind:"gearTier",character,from:20,to:21,uncappedPoints:0,
+  unlockedActions:[{index:0,points:10}]};
+const blockedFight={index:0,kind:"fight",mode:"blitz",status:"blocked",pointsPerAction:10,remaining:10,fightsLeft:1,
+  character,subject:{type:"character"},reason:{code:"gearTier"},requirements:{gearTier:21}};
+const exactGearCost={status:"known",costQuality:"exact",costs:[{itemId:"MAT",quantity:1}],prerequisite:{status:"met"}};
+
+test("the adapter charges one shared character upgrade and one matching fight across two events",()=>{
+  const first=event("alpha"),second=event("beta");
+  first.levers=[gearLever];second.levers=[gearLever];
+  for(const row of [first,second]){row.actions=[blockedFight];row.groups=[{key:"CaptainAmerica|blitz",kind:"fight",mode:"blitz",character,actions:[0]}];}
+  const result=buildStrategicOptimization({analyses:[first,second],targets:{alpha:1,beta:1},now,
+    getCost:lever=>lever.kind==="gearTier"?exactGearCost:null,
+    stockFor:id=>id==="MAT"?{quantity:1}:null});
+  assert.equal(result.strategies[0].eventsWithTiers,2);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["MAT",1]]);
+  const actionOptions=result.options.filter(option=>option.kind==="action");
+  assert.equal(actionOptions.length,1,"the same qualifying fight is represented once");
+  assert.equal(actionOptions[0].maxUses,1);
+  assert.equal(result.strategies[0].selected.filter(item=>item.kind==="upgrade").length,1);
+  assert.equal(result.strategies[0].selected.filter(item=>item.kind==="action").length,1);
+});
+
+test("the adapter can choose a combination from strategy candidates beyond the legacy top recommendation",()=>{
+  const row=event("alpha");
+  const lever=(id,points)=>({kind:"gearTier",character:{id,name:id},from:20,to:21,uncappedPoints:points,unlockedActions:[]});
+  const smallA=lever("A",6),smallB=lever("B",4),large=lever("C",10);
+  row.levers=[large];
+  row.strategyLevers=[smallA,smallB,large];
+  const result=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,
+    getCost:lever=>({status:"known",costQuality:"exact",costs:[{itemId:"MAT",quantity:lever.character.id==="C"?4:1}]}),
+    stockFor:()=>({quantity:10})});
+  const selected=result.strategies[0].selected.map(choice=>choice.id);
+  assert.deepEqual(selected,["A|gearTier||20|21","B|gearTier||20|21"]);
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.equal(result.strategies[0].costs[0].quantity,2);
+});
+
+test("the global search compares distinct official XP module routes without merging resource types",()=>{
+  const row=event("alpha");
+  row.levers=[{kind:"level",character,from:90,to:91,uncappedPoints:10,unlockedActions:[]}];
+  const cost={status:"known",costQuality:"verified-upper-bound",costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:2}],
+    prerequisite:{status:"met"},trainingStrategies:{status:"known",
+      stockCovered:{costs:[{itemId:"CONSUMABLE_XPLVL40",quantity:3},{itemId:"SC",quantity:10}]},
+      lowestGold:{costs:[{itemId:"CONSUMABLE_XPLVL80",quantity:1},{itemId:"SC",quantity:5}]},
+      leastOverfill:{costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:2}]}}};
+  const stocks={CONSUMABLE_XPLVL20:2,CONSUMABLE_XPLVL40:3,CONSUMABLE_XPLVL80:1,SC:20};
+  const result=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,getCost:()=>cost,
+    stockFor:id=>Object.hasOwn(stocks,id)?{quantity:stocks[id]}:null,
+    resourceMeta:{CONSUMABLE_XPLVL20:{category:"training"},CONSUMABLE_XPLVL40:{category:"training"},
+      CONSUMABLE_XPLVL80:{category:"training"},SC:{category:"gold"}}});
+  assert.equal(result.strategies.length,3,"all non-dominated official training routes remain available to compare");
+  assert.ok(result.strategies.every(strategy=>strategy.events[0].targetReached));
+  assert.ok(result.strategies.every(strategy=>strategy.selected[0].costQuality==="verified-upper-bound"));
+  assert.equal(new Set(result.strategies.map(strategy=>JSON.stringify(strategy.costs.map(item=>[item.resource,item.quantity])))).size,3);
+  assert.ok(result.options.some(option=>option.label.includes("route à l’or minimal")));
+  assert.ok(result.options.some(option=>option.label.includes("surplus d’XP minimal")));
+});
+
+test("one gold expenditure advances every active event that scores the same resource spend",()=>{
+  const first=event("alpha"),second=event("beta");
+  const spend={index:0,kind:"spend",resource:"gold",status:"resource",pointsPerAction:10,remaining:10,remainingUnits:1};
+  first.actions=[spend];second.actions=[spend];
+  const result=buildStrategicOptimization({analyses:[first,second],targets:{alpha:1,beta:1},now,
+    stockFor:id=>id==="SC"?{quantity:1}:null,
+    resourceFor:key=>key==="gold"?{itemId:"SC",label:"Or"}:null});
+  assert.equal(result.strategies[0].eventsWithTiers,2);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["SC",1]]);
+  assert.equal(result.strategies[0].selected.filter(item=>item.id==="spend:SC").length,1);
+});
+
+test("a verified character-level prerequisite is surfaced, costed, and ordered before dependent gear",()=>{
+  const row=event("alpha");
+  row.levers=[{kind:"gearTier",character,from:20,to:21,uncappedPoints:10,unlockedActions:[]}];
+  const gear={...exactGearCost,prerequisite:{status:"unmet",currentCharacterLevel:50,characterLevel:60}};
+  const level={status:"known",costQuality:"exact",costs:[{itemId:"XP",quantity:2}],prerequisite:{status:"met"}};
+  const getCost=lever=>lever.kind==="gearTier"?gear:lever.kind==="level"?level:null;
+  const synthetic=missingStrategicPrerequisiteLevers([row],getCost);
+  assert.equal(synthetic.length,1);
+  const result=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,getCost,
+    stockFor:id=>({quantity:id==="XP"?2:1})});
+  const ids=result.strategies[0].selected.map(item=>item.id);
+  assert.deepEqual(ids,["CaptainAmerica|level||50|60","CaptainAmerica|gearTier||20|21"]);
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.deepEqual(result.strategies[0].costs.map(item=>[item.resource,item.quantity]),[["MAT",1],["XP",2]]);
+});
+
+test("a synthetic prerequisite includes lower level-score thresholds crossed on the way",()=>{
+  const row=event("alpha");
+  row.tiers=[{tier:1,goal:15,rewards:[]}];
+  row.levers=[
+    {kind:"level",character,from:50,to:55,uncappedPoints:5,unlockedActions:[]},
+    {kind:"gearTier",character,from:20,to:21,uncappedPoints:10,unlockedActions:[]}
+  ];
+  const gear={...exactGearCost,prerequisite:{status:"unmet",currentCharacterLevel:50,characterLevel:60}};
+  const getCost=lever=>lever.kind==="gearTier"?gear:{status:"known",costQuality:"exact",
+    costs:[{itemId:"XP",quantity:lever.to===55?1:2}],prerequisite:{status:"met"}};
+  const result=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,getCost,
+    stockFor:id=>({quantity:id==="XP"?2:1})});
+  const levelChoice=result.strategies[0].selected.find(item=>item.id.includes("|level|"));
+  assert.equal(levelChoice.id,"CaptainAmerica|level||50|60");
+  assert.equal(result.strategies[0].events[0].pointsGained,15);
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+});
+
+test("partial costs stay unknown and an uncovered official upper bound is not called impossible",()=>{
+  const row=event("alpha");
+  row.levers=[{kind:"gearTier",character,from:20,to:21,uncappedPoints:10,unlockedActions:[]}];
+  const partial={status:"known",costQuality:"partial",costs:[{itemId:"MAT",quantity:1}]};
+  const partialResult=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,getCost:()=>partial,
+    stockFor:()=>({quantity:10})});
+  assert.equal(partialResult.unknown.cost,1);
+  assert.equal(partialResult.strategies.length,0);
+
+  const upper={status:"known",costQuality:"verified-upper-bound",costs:[{itemId:"MAT",quantity:3}]};
+  const upperResult=buildStrategicOptimization({analyses:[row],targets:{alpha:1},now,getCost:()=>upper,
+    stockFor:()=>({quantity:2})});
+  assert.equal(upperResult.unknown.upperBoundShortfall,1);
+  assert.equal(upperResult.strategies.length,0);
+});
+
+test("expired events and their actions are excluded before combinations are searched",()=>{
+  const row=event("expired",{endTime:now-1});
+  row.levers=[{kind:"gearTier",character,from:20,to:21,uncappedPoints:10,unlockedActions:[]}];
+  const result=buildStrategicOptimization({analyses:[row],targets:{expired:1},now,
+    getCost:()=>exactGearCost,stockFor:()=>({quantity:1})});
+  assert.equal(result.status,"unavailable");
+  assert.equal(result.strategies.length,0);
+});

@@ -32,6 +32,22 @@ const xpEventFr={...frEvent,name:"Événement XP isolé",milestone:{...frEvent.m
   methods:[{description:"Améliorer n’importe quel personnage au niveau 91",points:15}],cappedScorings:[]}}};
 const xpEventEn={...enEvent,milestone:{...enEvent.milestone,scoring:{
   methods:[{description:"Upgrade any character Level to 91",points:15}],cappedScorings:[]}}};
+const optimizerEvent=(id,name,localized=false)=>({
+  id,name,type:"milestone",startTime:now-600,endTime:now+86400,
+  details:"Événement de qualification de l’optimiseur",
+  milestone:{
+    type:"solo",
+    scoring:{methods:[{description:localized
+      ?"Améliorer n’importe quel personnage jusqu’au palier d’équipement 21"
+      :"Upgrade any character to Gear Tier 21",points:10}],cappedScorings:[]},
+    brackets:[{id:"default",objective:{
+      progress:{points:0,goal:10,completedTier:0,goalTier:1,claimableTiers:[]},
+      tiers:{1:{goal:10,rewards:{allOf:[{item:{id:"OPTIMIZER_REWARD",name:"Récompense de test"},quantity:1}]}}}
+    }}]
+  }
+});
+const optimizerEventsEn=[optimizerEvent("optimizer-alpha","Optimizer Alpha"),optimizerEvent("optimizer-beta","Optimizer Beta")];
+const optimizerEventsFr=[optimizerEvent("optimizer-alpha","Événement Alpha",true),optimizerEvent("optimizer-beta","Événement Bêta",true)];
 const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
   startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[{id:"default",objective:{
@@ -111,10 +127,12 @@ let failEvents=false;
 let failRoster=false;
 let currentNamespace="a".repeat(64),currentConnected=true;
 let xpFixtureEnabled=false;
+let optimizerFixtureEnabled=false;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";res.writeHead(204);res.end();return;}
   if(pathname.startsWith("/admin/api/event-planner")){
     const params=new URL(req.url,"http://localhost").searchParams,resource=params.get("resource");
     if(resource==="upgrade-costs")upgradeCostCalls.push({targets:params.get("targets")});
@@ -125,17 +143,21 @@ const server=createServer(async(req,res)=>{
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body={status:"ok",data:[...privateById.values()].map(item=>
-      xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
-        item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
-          item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
+    else if(resource==="events")body=optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
+      {status:"ok",data:[...privateById.values()].map(item=>
+        xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
+          item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
+            item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
-      {id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}},
-      {id:"AbsorbingMan",activeYellow:6,activeRed:0,gearTier:19,level:90}]};
-    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:optimizerFixtureEnabled?
+      [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:[
+        {id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}},
+        {id:"AbsorbingMan",activeYellow:6,activeRed:0,gearTier:19,level:90}]};
+    else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
-    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:xpFixtureEnabled&&id===enEvent.id?xpEventFr:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
+    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
+      optimizerFixtureEnabled?optimizerEventsFr.find(event=>event.id===id)||item:
+        xpFixtureEnabled&&id===enEvent.id?xpEventFr:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
   }
@@ -177,7 +199,7 @@ try{
       {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true}
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
-    else if(url.endsWith("evenements-snapshot.json"))body=snapshot;
+    else if(url.endsWith("evenements-snapshot.json"))body=optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
       {id:"SC",names:{fr:"Or"},group:"gold",priority:true,sortOrder:1,categoryLabelFr:"Monnaie"},
       {id:"HC",names:{fr:"Noyaux d’énergie"},group:"cores",priority:true,sortOrder:2,categoryLabelFr:"Monnaie"},
@@ -546,7 +568,27 @@ try{
     ["planner-test",3],["tower-test",1],["unknown-milestone-test",1]
   ],`${browserName} ordinary event and command-center details are requested only after selection and are reused within a page`);
 
-  failEvents=false;failRoster=false;currentConnected=true;currentNamespace="e".repeat(64);xpFixtureEnabled=true;
+  failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
+  currentNamespace="f".repeat(64);
+  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"f".repeat(64)));
+  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
+  const costCallsBeforeStrategicPlan=upgradeCostCalls.length;
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"networkidle"});
+  await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
+  const strategyPanel=page.locator(".strategic-optimizer");
+  await strategyPanel.getByText("Comparer des stratégies entre événements",{exact:true}).waitFor();
+  await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
+  await strategyPanel.getByText(/Événement Bêta : 0 → 10 pts .*cible atteinte/).waitFor();
+  await strategyPanel.getByText(/Dépenses réservées une fois pour toute la stratégie : 1 Composant d’équipement/).waitFor();
+  assert.equal(upgradeCostCalls.length,costCallsBeforeStrategicPlan+1,`${browserName} requests the common official upgrade cost once for two active events`);
+  assert.equal(await strategyPanel.locator(".strategy-card").count(),1,`${browserName} presents the shared known-cost plan as one strategy`);
+  await checkMobileWidths("Optimisation multi-événements");
+
+  optimizerFixtureEnabled=false;currentNamespace="e".repeat(64);xpFixtureEnabled=true;
+  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
+  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"e".repeat(64)));
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   await page.locator("#selected-event h2").filter({hasText:"Événement XP isolé"}).waitFor();
   await page.getByText("Améliorer n’importe quel personnage au niveau 91",{exact:true}).waitFor();

@@ -1,5 +1,5 @@
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
-import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations } from "./lib/index.js";
+import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
 import { installCalendarSnapshot, currentCalendarGroups, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -17,7 +17,7 @@ const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
 const emptyInventorySnapshot={};
 const trainingRouteCache=new WeakMap();
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},strategyCriterion:"balanced",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualGearStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
 function fmt(value){return value==null?"Données indisponibles":number.format(value);}
@@ -1289,6 +1289,192 @@ function appendStepUpgradeCosts(parent,assessment){
   else if(assessment.status==="available")
     parent.append(el("p","ok",assessment.declaredStock?"Les quantités saisies couvrent le coût estimé.":"Les matériaux nécessaires sont présents dans le stock synchronisé."));
 }
+function strategicAnalyses(now){
+  return activeEvents().filter(item=>!state.skipped.has(String(item.id))&&
+    Number(item.startTime)<=now&&Number(item.endTime)>now&&!isCommandCenterWrapper(item)&&!isCommandCenterFeeder(item))
+    .map(item=>{
+      const id=String(item.id),detail=state.details.get(id)||{},eventEn=detail.en||getEvent(id,"en"),
+        eventFr=detail.fr||getEvent(id,"fr")||localizedCalendarEvent(id,"fr");
+      if(!eventEn?.milestone)return null;
+      const analysis=analyzeMilestoneEvent({eventEn,eventFr,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),
+        characters:state.characters,now,stock:effectiveStock()});
+      if(!analysis.supported)return {analysis,item,name:displayName(eventFr||item)};
+      return {analysis:{...analysis,event:{...analysis.event,name:displayName(eventFr||item)}},item,name:displayName(eventFr||item)};
+    }).filter(Boolean);
+}
+function strategyResourceMetadata(){
+  const metadata={};
+  for(const item of state.resourceCatalog){
+    if(typeof item?.id!=="string")continue;
+    metadata[item.id]={name:item.names?.fr||item.nameFr||item.id,
+      ...(item.group==="training"?{category:"training"}:{}),
+      ...(item.rarity==="rare"?{rarity:"rare"}:{})};
+  }
+  metadata.SC={...(metadata.SC||{}),name:"Or",category:"gold"};
+  for(const [key,resource] of Object.entries(RESOURCES))if(resource?.itemId){
+    const category=key.toLowerCase().includes("energy")?"energy":null;
+    metadata[resource.itemId]={...(metadata[resource.itemId]||{}),name:resource.label?.fr||key,
+      ...(category?{category}:{})};
+  }
+  for(const id of Object.keys(state.inventory||{}))if(!metadata[id])metadata[id]={name:upgradeMaterialName(id)};
+  for(const cost of state.upgradeCosts.values())for(const item of cost?.costs||[]){
+    if(!metadata[item.itemId])metadata[item.itemId]={name:upgradeMaterialName(item.itemId,cost.kind),
+      ...(item.rarity==="rare"?{rarity:"rare"}:{})};
+  }
+  return metadata;
+}
+function selectStrategyCandidateCostKeys(rows,limit=48){
+  const groups=new Map(),allTargets=new Set(),overflow=(rows||[]).reduce((sum,row)=>sum+(row.analysis.strategyCandidateOverflow||0),0);
+  for(const row of rows||[]){
+    const analysis=row.analysis,eventId=String(analysis.event.id);
+    for(const lever of analysis.strategyLevers||analysis.levers||[]){
+      const target=upgradeCostTarget(lever);
+      if(!target)continue;
+      const key=upgradeCostKey(target);allTargets.add(key);
+      const groupKey=`${eventId}|${lever.kind}`;
+      if(!groups.has(groupKey))groups.set(groupKey,new Map());
+      const group=groups.get(groupKey);
+      if(group.has(key))continue;
+      const gain=(Number(lever.uncappedPoints)||0)+(Number(lever.unlockedCappedPoints)||0);
+      const cost=state.upgradeCosts.get(key);
+      group.set(key,{key,cached:cost?.status==="known"?0:cost?2:1,gain,steps:Number(lever.steps)||Math.max(1,lever.to-lever.from)});
+    }
+  }
+  const ordered=[...groups].sort(([a],[b])=>a.localeCompare(b)).map(([,group])=>[...group.values()].sort((a,b)=>
+    a.cached-b.cached||(b.gain/Math.max(1,b.steps))-(a.gain/Math.max(1,a.steps))||b.gain-a.gain||a.steps-b.steps||a.key.localeCompare(b.key)));
+  const selected=new Set();
+  for(let offset=0;selected.size<limit;offset++){
+    let added=false;
+    for(const group of ordered){
+      const candidate=group[offset];
+      if(candidate&&!selected.has(candidate.key)&&selected.size<limit){selected.add(candidate.key);added=true;}
+    }
+    if(!added)break;
+  }
+  return {keys:[...selected],total:allTargets.size,overflow};
+}
+function renderStrategicOptimizer(parent){
+  const now=Math.floor(Date.now()/1000),rows=strategicAnalyses(now),supported=rows.filter(row=>row.analysis.supported);
+  const panel=el("section","panel-card strategic-optimizer");
+  panel.append(el("h3","","Comparer des stratégies entre événements"),
+    el("p","row-detail","Chaque événement conserve son propre score et ses propres paliers. Une amélioration partagée est facturée une seule fois; les combats qu’elle débloque ne rapportent des points que s’ils sont aussi sélectionnés."));
+  if(!supported.length){panel.append(el("p","muted","Aucun événement actif ne fournit actuellement un score, des paliers et des actions exploitables pour cette optimisation."));parent.append(panel);return;}
+  const targetControls=el("div","strategy-targets");
+  for(const row of supported){
+    const analysis=row.analysis,id=String(analysis.event.id),score=analysis.event.points,scoreKnown=
+      ["available","estimated"].includes(analysis.event.progressState)&&Number.isSafeInteger(score),
+      tiers=scoreKnown?analysis.tiers.filter(tier=>tier.goal>score):[];
+    if(!Object.hasOwn(state.strategyTargets,id))state.strategyTargets[id]=
+      ["available","estimated"].includes(analysis.event.progressState)&&tiers.length?String(tiers[0].tier):"off";
+    const field=el("div","strategy-target-row"),label=el("label","",row.name),select=el("select","strategy-target-select");
+    select.setAttribute("aria-label",`Palier cible · ${row.name}`);
+    const off=el("option","","Ne pas inclure");off.value="off";select.append(off);
+    for(const tier of tiers){const option=el("option","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts`);option.value=String(tier.tier);select.append(option);}
+    if(!tiers.some(tier=>String(tier.tier)===String(state.strategyTargets[id])))state.strategyTargets[id]=tiers.length?String(tiers[0].tier):"off";
+    select.value=state.strategyTargets[id];
+    select.addEventListener("change",()=>{state.strategyTargets[id]=select.value;renderPlan();});
+    label.append(select);field.append(label,el("span","row-detail",`${scoreKnown?`${fmt(score)} pts`:"Score indisponible"} · ${eventTimeLabel(row.item,now)}`));targetControls.append(field);
+  }
+  for(const row of rows.filter(item=>!item.analysis.supported))targetControls.append(el("p","warning",`${row.name} : données de calcul ou de progression indisponibles.`));
+  panel.append(targetControls);
+  const selectedRows=supported.filter(row=>state.strategyTargets[String(row.analysis.event.id)]!=="off");
+  if(!selectedRows.length){panel.append(el("p","muted","Choisis au moins un palier cible."));parent.append(panel);return;}
+  const controls=el("div","strategy-controls"),criterionLabel=el("label","row-detail","Classer les alternatives par "),criterion=el("select","strategy-criterion");
+  criterion.setAttribute("aria-label","Critère de classement des stratégies");
+  for(const [value,label] of [["balanced","Plus de paliers atteints"],["gold","Moins d’or dépensé"],["training","Préserver les modules d’entraînement"],["rare","Préserver les matériaux explicitement rares"],["events","Faire progresser plus d’événements"],["priority","Prioriser un événement"]]){
+    const option=el("option","",label);option.value=value;option.selected=state.strategyCriterion===value;criterion.append(option);
+  }
+  criterion.addEventListener("change",()=>{state.strategyCriterion=criterion.value;renderPlan();});
+  criterionLabel.append(criterion);controls.append(criterionLabel);
+  const priorityLabel=el("label","row-detail","Événement prioritaire "),priority=el("select","strategy-priority");
+  priority.setAttribute("aria-label","Événement à prioriser");
+  for(const row of selectedRows){const option=el("option","",row.name);option.value=String(row.analysis.event.id);option.selected=state.strategyPriorityEventId===option.value;priority.append(option);}
+  if(!selectedRows.some(row=>String(row.analysis.event.id)===state.strategyPriorityEventId))state.strategyPriorityEventId=String(selectedRows[0].analysis.event.id);
+  priority.value=state.strategyPriorityEventId;
+  priority.addEventListener("change",()=>{state.strategyPriorityEventId=priority.value;renderPlan();});
+  priorityLabel.append(priority);controls.append(priorityLabel);panel.append(controls);
+
+  const targets=Object.fromEntries(selectedRows.map(row=>[
+    String(row.analysis.event.id),Number(state.strategyTargets[String(row.analysis.event.id)])]));
+  const rosterScope=(state.roster||[]).map(entry=>[entry?.id,entry?.level,entry?.gearTier,entry?.activeYellow,entry?.activeRed,entry?.iso8?.active].join(":"))
+    .sort().join(";");
+  const scope=JSON.stringify({namespace:state.storageNamespace,targets:Object.entries(targets).sort(([a],[b])=>a.localeCompare(b)),roster:rosterScope});
+  if(state.strategyCandidateScope!==scope){
+    const candidates=selectStrategyCandidateCostKeys(selectedRows);
+    state.strategyCandidateScope=scope;state.strategyCandidateTargetKeys=candidates.keys;
+  }
+  const selectedCostKeys=new Set(state.strategyCandidateTargetKeys);
+  const allCandidateKeys=new Set();let candidateOverflow=0;
+  for(const row of selectedRows){
+    candidateOverflow+=row.analysis.strategyCandidateOverflow||0;
+    for(const lever of row.analysis.strategyLevers||row.analysis.levers||[]){const target=upgradeCostTarget(lever);if(target)allCandidateKeys.add(upgradeCostKey(target));}
+  }
+  const totalCandidateCount=allCandidateKeys.size+candidateOverflow;
+  const optimizerAnalyses=selectedRows.map(row=>({...row.analysis,strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
+    .filter(lever=>{const target=upgradeCostTarget(lever);return target&&selectedCostKeys.has(upgradeCostKey(target));})}));
+  const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
+  const stockFor=(itemId,kind)=>upgradeStockValue(itemId,kind);
+  const prerequisiteLevers=missingStrategicPrerequisiteLevers(optimizerAnalyses,getCost);
+  const requestLevers=[...optimizerAnalyses.flatMap(row=>row.strategyLevers||[]),...prerequisiteLevers];
+  const requestTargets=upgradeCostTargets(requestLevers),missingTargets=requestTargets.filter(item=>!state.upgradeCosts.has(upgradeCostKey(item)));
+  if(missingTargets.length){
+    const requestKey=JSON.stringify(missingTargets.map(upgradeCostKey).sort());
+    if(state.strategyCostRequestKey!==requestKey){
+      state.strategyCostRequestKey=requestKey;
+      ensureUpgradeCosts(requestLevers).finally(()=>{
+        if(state.strategyCostRequestKey===requestKey)state.strategyCostRequestKey=null;
+        if(state.tab==="plan")renderPlan();
+      });
+    }
+    panel.append(el("p","row-detail","Vérification des coûts officiels archivés pour les améliorations utiles aux paliers sélectionnés…"));
+  }
+  const resourceFor=key=>{const resource=RESOURCES[key];return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:null;};
+  const result=buildStrategicOptimization({analyses:optimizerAnalyses,targets,now,getCost,stockFor,resourceFor,
+    resourceMeta:strategyResourceMetadata(),criterion:state.strategyCriterion,priorityEventId:state.strategyPriorityEventId});
+  if(totalCandidateCount>state.strategyCandidateTargetKeys.length)
+    panel.append(el("p","warning",`Recherche des coûts bornée à ${fmt(state.strategyCandidateTargetKeys.length)} améliorations candidates sur ${fmt(totalCandidateCount)} générées; d’autres coûts ne sont pas inclus.`));
+  if(result.status==="unavailable")panel.append(el("p","muted","Les événements sélectionnés ne disposent pas d’un total confirmé ou d’un palier exploitable."));
+  else if(!result.strategies.length)panel.append(el("p","warning","Aucune stratégie calculable avec les coûts et stocks vérifiés actuellement disponibles."));
+  if(result.unknown?.cost||result.unknown?.stock||result.unknown?.prerequisite||result.unknown?.insufficientStock||result.unknown?.upperBoundShortfall){
+    const notes=[];
+    if(result.unknown.cost)notes.push(`${fmt(result.unknown.cost)} option(s) d’amélioration écartée(s), coût incomplet ou inconnu`);
+    if(result.unknown.stock)notes.push(`${fmt(result.unknown.stock)} option(s) écartée(s), stock inconnu`);
+    if(result.unknown.prerequisite)notes.push(`${fmt(result.unknown.prerequisite)} prérequis non vérifiable(s)`);
+    if(result.unknown.insufficientStock)notes.push(`${fmt(result.unknown.insufficientStock)} coût(s) exact(s) supérieur(s) au stock connu`);
+    if(result.unknown.upperBoundShortfall)notes.push(`${fmt(result.unknown.upperBoundShortfall)} borne(s) haute(s) officielle(s) non couverte(s); faisabilité exacte non confirmée`);
+    panel.append(el("p","warning",notes.join(" · ")+". Les données manquantes ne sont jamais traitées comme un stock nul."));
+  }
+  if(result.skipped?.overLimit)panel.append(el("p","warning",`${fmt(result.skipped.overLimit)} option(s) dépassant la limite de recherche n’ont pas été explorée(s).`));
+  const labels=new Map(result.options.map(option=>[option.id,option.label||option.id]));
+  for(const strategy of result.strategies){
+    const card=el("article","strategy-card"),heading=el("h4","",`Stratégie ${strategy.rank}`);
+    card.append(heading);
+    for(const event of strategy.events){
+      const reached=event.tiersReached.map(tier=>`palier ${tier.tier}`).join(", ")||"aucun nouveau palier";
+      card.append(el("p","row-detail",`${event.name} : ${fmt(event.currentPoints)} → ${fmt(event.pointsAfter)} pts · ${reached}${event.targetReached?" · cible atteinte":" · cible non atteinte"}`));
+      for(const tier of event.tiersReached){
+        const rewards=(tier.rewards||[]).map(reward=>`${fmt(reward.quantity)} ${reward.name}`).filter(Boolean);
+        if(rewards.length)card.append(el("p","row-detail",`Récompenses du palier ${tier.tier} : ${rewards.join(" · ")}`));
+      }
+    }
+    const steps=el("ul","action-list strategy-actions");
+    for(const choice of strategy.selected){
+      const evidence=choice.kind==="upgrade"&&choice.costQuality==="verified-upper-bound"?" · coût à la borne haute officielle":"";
+      steps.append(el("li","",`${fmt(choice.uses)} × ${labels.get(choice.id)||choice.id}${evidence}`));
+    }
+    if(steps.childElementCount)card.append(steps);
+    if(strategy.costs.length){
+      const costs=el("p","row-detail","Dépenses réservées une fois pour toute la stratégie : "+strategy.costs.map(item=>`${fmt(item.quantity)} ${item.name||item.resource}`).join(" · "));
+      card.append(costs);
+    }else card.append(el("p","ok","Aucune dépense de ressource identifiée pour cette stratégie."));
+    panel.append(card);
+  }
+  if(result.searchMode==="bounded")panel.append(el("p","warning","Recherche bornée : ces alternatives sont les meilleures solutions retenues parmi les états explorés, pas une garantie d’optimum global."));
+  else if(result.searchMode==="exhaustive"&&result.searchComplete)panel.append(el("p","row-detail","Combinaisons explorées exhaustivement parmi les actions et coûts connus du modèle."));
+  if(state.strategyCriterion==="rare"&&!Object.values(strategyResourceMetadata()).some(item=>item.rarity==="rare"))
+    panel.append(el("p","warning","Aucun matériau n’est marqué rare par le référentiel actuellement chargé; ce classement n’en déduit pas la rareté depuis son nom."));
+  parent.append(panel);
+}
 function renderPlan(){
   const target=$("plan-view");target.replaceChildren();const analysis=state.analysis;
   const selected=state.selectedId&&(localizedCalendarEvent(state.selectedId,"fr")||localizedCalendarEvent(state.selectedId,"en")||activeEvents().find(item=>String(item.id)===String(state.selectedId)));
@@ -1396,6 +1582,7 @@ function renderPlan(){
     sharedPanel.append(list);
   }
   target.append(sharedPanel);
+  renderStrategicOptimizer(target);
   const requestedCostLevers=[...shared,...(plan.levers||[])];
   const neededCosts=upgradeCostTargets(requestedCostLevers);
   const selectedAtRequest=state.selectedId;

@@ -2,6 +2,7 @@ import * as msfEventLibrary from './index.js';
 
 const DAY_SECONDS = 24 * 3600;
 const MAX_LEVERS = 3;
+const MAX_STRATEGY_LEVERS = 1_200;
 const MAX_PLAYER_LEVEL = 110;   // niveau de joueur maximal du jeu : plafond du niveau des personnages
 const TRAIT_SQUAD_SIZE = 5;     // hypothèse trait-fight-full-squad : un combat de trait demande 5 personnages du trait
 // ISO : niveau de classe continu (iso8[iso8.active]), 5 niveaux par palier ISO. Confirmé sur un roster réel :
@@ -289,6 +290,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         .map((method) => ({ ...method, kind: method.parsed.target,
             abilityType: method.parsed.abilityType || null, threshold: thresholdOf(method.parsed) }));
     const levers = [];
+    const strategyLevers = [];
     thresholds.forEach((method) => {
         const { kind, threshold, abilityType } = method;
         const field = ROSTER_FIELDS[kind];
@@ -313,7 +315,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             const unlockedCappedPoints = unlockedActions.reduce((total, action) => total + action.points, 0);
             const candidate = { kind, ...(abilityType ? { ability: abilityType } : {}),
                 character: characterRef(id), from: current, to: threshold, steps: threshold - current,
-                uncappedPoints, unlockedCappedPoints, crossed, unlockedActions };
+                uncappedPoints, unlockedCappedPoints, gain: uncappedPoints + unlockedCappedPoints, crossed, unlockedActions };
+            strategyLevers.push(candidate);
             if (kind === 'iso') Object.assign(candidate, { fromIso: isoTierLevel(current), toIso: isoTierLevel(threshold) });
             if (!best || candidate.steps < best.steps || (candidate.steps === best.steps && candidate.uncappedPoints + candidate.unlockedCappedPoints > best.uncappedPoints + best.unlockedCappedPoints)) best = candidate;
         });
@@ -365,7 +368,10 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         }
     }
     levers.push(...requirementLevers.values());
+    strategyLevers.push(...requirementLevers.values());
     levers.sort((a, b) => (b.gain - a.gain) || (a.steps - b.steps));
+    strategyLevers.sort((a, b) => (b.gain - a.gain) || (a.steps - b.steps) ||
+        String(a.character?.id || '').localeCompare(String(b.character?.id || '')) || a.kind.localeCompare(b.kind));
 
     // Dépenses sans plafond : affichées avec les ressources, jamais additionnées (pas de plafond)
     const uncappedResources = uncapped.filter((method) => ['spend', 'spendEnergy'].includes(method.parsed.kind))
@@ -391,6 +397,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         groups,
         tiers,
         levers: levers.slice(0, MAX_LEVERS),
+        strategyLevers: strategyLevers.slice(0, MAX_STRATEGY_LEVERS),
+        strategyCandidateOverflow: Math.max(0, strategyLevers.length - MAX_STRATEGY_LEVERS),
         uncappedResources,
         offRoster,
         unparsed,
