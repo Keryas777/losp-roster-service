@@ -599,6 +599,8 @@ try{
   await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
   assert.equal(await strategyPanel.getByText(/Événement Bêta :/).count(),0,`${browserName} an excluded event contributes no displayed points or target result`);
   assert.equal(await strategyPanel.getByText(/Récompense.*Événement Bêta/).count(),0,`${browserName} an excluded event contributes no tier reward`);
+  assert.equal(await strategyPanel.getByText(/Dépenses réservées une fois pour toute la stratégie : 1 Composant d’équipement/).count(),1,
+    `${browserName} excluding an event does not duplicate its shared upgrade expenditure`);
   assert.equal(await betaTarget.inputValue(),"off",`${browserName} the excluded target remains off after the optimizer recalculates`);
   await strategyPanel.locator("select[aria-label='Critère de classement des stratégies']").selectOption("gold");
   assert.equal(await betaTarget.inputValue(),"off",`${browserName} changing the ranking criterion preserves an excluded event`);
@@ -613,6 +615,21 @@ try{
   assert.equal(await strategyPanel.locator(".strategy-card").count(),0,`${browserName} excluding all events produces no strategy gains or expenses`);
   await alphaTarget.selectOption("1");
   await strategyPanel.locator(".strategy-card").first().waitFor();
+  await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator("#event-list-view").waitFor({state:"visible"});
+  await page.locator('button[data-action="skip"][data-event-id="optimizer-beta"]').click();
+  await page.getByRole("tab",{name:"Planifier"}).click();
+  assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").count(),0,
+    `${browserName} an event ignored in the planner is excluded from optimizer targets`);
+  assert.equal(await strategyPanel.getByText(/Événement Bêta :/).count(),0,`${browserName} an ignored event adds no optimizer gains`);
+  await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator(".skipped-wrap summary").click();
+  await page.locator("#skipped-list").getByText("Événement Bêta",{exact:true}).waitFor();
+  await page.locator('#skipped-list button[data-action="restore"][data-event-id="optimizer-beta"]').click();
+  await page.getByRole("tab",{name:"Planifier"}).click();
+  assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").inputValue(),"off",
+    `${browserName} restoring an ignored event does not override its explicit excluded target`);
 
   currentNamespace="1".repeat(64);
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"1".repeat(64)));
