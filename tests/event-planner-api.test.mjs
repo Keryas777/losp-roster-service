@@ -346,6 +346,35 @@ test("nested event details are unwrapped only after selecting the event",async()
   assert.deepEqual((await response.json()).data,event);assert.equal(f.calls.length,1);
 });
 
+test("English and French detailed event responses use isolated cache entries",async()=>{
+  const f=setup(url=>Response.json({data:{...event,name:new URL(url).searchParams.get("lang")==="en"?"Official English":"Nom français"},meta:{asOf:"detail-v1"}}));
+  for(const [lang,name] of [["en","Official English"],["fr","Nom français"]]){
+    const path=`/admin/api/event-planner?resource=detail&eventId=event-1&lang=${lang}`;
+    const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
+    assert.equal(first.status,200);assert.equal((await first.json()).data.name,name);
+    const cached=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
+    assert.equal((await cached.json()).cache.hit,true);
+  }
+  assert.equal(f.calls.length,2);
+});
+
+test("owner diagnostics expose inventory coverage without personal item IDs or quantities",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);
+    if(parsed.pathname==="/player/v1/inventory")return payload([{item:"PRIVATE_COMPONENT_123",quantity:987654}],{perPage:100,perTotal:1});
+    if(parsed.pathname==="/player/v1/roster")return payload([char("PrivateCharacter")],{perPage:1,perTotal:1});
+    throw Error("unexpected upstream request");
+  });
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,10_000);
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE"),f.env,accessFetcher,10_001);
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,10_002);
+  const body=await response.json(),serialized=JSON.stringify(body);
+  assert.equal(response.status,200);assert.equal(body.inventories[0].rowCount,1);
+  assert.equal(body.inventories[0].totalVerified,true);assert.equal(body.inventories[2].status,"session-only-not-in-cache");
+  assert.doesNotMatch(serialized,/PRIVATE_COMPONENT_123|987654|PrivateCharacter/);
+  assert.equal(f.calls.length,2);
+});
+
 test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async()=>{
   let call=0;
   const f=setup(url=>{
