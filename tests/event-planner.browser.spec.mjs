@@ -86,7 +86,7 @@ const commandFeederFr={
   }
 };
 
-const calendarEvent={...enEvent,cardArt:art,popupArt:art};
+const calendarEvent={...enEvent,name:"Événement de test",cardArt:art,popupArt:art};
 const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
 const campaignDetail={...campaign,details:"Une mission événementielle à suivre.",episodic:{...campaign.episodic,

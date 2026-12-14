@@ -712,8 +712,8 @@ function loadPersonalDetail(id){
   if(!state.detailRequestIds.has(key)&&state.detailRequestIds.size>=DETAIL_BUDGET_MAX)
     return Promise.resolve({fr:listed,detailLimitReached:true});
   state.detailRequestIds.add(key);saveDetailBudget();
-  const task=Promise.all([personalApi({resource:"detail",eventId:key,lang:"en"}),
-    personalApi({resource:"detail",eventId:key,lang:"fr"})]).then(([english,french])=>{
+  const task=personalApi({resource:"detail",eventId:key,lang:"en"}).then(english=>
+    personalApi({resource:"detail",eventId:key,lang:"fr"}).then(french=>[english,french])).then(([english,french])=>{
     const pair={en:english.error?getEvent(key,"en"):english.data,
       fr:french.error?listed:french.data,...(english.error||french.error?{error:english.error||french.error}:{})};
     state.details.set(key,pair);
