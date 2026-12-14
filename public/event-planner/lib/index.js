@@ -7,6 +7,8 @@ export { parseQuantity } from './quantity.js';
 export { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, splitCommandCenterRewards, summarizeFeederProgress } from './command-center.js';
 export { buildCombatPlan, mergeCombatRewards } from './combat-plan.js';
 export { normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations } from './shared-upgrades.js';
+export { buildStrategicOptimization, missingStrategicPrerequisiteLevers } from './strategy-model.js';
+export { optimizeStrategicPlan } from './strategy-optimizer.js';
 export { buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId } from './iso-crystals.js';
 
 // Hypothèses de jeu non confirmées (MSF.md §7.8), remontées en codes dans les réponses

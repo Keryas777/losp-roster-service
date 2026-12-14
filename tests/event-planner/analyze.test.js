@@ -144,6 +144,19 @@ test("official ability objectives create costable levers only when the current a
     roster:[{...roster[0],level:90}],characters,now:1_900_000_000});
   assert.equal(missingRank.levers.some(lever=>lever.kind==="ability"),false);
 });
+test("optimization candidates include every eligible roster character while legacy recommendations stay capped",()=>{
+  const upgrades=event({points:0,completedTier:0,claimableTiers:[]},0);
+  upgrades.milestone.scoring.methods=[{description:"Upgrade any character to Gear Tier 21",points:10}];
+  const entries=Array.from({length:6},(_,index)=>({id:`Character${index}`,nameEn:`Character ${index}`,nameFr:`Personnage ${index}`,traits:[]}));
+  const rosterRows=entries.map((character,index)=>({id:character.id,gearTier:20-index%2,level:90,activeYellow:7}));
+  const result=analyzeMilestoneEvent({eventEn:upgrades,eventFr:upgrades,roster:rosterRows,characters:entries,now:1_900_000_000});
+  assert.equal(result.levers.filter(lever=>lever.kind==="gearTier").length,1,
+    "the existing concise plan continues to show its best single recommendation");
+  assert.equal(result.strategyLevers.filter(lever=>lever.kind==="gearTier").length,6,
+    "the optimizer receives the alternative character upgrades needed to compare combinations");
+  assert.ok(result.strategyLevers.some(lever=>lever.character.id==="Character0"&&lever.from===20));
+  assert.ok(result.strategyLevers.some(lever=>lever.character.id==="Character1"&&lever.from===19));
+});
 test("a known star upgrade creates a costable lever only when it unlocks the named fight",()=>{
   const gated=event({points:0,completedTier:0,claimableTiers:[]},0);
   gated.milestone.scoring.cappedScorings=[
