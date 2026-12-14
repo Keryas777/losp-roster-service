@@ -42,7 +42,10 @@ const optimizerEvent=(id,name,localized=false)=>({
       :"Upgrade any character to Gear Tier 21",points:10}],cappedScorings:[]},
     brackets:[{id:"default",objective:{
       progress:{points:0,goal:10,completedTier:0,goalTier:1,claimableTiers:[]},
-      tiers:{1:{goal:10,rewards:{allOf:[{item:{id:"OPTIMIZER_REWARD",name:"Récompense de test"},quantity:1}]}}}
+      tiers:{
+        1:{goal:10,rewards:{allOf:[{item:{id:`OPTIMIZER_REWARD_${id}`,name:`Récompense ${name}`},quantity:1}]}},
+        2:{goal:20,rewards:{allOf:[{item:{id:`OPTIMIZER_REWARD_2_${id}`,name:`Récompense supérieure ${name}`},quantity:1}]}}
+      }
     }}]
   }
 });
@@ -128,11 +131,13 @@ let failRoster=false;
 let currentNamespace="a".repeat(64),currentConnected=true;
 let xpFixtureEnabled=false;
 let optimizerFixtureEnabled=false;
+let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
-  if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/release-optimizer-costs"){holdOptimizerCostResponse=false;releaseOptimizerCostResponse?.();releaseOptimizerCostResponse=null;res.writeHead(204);res.end();return;}
   if(pathname.startsWith("/admin/api/event-planner")){
     const params=new URL(req.url,"http://localhost").searchParams,resource=params.get("resource");
     if(resource==="upgrade-costs")upgradeCostCalls.push({targets:params.get("targets")});
@@ -159,6 +164,8 @@ const server=createServer(async(req,res)=>{
       optimizerFixtureEnabled?optimizerEventsFr.find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?xpEventFr:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
+    if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
+      await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
   }
   let path=pathname;
@@ -585,6 +592,50 @@ try{
   assert.equal(upgradeCostCalls.length,costCallsBeforeStrategicPlan+1,`${browserName} requests the common official upgrade cost once for two active events`);
   assert.equal(await strategyPanel.locator(".strategy-card").count(),1,`${browserName} presents the shared known-cost plan as one strategy`);
   await checkMobileWidths("Optimisation multi-événements");
+
+  const alphaTarget=strategyPanel.locator("select[aria-label='Palier cible · Événement Alpha']");
+  const betaTarget=strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']");
+  await betaTarget.selectOption("off");
+  await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
+  assert.equal(await strategyPanel.getByText(/Événement Bêta :/).count(),0,`${browserName} an excluded event contributes no displayed points or target result`);
+  assert.equal(await strategyPanel.getByText(/Récompense.*Événement Bêta/).count(),0,`${browserName} an excluded event contributes no tier reward`);
+  assert.equal(await betaTarget.inputValue(),"off",`${browserName} the excluded target remains off after the optimizer recalculates`);
+  await strategyPanel.locator("select[aria-label='Critère de classement des stratégies']").selectOption("gold");
+  assert.equal(await betaTarget.inputValue(),"off",`${browserName} changing the ranking criterion preserves an excluded event`);
+  await betaTarget.selectOption("2");
+  await strategyPanel.getByText(/Événement Bêta : 0 → 10 pts .*cible non atteinte/).waitFor();
+  assert.equal(await betaTarget.inputValue(),"2",`${browserName} an excluded event can be re-included at its chosen tier`);
+  await alphaTarget.selectOption("off");
+  await betaTarget.selectOption("off");
+  await strategyPanel.getByText("Choisis au moins un palier cible.",{exact:true}).waitFor();
+  assert.equal(await alphaTarget.inputValue(),"off",`${browserName} the first event can remain excluded when all events are excluded`);
+  assert.equal(await betaTarget.inputValue(),"off",`${browserName} every event can be excluded without implicit re-selection`);
+  assert.equal(await strategyPanel.locator(".strategy-card").count(),0,`${browserName} excluding all events produces no strategy gains or expenses`);
+  await alphaTarget.selectOption("1");
+  await strategyPanel.locator(".strategy-card").first().waitFor();
+
+  currentNamespace="1".repeat(64);
+  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"1".repeat(64)));
+  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true&holdCosts=true"));
+  const costCallsBeforeAsyncSelection=upgradeCostCalls.length;
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"domcontentloaded"});
+  await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  const pendingStrategyPanel=page.locator(".strategic-optimizer");
+  const pendingAlpha=pendingStrategyPanel.locator("select[aria-label='Palier cible · Événement Alpha']");
+  const pendingBeta=pendingStrategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']");
+  await pendingStrategyPanel.getByText(/Vérification des coûts officiels archivés/).waitFor();
+  await pendingBeta.selectOption("2");
+  await pendingStrategyPanel.locator("select[aria-label='Critère de classement des stratégies']").selectOption("gold");
+  assert.equal(await pendingAlpha.inputValue(),"1",`${browserName} an async cost read preserves the first selected tier`);
+  assert.equal(await pendingBeta.inputValue(),"2",`${browserName} an async cost read preserves the second selected tier`);
+  await page.evaluate(async()=>fetch("/__test/release-optimizer-costs"));
+  await pendingStrategyPanel.locator(".strategy-card").first().waitFor();
+  assert.equal(await pendingAlpha.inputValue(),"1",`${browserName} completed async costs preserve the first selected tier`);
+  assert.equal(await pendingBeta.inputValue(),"2",`${browserName} completed async costs preserve the second selected tier`);
+  assert.equal(await pendingStrategyPanel.locator("select[aria-label='Critère de classement des stratégies']").inputValue(),"gold",
+    `${browserName} completed async costs preserve the selected ranking criterion`);
+  assert.equal(upgradeCostCalls.length,costCallsBeforeAsyncSelection+1,`${browserName} the held async cost read is not duplicated during recalculation`);
 
   optimizerFixtureEnabled=false;currentNamespace="e".repeat(64);xpFixtureEnabled=true;
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
