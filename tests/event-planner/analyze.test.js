@@ -18,6 +18,22 @@ test("Maddoxx analysis uses confirmed progress, roster requirements, completed g
   assert.equal(result.plan.secure.tier,1);
 });
 
+test("English and French event details match objective and scoring rows by structured IDs",()=>{
+  const en=event({points:0,completedTier:0,claimableTiers:[]},0);
+  en.milestone.brackets=[{id:"default",objective:{id:"objective-main",progress:{points:0,completedTier:0,claimableTiers:[]},
+    tiers:{1:{goal:10},2:{goal:20}}}}];
+  en.milestone.scoring.cappedScorings=[{id:"login",cap:5,soFar:0,methods:[{description:"Daily Login",points:2}]},
+    {id:"spend",cap:5,soFar:0,methods:[{description:"Spend Gold",points:1}]}];
+  const fr=structuredClone(en);
+  fr.milestone.brackets=[{id:"other",objective:{tiers:{1:{goal:999}}}},
+    {id:"default",objective:{id:"objective-main",progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{1:{goal:10,rewards:[]},2:{goal:20,rewards:[]}}}}];
+  fr.milestone.scoring.cappedScorings=[{id:"spend",cap:5,methods:[{description:"Dépense"}]},
+    {id:"login",cap:5,methods:[{description:"Connexion quotidienne"}]}];
+  const result=analyzeMilestoneEvent({eventEn:en,eventFr:fr,roster,characters,now:1_900_000_000});
+  assert.equal(result.actions.find(action=>action.labelEn==="Daily Login").label,"Connexion quotidienne");
+  assert.deepEqual(result.tiers.map(tier=>tier.goal),[10,20]);
+});
+
 test("missing personal progress and capped counters remain unknown, never zero or completed",()=>{
   const result=analyzeMilestoneEvent({eventEn:event(undefined,undefined),eventFr:event(undefined,undefined),roster,characters,now:1_900_000_000});
   assert.equal(result.supported,true);

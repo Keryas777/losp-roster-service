@@ -78,23 +78,28 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
       roster:{status:rosterResult.ok?"available":roster.error||"unavailable",
         retrievedAt:roster.retrievedAt||null,expiresAt:roster.cache?.expiresAt||null,
         characterCount:Array.isArray(roster.data)?roster.data.length:0},
-      inventories:[{itemType:"CONSUMABLE",status:consumableResult.ok?"available":consumable.error||"unavailable",
-        retrievedAt:consumable.retrievedAt||null,rows:Array.isArray(consumable.data)?consumable.data.map(row=>({
-          id:typeof row?.item==="string"?row.item:typeof row?.item?.id==="string"?row.item.id:
-            typeof row?.id==="string"?row.id:null,quantity:row?.quantity??null
-        })).filter(row=>row.id):[]},
-      {itemType:"ISOITEM",status:isoResult.ok?"available":iso.error||"unavailable",
-        retrievedAt:iso.retrievedAt||null,rows:Array.isArray(iso.data)?iso.data.map(row=>({
-          id:typeof row?.item==="string"?row.item:typeof row?.item?.id==="string"?row.item.id:
-            typeof row?.id==="string"?row.id:null,quantity:row?.quantity??null
-        })).filter(row=>row.id):[]}]}));
+      inventories:[
+        {itemType:"CONSUMABLE",status:consumableResult.ok?"available":consumable.error||"unavailable",
+          retrievedAt:consumable.retrievedAt||null,reason:consumable.error||null,
+          pages:consumable.upstream?.pages??null,total:consumable.upstream?.total??null,
+          totalVerified:consumable.upstream?.totalVerified===true,calls:consumable.upstream?.calls??0,
+          rowCount:Array.isArray(consumable.data)?consumable.data.length:0},
+        {itemType:"ISOITEM",status:isoResult.ok?"available":iso.error||"unavailable",
+          retrievedAt:iso.retrievedAt||null,reason:iso.error||null,
+          pages:iso.upstream?.pages??null,total:iso.upstream?.total??null,
+          totalVerified:iso.upstream?.totalVerified===true,calls:iso.upstream?.calls??0,
+          rowCount:Array.isArray(iso.data)?iso.data.length:0},
+        {itemType:"SHARD",status:"session-only-not-in-cache",retrievedAt:null,reason:null,
+          pages:null,total:null,totalVerified:false,calls:0,rowCount:null}
+      ]}));
   }
   const lang=url.searchParams.get("lang")||"fr";
   const eventId=url.searchParams.get("eventId");
   const itemType=url.searchParams.get("itemType");
   const refresh=url.searchParams.get("refresh")==="1";
   if((resource==="events"&&!['en','fr'].includes(lang))||
-    (["detail","roster","inventory"].includes(resource)&&lang!=="fr"))return json({error:"invalid-request"},400);
+    (["detail"].includes(resource)&&!['en','fr'].includes(lang))||
+    (["roster","inventory"].includes(resource)&&lang!=="fr"))return json({error:"invalid-request"},400);
   if(resource==="detail"&&(!eventId||!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)))return json({error:"invalid-request"},400);
   if(resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(itemType))return json({error:"invalid-request"},400);
   if(url.searchParams.has("refresh")&&!refresh)return json({error:"invalid-request"},400);

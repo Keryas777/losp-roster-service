@@ -29,15 +29,19 @@ export async function readPlannerEnglishCharacterNames(bucket,now=Date.now()){
       return json({status:"unavailable",reason:"inconsistent-character-pagination",page},503);
     pages.push(source);
   }
-  const names=new Map();
+  const names=new Map(),ids=new Set();let unresolvedNameCount=0;
   for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
     const expected=Math.min(PAGE_SIZE,total-pageIndex*PAGE_SIZE);
     const rows=pages[pageIndex].payload;
     if(rows.length!==expected)return json({status:"unavailable",reason:"incomplete-character-page",page:pageIndex+1},503);
     for(const row of rows){
-      if(typeof row?.id!=="string"||! /^[A-Za-z0-9:_-]{1,120}$/.test(row.id)||
-         typeof row?.name!=="string"||!row.name.trim()||names.has(row.id))
+      if(typeof row?.id!=="string"||! /^[A-Za-z0-9:_-]{1,120}$/.test(row.id)||ids.has(row.id))
         return json({status:"unavailable",reason:"invalid-character-name",page:pageIndex+1},503);
+      ids.add(row.id);
+      if(typeof row?.name!=="string"||!row.name.trim()){
+        unresolvedNameCount++;
+        continue;
+      }
       const character={nameEn:row.name.trim()};
       const firstStarItem=Array.isArray(row.starItems)?row.starItems[0]:null;
       const shardItemId=typeof firstStarItem==="string"?firstStarItem:firstStarItem?.id??firstStarItem?.item?.id;
@@ -46,9 +50,9 @@ export async function readPlannerEnglishCharacterNames(bucket,now=Date.now()){
       names.set(row.id,character);
     }
   }
-  if(names.size!==total)return json({status:"unavailable",reason:"incomplete-character-catalog"},503);
+  if(ids.size!==total)return json({status:"unavailable",reason:"incomplete-character-catalog"},503);
   return json({status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date(now).toISOString(),
-    total,characters:[...names].map(([id,character])=>({id,...character}))});
+    total,covered:names.size,unresolvedNameCount,characters:[...names].map(([id,character])=>({id,...character}))});
 }
 
 export const eventPlannerCharacterNameInternals={pagePath};

@@ -250,7 +250,8 @@ test("inventory remains optional; missing inventory scope does not block the per
   const diagnostics=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,1002);
   const report=await diagnostics.json();
   assert.equal(diagnostics.status,200);assert.equal(report.roster.status,"available");
-  assert.deepEqual(report.inventories.map(row=>row.status),["scope-insufficient","scope-insufficient"]);
+  assert.deepEqual(report.inventories.map(row=>row.status),["scope-insufficient","scope-insufficient","session-only-not-in-cache"]);
+  assert.ok(report.inventories.every(row=>!Object.hasOwn(row,"rows")));
   assert.equal(f.calls.length,1);
 });
 
@@ -259,7 +260,7 @@ test("roster and event language/query parameters are validated before provider a
   for(const path of [
     "/admin/api/event-planner?resource=roster&lang=none",
     "/admin/api/event-planner?resource=events&lang=de",
-    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=en",
+    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=de",
     "/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=en",
     "/admin/api/event-planner?resource=roster&refresh=yes",
     "/admin/api/event-planner?resource=roster&extra=x"
@@ -298,6 +299,17 @@ test("event list follows provider pagination and caches the result",async()=>{
   assert.equal((await first.json()).data.length,3);
   const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_001);
   assert.equal((await second.json()).cache.hit,true);assert.equal(f.calls.length,2);
+});
+
+test("paginated provider responses fail closed when a short page contradicts the reported total",async()=>{
+  const f=setup(()=>payload([{...event,id:"event-0"}],{page:1,perPage:2,perTotal:3}));
+  const originalWarn=console.warn;console.warn=()=>{};
+  try{
+    const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_000);
+    const body=await response.json();
+    assert.equal(response.status,502);assert.equal(body.error,"incomplete-pagination");
+    assert.equal(body.diagnostic.error,"incomplete-pagination");assert.equal(body.diagnostic.page,1);
+  }finally{console.warn=originalWarn;}
 });
 
 test("English and French event lists use isolated language caches",async()=>{
@@ -344,10 +356,12 @@ test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async
   });
   const path="/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=fr";
   const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
-  assert.equal((await first.json()).data[0].quantity,0);
+  const firstBody=await first.json();assert.equal(firstBody.data[0].quantity,0);
+  assert.deepEqual({pages:firstBody.upstream.pages,total:firstBody.upstream.total,totalVerified:firstBody.upstream.totalVerified},
+    {pages:1,total:1,totalVerified:true});
   const second=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
   const body=await second.json();assert.equal(second.status,200);assert.equal(body.data[0].item,"SC");
-  assert.equal(body.upstream.unchanged,true);assert.equal(call,2);
+  assert.equal(body.upstream.unchanged,true);assert.equal(body.upstream.pages,1);assert.equal(call,2);
   const bad=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=PLAYER"),f.env);
   assert.equal(bad.status,400);assert.equal(call,2);
 });

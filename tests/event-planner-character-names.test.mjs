@@ -52,12 +52,33 @@ test("a missing archived page does not return a partial English-name catalog",as
   assert.equal(body.reason,"archive-miss");assert.equal(body.page,2);
 });
 
-test("duplicate IDs and incomplete official names fail closed",async()=>{
+test("duplicate IDs fail closed while official unnamed non-player rows do not discard valid names",async()=>{
   const duplicate=archive([[1,{data:[{id:"Same",name:"One"},{id:"Same",name:"Two"}],
     meta:{page:1,perPage:100,perTotal:2}}]]);
-  const invalid=archive([[1,{data:[{id:"Hero",name:"  "}],meta:{page:1,perPage:100,perTotal:1}}]]);
+  const partial=archive([[1,{data:[{id:"Hero",name:"Hero"},{id:"MysteryMan",starItems:[{id:"SHARD_MYSTERYMAN"}]}],
+    meta:{page:1,perPage:100,perTotal:2}}]]);
   const duplicateResponse=await readPlannerEnglishCharacterNames(duplicate.bucket,now);
-  const invalidResponse=await readPlannerEnglishCharacterNames(invalid.bucket,now);
+  const partialResponse=await readPlannerEnglishCharacterNames(partial.bucket,now);
   assert.equal(duplicateResponse.status,503);
-  assert.equal(invalidResponse.status,503);
+  const body=await partialResponse.json();
+  assert.equal(partialResponse.status,200);assert.equal(body.status,"ok");
+  assert.equal(body.total,2);assert.equal(body.covered,1);assert.equal(body.unresolvedNameCount,1);
+  assert.deepEqual(body.characters,[{id:"Hero",nameEn:"Hero"}]);
+});
+
+test("the production-shaped 539-row catalog preserves all named playable examples across six pages",async()=>{
+  const wanted=new Map([["Bastion","Bastion"],["MoleMan","Mole Man"],["MODOK","M.O.D.O.K."],
+    ["Doom","Doctor Doom"],["KangTheConqueror","Kang the Conqueror"],
+    ["MrFantasticMCU","Mister Fantastic (MCU)"],["InvisibleWomanMCU","Invisible Woman (MCU)"],
+    ["FranklinRichards","Franklin Richards"],["Thor","Thor"]]);
+  const missingIds=["Groot_Props","RocketRaccoon_BBMinn","RocketRaccoon_Props","Punisher_Iso8NUE","MysteryMan"];
+  const all=Array.from({length:539},(_,index)=>({id:"CatalogEntry"+index,name:"Official name "+index}));
+  [...wanted].forEach(([id,name],index)=>{all[index]={id,name};});
+  missingIds.forEach((id,index)=>{all[all.length-1-index]={id};});
+  const pages=[];for(let page=1;page<=6;page++)pages.push([page,{data:all.slice((page-1)*100,page*100),meta:{page,perPage:100,perTotal:539}}]);
+  const source=archive(pages),response=await readPlannerEnglishCharacterNames(source.bucket,now),body=await response.json();
+  assert.equal(response.status,200);assert.equal(body.total,539);assert.equal(body.covered,534);
+  assert.equal(body.unresolvedNameCount,5);assert.equal(body.characters.length,534);
+  for(const [id,name] of wanted)assert.equal(body.characters.find(row=>row.id===id)?.nameEn,name);
+  assert.equal(source.reads.length,18);
 });

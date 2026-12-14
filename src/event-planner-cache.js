@@ -81,7 +81,7 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
     calls.push({path,status:reply.status});
     if(reply.error)return {error:reply.error,status:reply.status,calls:calls.length,
       diagnostic:reply.diagnostic?{...reply.diagnostic,page}:undefined};
-    if(reply.unchanged)return {unchanged:true,calls:calls.length,asOf:params.since??null};
+    if(reply.unchanged)return {unchanged:true,calls:calls.length,pages:null,total:null,totalVerified:false,asOf:params.since??null};
     const pageData=unwrap(reply.data,"array");
     if(!pageData)return {error:"invalid-provider-response",status:reply.status,calls:calls.length,
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"invalid-provider-response")};
@@ -105,13 +105,17 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
       asOf=meta.asOf;
     }
     rows.push(...pageData.data);
-    if(expected!==null&&rows.length===expected)return {data:rows,calls:calls.length,asOf};
+    if(expected!==null&&rows.length===expected)return {data:rows,calls:calls.length,pages:page,total:expected,totalVerified:true,asOf};
     if(expected!==null&&rows.length>expected)return {error:"inconsistent-total",status:reply.status,calls:calls.length,
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-total")};
-    if(pageData.data.length<pageSize)return {data:rows,calls:calls.length,asOf};
+    if(pageData.data.length<pageSize){
+      if(expected!==null&&rows.length<expected)return {error:"incomplete-pagination",status:reply.status,calls:calls.length,
+        diagnostic:{...providerDiagnostic(path,requestParams,reply.status,"incomplete-pagination"),page}};
+      return {data:rows,calls:calls.length,pages:page,total:expected??rows.length,totalVerified:expected!==null,asOf};
+    }
   }
   return {error:"page-budget-exceeded",calls:calls.length,
-    diagnostic:providerDiagnostic(path,{...params,page:maxPages},null,"page-budget-exceeded")};
+    pages:maxPages,diagnostic:providerDiagnostic(path,{...params,page:maxPages},null,"page-budget-exceeded")};
 }
 
 async function loadResource(input,fetchImpl){
@@ -128,7 +132,8 @@ async function loadResource(input,fetchImpl){
   if(resource==="events"){
     const result=await fetchPaged(input.token,"/player/v1/events",{lang},fetchImpl,8);
     if(result.error)return result;
-    return {data:result.data,calls:result.calls,asOf:result.asOf};
+    return {data:result.data,calls:result.calls,pages:result.pages,total:result.total,
+      totalVerified:result.totalVerified,asOf:result.asOf};
   }
   if(resource==="detail"){
     const result=await providerGet(input.token,"/player/v1/events/"+encodeURIComponent(eventId),{lang,objRewards:"full"},fetchImpl);
@@ -143,9 +148,12 @@ async function loadResource(input,fetchImpl){
     if(result.error)return result;
     if(result.unchanged){
       if(!Array.isArray(input.previous?.data))return {error:"invalid-provider-response",status:344,calls:result.calls};
-      return {data:input.previous.data,calls:result.calls,asOf:previousAsOf,unchanged:true};
+      return {data:input.previous.data,calls:result.calls,pages:input.previous.upstream?.pages??null,
+        total:input.previous.upstream?.total??null,totalVerified:input.previous.upstream?.totalVerified===true,
+        asOf:previousAsOf,unchanged:true};
     }
-    return {data:result.data,calls:result.calls,asOf:result.asOf};
+    return {data:result.data,calls:result.calls,pages:result.pages,total:result.total,
+      totalVerified:result.totalVerified,asOf:result.asOf};
   }
   return {error:"invalid-request",status:400};
 }
@@ -189,7 +197,8 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   let input;try{input=await request.json();}catch{return json({error:"invalid-request"},400);}
   if(!object(input)||typeof input.token!=="string"||!input.token||!requiredScope[input.resource]||
     (input.resource==="events"&&!['en','fr'].includes(input.lang))||
-    (['detail','inventory'].includes(input.resource)&&input.lang!=="fr")||
+    (input.resource==="detail"&&!['en','fr'].includes(input.lang))||
+    (input.resource==="inventory"&&input.lang!=="fr")||
     input.resource==="detail"&&!/^[A-Za-z0-9_-]{1,128}$/.test(input.eventId||"")||
     input.resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(input.itemType)||
     typeof input.refresh!=="boolean"||
@@ -198,7 +207,7 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   // SHARD inventory is read only for this request. It contains personal
   // character resources, so never read or write it in Durable Object storage.
   const ephemeralInventory=input.resource==="inventory"&&input.itemType==="SHARD";
-  const suffix=input.resource==="detail"?input.eventId:input.resource==="inventory"?input.itemType:
+  const suffix=input.resource==="detail"?input.eventId+":"+input.lang:input.resource==="inventory"?input.itemType:
     input.resource==="events"?input.lang:"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
   this.inflight??=new Map();
@@ -227,7 +236,8 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
       ...(input.eventId?{eventId:input.eventId}:{}),...(input.itemType?{itemType:input.itemType}:{}),
       retrievedAt:new Date(now).toISOString(),cache:ephemeralInventory?{hit:false,persisted:false}:
         {hit:false,expiresAt:new Date(expiresAt).toISOString()},
-      upstream:{calls:loaded.calls,asOf:loaded.asOf??null,...(loaded.unchanged?{unchanged:true}:{})},data:loaded.data};
+      upstream:{calls:loaded.calls,pages:loaded.pages??null,total:loaded.total??null,
+        totalVerified:loaded.totalVerified===true,asOf:loaded.asOf??null,...(loaded.unchanged?{unchanged:true}:{})},data:loaded.data};
     if(!ephemeralInventory){
       try{await this.ctx.storage.put(slot,{expiresAt,response});}
       catch{return json({error:"cache-write-failed",calls:loaded.calls||0},503);}
