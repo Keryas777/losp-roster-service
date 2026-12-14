@@ -72,9 +72,24 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
         Promise.resolve({ok:false,body:{error:"scope-insufficient"}})
     ]);
     const roster=rosterResult.body,consumable=consumableResult.body,iso=isoResult.body;
+    let trainingCosts={status:"unavailable",checks:[]};
+    try{
+      const sample=await readPlannerUpgradeCosts(env.CAPTAIN_BUCKET,[
+        {kind:"level",id:"diagnostic-character",from:109,to:110},
+        {kind:"level",id:"diagnostic-character",from:95,to:100}
+      ],now);
+      const result=await sample.json();
+      trainingCosts={status:result.status||"unavailable",checks:(result.results||[]).map(row=>({
+        from:row.from,to:row.to,status:row.status,reason:row.reason||null,
+        costQuality:row.costQuality||null,costScope:row.costScope||null,
+        storedAt:row.storedAt||null,checkedAt:row.checkedAt||null,
+        materialCount:Array.isArray(row.costs)?row.costs.length:null
+      }))};
+    }catch{}
     const oauthObservation=safeOAuthObservation(grant.oauthObservation)||
       await readOAuthObservationCookie(request,env);
     return clearOAuthObservationCookie(json({status:"ok",resource,oauthObservation,
+      trainingCosts,
       roster:{status:rosterResult.ok?"available":roster.error||"unavailable",
         retrievedAt:roster.retrievedAt||null,expiresAt:roster.cache?.expiresAt||null,
         characterCount:Array.isArray(roster.data)?roster.data.length:0},

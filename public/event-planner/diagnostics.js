@@ -55,6 +55,20 @@ function renderInventories(inventories){
     target.append(section);
   }
 }
+function renderTrainingCosts(source){
+  const target=$("inventory"),section=el("section","admin-diag-inventory");
+  section.append(el("h3","","Vérification des coûts officiels d’entraînement"));
+  for(const item of source?.checks||[]){
+    const row=el("div","diag-row");
+    row.append(el("span","",`Niveau ${item.from} → ${item.to}`),el("strong","",item.status||"indisponible"));
+    section.append(row);
+    section.append(el("p","muted",item.status==="known"?
+      `${item.costQuality||"coût vérifié"} · ${item.materialCount} matériaux · objet stocké ${date(item.storedAt)} · vérifié ${date(item.checkedAt)}.`:
+      `Motif technique : ${item.reason||"inconnu"}.`));
+  }
+  if(!(source?.checks||[]).length)section.append(el("p","muted","Les sources XP n’ont pas pu être vérifiées."));
+  target.append(section);
+}
 async function renderCatalog(){
   const target=$("catalog");target.replaceChildren();
   try{
@@ -72,7 +86,7 @@ async function load(){
     const body=await response.json();
     if(!response.ok||body.status!=="ok")throw Error("diagnostics-unavailable");
     renderRoster(body.roster);renderOAuthObservation(body.oauthObservation);
-    renderInventories(body.inventories);await renderCatalog();
+    renderInventories(body.inventories);renderTrainingCosts(body.trainingCosts);await renderCatalog();
     $("status").textContent="Diagnostic terminé. Cette page ne relit pas le roster auprès de Scopely.";
   }catch{$("status").textContent="Les diagnostics ne sont pas disponibles. Vérifie la session administrateur et le compte MSF connecté.";}
 }

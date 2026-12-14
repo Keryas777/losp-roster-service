@@ -31,7 +31,7 @@ async function readVerifiedGameObject(bucket,path,now){
     new RegExp("^"+GAME_ARCHIVE_ROOT+"diff/runs/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/objects/([0-9a-f]{64})\\.json$","i"));
   if(pointer?.version!==2||pointer.path!==path||!SHA.test(pointer.sha256||"")||
      !SHA.test(pointer.observedSha256||"")||!run||
-     !Number.isFinite(storedAt)||storedAt>now+300000||now-storedAt>=MAX_AGE||
+     !Number.isFinite(storedAt)||storedAt>now+300000||
      !Number.isFinite(checkedAt)||checkedAt>now+300000||now-checkedAt>=MAX_AGE||
      !objectMatch||objectMatch[2]!==pointer.sha256||
      !new RegExp("^"+GAME_ARCHIVE_ROOT.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+
@@ -64,7 +64,7 @@ async function readVerifiedGameObject(bucket,path,now){
   if(!payload||typeof payload!=="object"||Array.isArray(payload)||
      payload.data===undefined||payload.data===null||typeof payload.data!=="object")
     return {status:"unavailable",reason:"invalid-game-data"};
-  return {status:"available",payload:payload.data,meta:payload.meta||null,storedAt:pointer.storedAt};
+  return {status:"available",payload:payload.data,meta:payload.meta||null,storedAt:pointer.storedAt,checkedAt:pointer.checkedAt};
 }
 
 function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
@@ -294,7 +294,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         continue;
       }
       results.push({...base,...iso8AbilityCosts(isoSource.payload,target.classId,target.from,target.to),
-        storedAt:isoSource.storedAt});
+        storedAt:isoSource.storedAt,checkedAt:isoSource.checkedAt});
       continue;
     }
     if(kind==="level"||kind==="yellowStars"||kind==="ability"||kind==="isoMatrix"){
@@ -310,10 +310,11 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         kind==="ability"?abilityUpgradeCosts(loaded[1].payload,loaded[0].payload,target.ability,target.from,target.to,target.characterLevel):
         iso8MatrixCosts(loaded[1].payload,loaded[0].payload,target.from,target.to,target.characterLevel);
       const storedAt=loaded.reduce((latest,item)=>!latest||Date.parse(item.storedAt)>Date.parse(latest)?item.storedAt:latest,null);
+      const checkedAt=loaded.reduce((latest,item)=>!latest||Date.parse(item.checkedAt)>Date.parse(latest)?item.checkedAt:latest,null);
       const characterSource=kind==="yellowStars"?sources.get(characterUpgradePath(target.id)):null;
       const shardItemId=characterSource?.status==="available"?
         officialYellowStarShardItemId(characterSource.payload):null;
-      results.push({...target,...computed,...(storedAt?{storedAt}:{}),
+      results.push({...target,...computed,...(storedAt?{storedAt}:{}),...(checkedAt?{checkedAt}:{}),
         ...(shardItemId?{yellowStarShardItemId:shardItemId,shardItemStoredAt:characterSource.storedAt}:{})});
       continue;
     }
@@ -326,7 +327,7 @@ export async function readPlannerUpgradeCosts(bucket,targets,now=Date.now()){
         continue;
       }
       results.push({id:target.id,kind,from:target.from,to:target.to,
-        ...gearTierCosts(source.payload,target.from,target.to,target.gearSlots,target.characterLevel),storedAt:source.storedAt});
+        ...gearTierCosts(source.payload,target.from,target.to,target.gearSlots,target.characterLevel),storedAt:source.storedAt,checkedAt:source.checkedAt});
     }catch{results.push({id:target.id,kind,from:target.from,to:target.to,
       status:"unknown",reason:"archive-unavailable"});}
   }

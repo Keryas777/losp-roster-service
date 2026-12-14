@@ -182,7 +182,7 @@ test("normalized direct roster reaches the Maddoxx analysis with owned-character
   assert.equal(analysis.actions[0].doablePoints,5);assert.equal(analysis.actions[0].reason,null);
 });
 
-test("same-player roster is cached in memory, diagnostics are cache-only, and explicit refresh refetches",async()=>{
+test("same-player roster is cached; diagnostics read only public XP pointers; explicit refresh refetches",async()=>{
   let call=0;
   const f=setup(()=>{call++;return payload([char("CaptainAmerica")],{perPage:1,perTotal:1,asOf:"v"+call});});
   const path="/admin/api/event-planner?resource=roster&lang=fr";
@@ -196,7 +196,7 @@ test("same-player roster is cached in memory, diagnostics are cache-only, and ex
   const refreshed=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
   const refreshedBody=await refreshed.json();assert.equal(refreshed.status,200);
   assert.equal(refreshedBody.cache.hit,false);assert.equal(refreshedBody.upstream.asOf,"v2");assert.equal(f.calls.length,2);
-  assert.deepEqual(f.r2Reads,[]);
+  assert.equal(f.r2Reads.length,2);assert.ok(f.r2Reads.every(key=>key.startsWith(GAME_ARCHIVE_ROOT+"diff/latest/")));
 });
 
 test("simultaneous roster requests share one upstream read",async()=>{
@@ -283,7 +283,8 @@ test("diagnostics expose no ID-token claims and do not refetch the roster",async
   assert.equal(body.roster.status,"cache-miss");assert.equal(body.roster.characterCount,0);
   assert.match(response.headers.getSetCookie().join(" "),/__Host-losp_oidc_observation=; Max-Age=0/);
   assert.doesNotMatch(serialized,/private-key|private-issuer|private-subject|private-client|synthetic-signature|accessToken/);
-  assert.equal(f.calls.length,0);assert.deepEqual(f.r2Reads,[]);
+  assert.equal(f.calls.length,0);assert.equal(f.r2Reads.length,2);
+  assert.ok(f.r2Reads.every(key=>key.startsWith(GAME_ARCHIVE_ROOT+"diff/latest/")));
 });
 
 test("event list follows provider pagination and caches the result",async()=>{

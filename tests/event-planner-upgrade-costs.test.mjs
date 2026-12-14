@@ -63,6 +63,17 @@ test("a differential pointer may verify an immutable object stored by an earlier
   assert.ok(source.reads.some(key=>key.includes("/runs/"+run+"/checks/")));
 });
 
+test("an older immutable cost object is accepted after a recent unchanged source check",async()=>{
+  const storedAt=new Date(now-45*86400000).toISOString(),checkedAt=new Date(now-60_000).toISOString();
+  const source=fixture(gearData,{storedAt,checkedAt});
+  const pointer=JSON.parse(source.values.get(source.pointerKey)),receipt=JSON.parse(source.values.get(source.receiptKey));
+  pointer.status="unchanged";receipt.status="unchanged";
+  source.values.set(source.pointerKey,JSON.stringify(pointer));source.values.set(source.receiptKey,JSON.stringify(receipt));
+  const response=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(row.status,"known");assert.equal(row.storedAt,storedAt);assert.equal(row.checkedAt,checkedAt);
+});
+
 test("official XP, yellow-star, ability, and ISO-matrix curves preserve units and uncertainty",async()=>{
   const official="/game/v1/upgradeData/";
   const cases=[
