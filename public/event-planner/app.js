@@ -1370,7 +1370,8 @@ function renderStrategicOptimizer(parent){
     select.setAttribute("aria-label",`Palier cible · ${row.name}`);
     const off=el("option","","Ne pas inclure");off.value="off";select.append(off);
     for(const tier of tiers){const option=el("option","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts`);option.value=String(tier.tier);select.append(option);}
-    if(!tiers.some(tier=>String(tier.tier)===String(state.strategyTargets[id])))state.strategyTargets[id]=tiers.length?String(tiers[0].tier):"off";
+    const target=String(state.strategyTargets[id]);
+    if(target!=="off"&&!tiers.some(tier=>String(tier.tier)===target))state.strategyTargets[id]=tiers.length?String(tiers[0].tier):"off";
     select.value=state.strategyTargets[id];
     select.addEventListener("change",()=>{state.strategyTargets[id]=select.value;renderPlan();});
     label.append(select);field.append(label,el("span","row-detail",`${scoreKnown?`${fmt(score)} pts`:"Score indisponible"} · ${eventTimeLabel(row.item,now)}`));targetControls.append(field);
