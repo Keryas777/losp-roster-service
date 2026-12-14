@@ -10,6 +10,7 @@ const browserName=process.env.BROWSER||"webkit";
 const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
+const art="https://assets.marvelstrikeforce.com/key_art/PlannerTest.webp";
 const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:["test_event_hub"],
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Gather cosmic seals",points:13}],cappedScorings:[
@@ -85,7 +86,6 @@ const commandFeederFr={
   }
 };
 
-const art="https://assets.marvelstrikeforce.com/key_art/PlannerTest.webp";
 const calendarEvent={...enEvent,cardArt:art,popupArt:art};
 const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
