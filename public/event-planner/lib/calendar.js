@@ -140,11 +140,11 @@ function playerCompletion(event){
   return completed===true&&hasClaims?true:completed===false?false:null;
 }
 export function currentCalendarGroups(events,eligibleEventIds=null,now=Date.now(),filter="current"){
-  const list=Array.isArray(events)?events:[],foldedFeeders=foldedCommandCenterFeederIds(list);
+  const list=(Array.isArray(events)?events:[]).filter(isCalendarEvent),foldedFeeders=foldedCommandCenterFeederIds(list);
   const selected=list.filter(event=>{
     const status=category(event,now);
     const matches=filter==="all"||(filter==="upcoming"&&status==="future")||(filter==="past"&&status==="past")||(filter==="current"&&status==="current");
-    return matches&&!foldedFeeders.has(String(event.id))&&isCalendarEvent(event)&&calendarGroup(event,list)&&
+    return matches&&!foldedFeeders.has(String(event.id))&&calendarGroup(event,list)&&
       (!eligibleEventIds||!hintsOf(event).includes("lohub_wrapper")||eligibleEventIds.has(event.id));
   });
   const current=collapseCurrentEvents(selected).map(event=>({...event,calendarStatus:category(event,now),completed:playerCompletion(event)}));
