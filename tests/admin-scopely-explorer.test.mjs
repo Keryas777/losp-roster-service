@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {SCOPELY_PLAYER_ENDPOINTS,redactScopelySecrets,handleAdminScopelyExplorer,
   handleScopelyExplorerConsent} from "../src/admin-scopely-explorer.js";
 import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
+import {listIdentifiedPlayerDirectory} from "../src/player-identity-links.js";
 import {CaptainRefreshCoordinator} from "../src/captain-refresh-coordinator.js";
 import {normalizeNumericInput,searchExplorer} from "../public/admin-scopely-explorer.js";
 
@@ -212,6 +213,28 @@ test("cache consultation does not call Scopely and expiry invalidates access",as
   const expired=fixture.addConsent("E".repeat(43),"b".repeat(64),Date.now()-1);
   const denied=await handleAdminScopelyExplorer(fixture.request(`/admin/api/scopely-explorer/access?playerRef=${expired.playerRef}`),fixture.env,fixture.fetchImpl);
   assert.equal(denied.status,403);
+});
+
+test("identified directory includes outside guests without linking by display name",async()=>{
+  const files={
+    "alliances.json":[
+      {key:"zeus",name:"Zeus",group:"losp",sourceKey:"zeus"},
+      {key:"external-alliance",name:"External Alliance",group:"guests",sourceKey:"external-alliance"}
+    ],
+    "access-groups.json":{groups:[{key:"losp"},{key:"guests"}]},
+    "joueurs.json":[{player:"Public LoSP Player",alliance:"Zeus"}],
+    "rosters_external-alliance.json":[{player:"Guest Roster Player",alliance:"external-alliance"}]
+  };
+  const fetchImpl=async url=>{
+    const file=new URL(String(url)).pathname.split("/").pop();
+    if(!Object.hasOwn(files,file))throw Error("unexpected-public-file:"+file);
+    return Response.json(files[file]);
+  };
+  const result=await listIdentifiedPlayerDirectory({},fetchImpl);
+  assert.equal(result.complete,true);
+  assert.deepEqual(result.players.map(row=>row.name).sort(),["Guest Roster Player","Public LoSP Player"]);
+  assert.ok(result.players.every(row=>row.status==="identified-no-account-link"&&
+    row.dataAvailability==="not-authorized-by-identity-alone"));
 });
 
 test("player listing uses cache-access only and never renews OAuth",async()=>{
