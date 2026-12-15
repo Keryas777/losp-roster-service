@@ -162,7 +162,7 @@ const server=createServer(async(req,res)=>{
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
       optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
-        xpFixtureEnabled&&id===enEvent.id?xpEventFr:item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
+        xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
@@ -644,6 +644,7 @@ try{
     `${browserName} completed async costs preserve the selected ranking criterion`);
   assert.equal(upgradeCostCalls.length,costCallsBeforeAsyncSelection+1,`${browserName} the held async cost read is not duplicated during recalculation`);
 
+  const costCallsBeforeXpScenario=upgradeCostCalls.length;
   optimizerFixtureEnabled=false;currentNamespace="e".repeat(64);xpFixtureEnabled=true;
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"e".repeat(64)));
@@ -658,6 +659,8 @@ try{
   const strategyLine=await trainingCost.locator("p.row-detail").filter({hasText:"XP restant vérifié"}).innerText();
   assert.match(strategyLine,/1 × Module d’entraînement N4 \+ 1 × Module d’entraînement N2/,
     `${browserName} the minimum-gold strategy combines the official N4 and N2 modules`);
+  assert.ok(upgradeCostCalls.slice(costCallsBeforeXpScenario).some(({targets})=>JSON.parse(targets||"[]").some(target=>target.kind==="level"&&target.from===90&&target.to===91)),
+    `${browserName} production-shaped level objectives request the verified 90 → 91 cost`);
   assert.match(strategyLine,/1\s*800 XP et 11\s*250 or/,
     `${browserName} the selected route keeps XP and gold costs explicit`);
   const trainingModules=trainingCost.locator(".upgrade-cost-list");
