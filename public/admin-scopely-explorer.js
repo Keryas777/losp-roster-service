@@ -54,7 +54,11 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
       if(matches.length>=500)return;
     }
     if(Array.isArray(v)){
-      for(let i=0;i<v.length&&matches.length<500;i++)visit(v[i],pathKey(path,i),String(i),v,endpoint,meta,ancestors);
+      for(let i=0;i<v.length&&matches.length<500;i++){
+        const item=v[i],itemPath=pathKey(path,i);
+        const itemAncestors=item&&typeof item==="object"?[...ancestors,itemPath]:ancestors;
+        visit(item,itemPath,String(i),v,endpoint,meta,itemAncestors);
+      }
       return;
     }
     if(own(v)){

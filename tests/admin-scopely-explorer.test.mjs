@@ -158,6 +158,8 @@ test("cross-endpoint search parses French numbers and finds nested exact, approx
   assert.equal(searchExplorer(responses,{mode:"item",value:"SC"}).matches.filter(row=>row.value==="SC").length,2);
   const nested=searchExplorer(responses,{mode:"exact",value:"1 234 567,5"}).matches[0];
   assert.match(nested.path,/pages\[0\].payload.data\[0\].quantity$/);assert.ok(nested.parentContext);
+  assert.ok(nested.ancestors.includes('$["inventory"].pages[0].payload.data[0]'),
+    "the array element path must be opened for direct JSON navigation");
 });
 
 test("direct access without Cloudflare Access is rejected before player resolution",async()=>{
