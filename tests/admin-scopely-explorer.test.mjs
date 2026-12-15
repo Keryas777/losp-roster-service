@@ -1,0 +1,393 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {SCOPELY_PLAYER_ENDPOINTS,redactScopelySecrets,handleAdminScopelyExplorer,
+  handleScopelyExplorerConsent} from "../src/admin-scopely-explorer.js";
+import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
+import {listIdentifiedPlayerDirectory} from "../src/player-identity-links.js";
+import {CaptainRefreshCoordinator} from "../src/captain-refresh-coordinator.js";
+import {normalizeNumericInput,searchExplorer} from "../public/admin-scopely-explorer.js";
+
+const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
+const OWNER="owner@example.test";
+const encode=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+async function authFixture(){
+  const keyPair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,
+    publicExponent:Uint8Array.of(1,0,1),hash:"SHA-256"},true,["sign","verify"]);
+  const kid="scopely-explorer-test-key";
+  const jwk=await crypto.subtle.exportKey("jwk",keyPair.publicKey);Object.assign(jwk,{kid,kty:"RSA",alg:"RS256",use:"sig"});
+  const domain=`scopely-test-${crypto.randomUUID().slice(0,8)}.cloudflareaccess.com`,aud="a".repeat(32),now=Math.floor(Date.now()/1000);
+  const header=encode({alg:"RS256",typ:"JWT",kid});
+  const claims=encode({iss:"https://"+domain,aud:[aud],email:OWNER,iat:now-1,exp:now+300});
+  const message=header+"."+claims;
+  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",keyPair.privateKey,new TextEncoder().encode(message));
+  const token=message+"."+Buffer.from(signature).toString("base64url");
+  const env={MSF_ADMIN_ENABLED:"true",MSF_ADMIN_EMAILS:OWNER,CF_ACCESS_TEAM_DOMAIN:domain,
+    CF_ACCESS_AUD:aud,PERSONAL_EVENT_LAB_ADMIN_EMAIL:OWNER,
+    CAPTAIN_SESSIONS_ENABLED:"true",CAPTAIN_ENCRYPTION_KEY_HEX:"ab".repeat(32)};
+  const objects=new Map();env.CAPTAIN_BUCKET={
+    get:async key=>objects.has(key)?{text:async()=>String(objects.get(key))}:null,
+    put:async(key,value)=>{objects.set(key,String(value));},delete:async key=>objects.delete(key),
+    list:async({prefix="",limit=100}={})=>({objects:[...objects.keys()].filter(key=>key.startsWith(prefix)).slice(0,limit).map(key=>({key})),truncated:false})
+  };
+  const offerWindows=new Map(),coordinatorActions=[];
+  env.CAPTAIN_REFRESH_COORDINATOR={idFromName:key=>key,get:key=>({fetch:async request=>{
+    const payload=await request.json();coordinatorActions.push({key,action:payload.action});
+    if(payload.action==="access"||payload.action==="cache-access")return Response.json({status:"active",
+      accessToken:"mock_access_token_12345678901234567890",scope:"m3p.f.pr.pro m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act m3p.f.pr.buy m3p.f.ar.pro m3p.f.ar.ros m3p.f.ar.raid m3p.f.ar.war",
+      accessExpiresAt:Date.now()+3600000});
+    const current=offerWindows.get(payload.key)||0;
+    if(payload.action==="reserve-offers-read"){
+      if(current>Date.now())return Response.json({status:"cooldown",nextAllowedAt:current},{status:429});
+      const nextAllowedAt=Date.now()+60000;offerWindows.set(payload.key,nextAllowedAt);
+      return Response.json({status:"reserved",nextAllowedAt});
+    }
+    if(payload.action==="extend-offers-read"){
+      if(current<=Date.now())return Response.json({status:"reservation-expired"},{status:409});
+      const nextAllowedAt=Math.max(current,payload.nextAllowedAt);offerWindows.set(payload.key,nextAllowedAt);
+      return Response.json({status:"extended",nextAllowedAt});
+    }
+    return Response.json({status:"invalid"},{status:400});
+  }})};
+  const calls=[];
+  const fetchImpl=async(url,options={})=>{
+    calls.push({url:String(url),options});
+    if(String(url)==="https://"+domain+"/cdn-cgi/access/certs")return Response.json({keys:[jwk]});
+    if(String(url)==="https://keryas777.github.io/msf/data/joueurs.json")return Response.json([
+      {player:"Example Player",alliance:"Zeus"}]);
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/"))return Response.json({data:[],meta:{page:1,perPage:100,perTotal:0}});
+    throw Error("unexpected-fetch:"+url);
+  };
+  const request=(path,body,method="GET",cookie="")=>new Request(ORIGIN+path,{method,
+    headers:{"Cf-Access-Jwt-Assertion":token,...(cookie?{Cookie:cookie}:{}),...(body?{"Origin":ORIGIN,"Content-Type":"application/json"}:{})},
+    ...(body?{body:JSON.stringify(body)}:{})});
+  const addConsent=(playerRef="R".repeat(43),hash="a".repeat(64),expiry=Date.now()+86400000)=>{
+    const record={version:1,permission:"player-v1-get",playerRef,grantedAt:Date.now()-1000,expiresAt:expiry,playerName:"Example Player"};
+    objects.set(`scopely-explorer-consents/v1/${hash}.json`,JSON.stringify(record));
+    objects.set(`scopely-explorer-consent-index/v1/${playerRef}.json`,JSON.stringify({version:1,sessionHash:hash}));
+    return {playerRef,hash,key:CAPTAIN_PREFIX+hash};
+  };
+  return {env,objects,calls,fetchImpl,request,addConsent,jwk,domain,offerWindows,coordinatorActions};
+}
+
+test("catalogue covers every current OpenAPI player GET route and all inventory types without a required filter",async()=>{
+  const expected=[
+    "/player/v1/events","/player/v1/events/{eventId}","/player/v1/card",
+    "/player/v1/card/member/{memberId}","/player/v1/card/applicant/{applicantId}",
+    "/player/v1/card/requester/{requesterId}","/player/v1/roster",
+    "/player/v1/roster/applicant/{applicantId}","/player/v1/roster/member/{memberId}",
+    "/player/v1/roster/requester/{requesterId}","/player/v1/inventory","/player/v1/itemWishlist",
+    "/player/v1/squads","/player/v1/squads/applicant/{applicantId}",
+    "/player/v1/squads/member/{memberId}","/player/v1/squads/requester/{requesterId}",
+    "/player/v1/alliance/card","/player/v1/alliance/{allianceId}/card",
+    "/player/v1/alliance/members","/player/v1/alliance/{allianceId}/members",
+    "/player/v1/alliance/history","/player/v1/alliance/history/{allianceHistoryMode}",
+    "/player/v1/alliance/history/{allianceHistoryMode}/{historyId}",
+    "/player/v1/alliance/recruiting/applications","/player/v1/timeheists/{itemId}/tcp","/player/v1/offers"
+  ];
+  const official=SCOPELY_PLAYER_ENDPOINTS.filter(route=>route.source!=="manuel-2026-11-05").map(route=>route.path).sort();
+  assert.deepEqual(official,[...expected].sort());
+  assert.ok(SCOPELY_PLAYER_ENDPOINTS.some(route=>route.path==="/player/v1/alliance/history/{allianceHistoryMode}"));
+  const inventory=SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="personal-inventory");
+  assert.deepEqual(inventory.params.includes("itemType"),true);
+  assert.equal(inventory.scope,"m3p.f.pr.inv");
+  const fixture=await authFixture();
+  const catalog=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/catalog"),fixture.env,fixture.fetchImpl);
+  const exposed=(await catalog.json()).endpoints.find(route=>route.id==="personal-inventory");
+  assert.deepEqual(exposed.parameterOptions.itemType,[null,"GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]);
+  assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-members").params,[]);
+  assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-applications").params,[]);
+  assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="player-card").params,[]);
+  assert.equal(SCOPELY_PLAYER_ENDPOINTS.filter(route=>route.source==="manuel-2026-11-05").length>0,true);
+  assert.equal(SCOPELY_PLAYER_ENDPOINTS.some(route=>/auth\/consents|promocode|alliance\/action|alliance\/invite/.test(route.path)),false);
+});
+
+test("manual-only and other-player private routes are visible but blocked from live requests",async()=>{
+  const fixture=await authFixture();const account=fixture.addConsent();
+  const catalogResponse=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/catalog"),fixture.env,fixture.fetchImpl);
+  const catalog=(await catalogResponse.json()).endpoints;
+  for(const endpoint of ["recruiting-recruits","alliance-applications-manual","player-card-member","player-card-applicant","roster-member"]){
+    const route=catalog.find(item=>item.id===endpoint);
+    const response=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/read",{
+      playerRef:account.playerRef,endpoint,confirmed:true,params:{}},"POST"),fixture.env,fixture.fetchImpl);
+    assert.equal(route.available,false,endpoint);
+    assert.equal(response.status,403,endpoint);
+  }
+  assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("server redacts secrets recursively while preserving unknown business fields",()=>{
+  const redacted=[];const output=redactScopelySecrets({unknownMetric:7,items:[{id:"SC",quantity:1234,
+    nested:{refresh_token:"secret",authHeader:"Bearer secret",note:"kept"}}]},"$",redacted);
+  assert.equal(output.unknownMetric,7);assert.equal(output.items[0].quantity,1234);
+  assert.equal(output.items[0].nested.note,"kept");
+  assert.equal("refresh_token" in output.items[0].nested,false);
+  assert.equal("authHeader" in output.items[0].nested,false);
+  assert.ok(redacted.some(path=>path.includes("refresh_token")));
+});
+
+test("cross-endpoint search parses French numbers and finds nested exact, approximate, range, field and item ID matches",()=>{
+  assert.equal(normalizeNumericInput("1 234 567"),1234567);
+  assert.equal(normalizeNumericInput("1 234 567,5"),1234567.5);
+  const responses=new Map([["inventory",{category:"Inventaire et ressources",retrievedAt:"2026-12-15T10:00:00.000Z",
+    searchData:{pages:[{payload:{data:[{id:"SC",item:{id:"SC",name:"Unknown"},quantity:1234567.5,bonus:{goldAmount:1234568}}]}}]}}]]);
+  assert.equal(searchExplorer(responses,{mode:"exact",value:"1 234 567,5"}).matches[0].key,"quantity");
+  assert.equal(searchExplorer(responses,{mode:"approx",value:"1 234 567",tolerance:"1"}).matches.length,2);
+  assert.equal(searchExplorer(responses,{mode:"range",minimum:"1 234 568",maximum:"1 234 568"}).matches[0].key,"goldAmount");
+  assert.equal(searchExplorer(responses,{mode:"field",value:"quantity"}).matches[0].key,"quantity");
+  assert.equal(searchExplorer(responses,{mode:"item",value:"SC"}).matches.filter(row=>row.value==="SC").length,2);
+  const nested=searchExplorer(responses,{mode:"exact",value:"1 234 567,5"}).matches[0];
+  assert.match(nested.path,/pages\[0\].payload.data\[0\].quantity$/);assert.ok(nested.parentContext);
+});
+
+test("direct access without Cloudflare Access is rejected before player resolution",async()=>{
+  const fixture=await authFixture();
+  const request=new Request(ORIGIN+"/admin/api/scopely-explorer/read",{method:"POST",
+    headers:{Origin:ORIGIN,"Content-Type":"application/json"},
+    body:JSON.stringify({playerRef:"R".repeat(43),endpoint:"personal-inventory",confirmed:true,params:{}})});
+  const response=await handleAdminScopelyExplorer(request,fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,403);assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("an unlinked or unconsented account reference cannot be queried directly",async()=>{
+  const fixture=await authFixture();
+  const response=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:"X".repeat(43),endpoint:"personal-inventory",confirmed:true,params:{}},"POST"),
+    fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,403);
+  assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("explicit full inventory request omits itemType and preserves unknown fields after redaction",async()=>{
+  const fixture=await authFixture();const account=fixture.addConsent();
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/"))return Response.json({data:[{
+      id:"SC",item:{id:"SC",name:"Unknown currency"},quantity:9876543,unmodeledField:{futureValue:"kept",access_token:"private"}
+    }],meta:{page:1,perPage:100,perTotal:1,extraMeta:"preserved"}});
+    throw Error("unexpected-fetch:"+url);
+  };
+  const response=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:account.playerRef,endpoint:"personal-inventory",confirmed:true,params:{}} ,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,200);const data=await response.json();
+  assert.equal(data.complete,true);assert.equal(data.pages[0].payload.data[0].quantity,9876543);
+  assert.equal(data.pages[0].payload.data[0].unmodeledField.futureValue,"kept");
+  assert.equal("access_token" in data.pages[0].payload.data[0].unmodeledField,false);
+  const request=fixture.calls.find(call=>call.url.startsWith("https://api.marvelstrikeforce.com/"));
+  assert.ok(request);assert.equal(new URL(request.url).searchParams.has("itemType"),false);
+  assert.equal(data.pages[0].payload.meta.extraMeta,"preserved");
+});
+
+test("pagination continues in bounded batches and keeps every unknown response field",async()=>{
+  const fixture=await authFixture();const account=fixture.addConsent();
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/")){
+      const page=Number(new URL(url).searchParams.get("page"));
+      const data=page<3?[{id:"SC"+page,quantity:page}]:[];
+      return Response.json({data,meta:{page,perPage:1,extraPageField:"kept"}});
+    }
+    throw Error("unexpected-fetch:"+url);
+  };
+  const read=(startPage)=>fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:account.playerRef,endpoint:"personal-inventory",confirmed:true,params:{perPage:1},
+    batchPages:2,...(startPage?{startPage}:{})},"POST");
+  const first=await handleAdminScopelyExplorer(read(),fixture.env,fixture.fetchImpl);
+  assert.equal(first.status,200);const batch1=await first.json();
+  assert.equal(batch1.pageCount,2);assert.equal(batch1.rowCount,2);assert.equal(batch1.complete,false);
+  assert.equal(batch1.completenessReason,"batch-limit-reached");assert.equal(batch1.nextPage,3);
+  assert.equal(batch1.pages[0].payload.meta.extraPageField,"kept");
+  const second=await handleAdminScopelyExplorer(read(3),fixture.env,fixture.fetchImpl);
+  const batch2=await second.json();
+  assert.equal(batch2.pageCount,1);assert.equal(batch2.rowCount,0);assert.equal(batch2.complete,false);
+  assert.equal(batch2.completenessReason,"provider-total-not-announced-empty-terminator");
+  assert.equal(batch2.nextPage,undefined);
+  assert.deepEqual([...batch1.pages,...batch2.pages].map(row=>row.page),[1,2,3]);
+});
+
+test("cache consultation does not call Scopely and expiry invalidates access",async()=>{
+  const fixture=await authFixture();const account=fixture.addConsent();
+  const cached=await handleAdminScopelyExplorer(fixture.request(`/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef=${account.playerRef}`),fixture.env,fixture.fetchImpl);
+  assert.equal(cached.status,200);assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+  const expired=fixture.addConsent("E".repeat(43),"b".repeat(64),Date.now()-1);
+  const denied=await handleAdminScopelyExplorer(fixture.request(`/admin/api/scopely-explorer/access?playerRef=${expired.playerRef}`),fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+});
+
+test("identified directory includes outside guests without linking by display name",async()=>{
+  const files={
+    "alliances.json":[
+      {key:"zeus",name:"Zeus",group:"losp",sourceKey:"zeus"},
+      {key:"external-alliance",name:"External Alliance",group:"guests",sourceKey:"external-alliance"}
+    ],
+    "access-groups.json":{groups:[{key:"losp"},{key:"guests"}]},
+    "joueurs.json":[{player:"Public LoSP Player",alliance:"Zeus"}],
+    "rosters_external-alliance.json":[{player:"Guest Roster Player",alliance:"external-alliance"}]
+  };
+  const fetchImpl=async url=>{
+    const file=new URL(String(url)).pathname.split("/").pop();
+    if(!Object.hasOwn(files,file))throw Error("unexpected-public-file:"+file);
+    return Response.json(files[file]);
+  };
+  const result=await listIdentifiedPlayerDirectory({},fetchImpl);
+  assert.equal(result.complete,true);
+  assert.deepEqual(result.players.map(row=>row.name).sort(),["Guest Roster Player","Public LoSP Player"]);
+  assert.ok(result.players.every(row=>row.status==="identified-no-account-link"&&
+    row.dataAvailability==="not-authorized-by-identity-alone"));
+});
+
+test("player listing uses cache-access only and never renews OAuth",async()=>{
+  const fixture=await authFixture(),sessionId="T".repeat(43);
+  const key=await captainSessionKey(sessionId),hash=key.slice(CAPTAIN_PREFIX.length);
+  const account=fixture.addConsent("R".repeat(43),hash);
+  fixture.coordinatorActions.length=0;
+  const response=await handleAdminScopelyExplorer(
+    fixture.request("/admin/api/scopely-explorer/players",null,"GET","__Host-losp_captain_session="+sessionId),
+    fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,200);
+  assert.ok(fixture.coordinatorActions.length>0);
+  assert.ok(fixture.coordinatorActions.every(row=>row.action==="cache-access"));
+  assert.equal((await response.json()).accounts[0].isCurrentBrowserAccount,true);
+  assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+  assert.ok(account.playerRef);
+});
+
+test("an existing personal planner session can grant its own explorer consent",async()=>{
+  const fixture=await authFixture(),sessionId="P".repeat(43);
+  const key=await plannerSessionKey(sessionId),hash=key.slice(PLANNER_PREFIX.length);
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/player/v1/card"))
+      return Response.json({data:{name:"Planner Owner"},meta:{}});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/player/v1/inventory"))
+      return Response.json({data:[{id:"HC",quantity:17}],meta:{page:1,perPage:100,perTotal:1}});
+    throw Error("unexpected-fetch:"+url);
+  };
+  const cookie="__Host-losp_planner_session="+sessionId;
+  const consent=await handleScopelyExplorerConsent(
+    fixture.request("/scopely-explorer/api/consent",{accept:true},"POST",cookie),fixture.env,fixture.fetchImpl);
+  assert.equal(consent.status,200);assert.equal((await consent.json()).status,"authorized");
+  const index=[...fixture.objects.entries()].find(([path])=>path.startsWith("scopely-explorer-consent-index/v1/"));
+  assert.equal(JSON.parse(index[1]).sessionType,"planner");
+  assert.equal(fixture.objects.has(`scopely-explorer-consents/v1/planner/${hash}.json`),true);
+  const accountRef=JSON.parse(index[1])&&index[0].split("/").pop().replace(".json","");
+  const response=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:accountRef,endpoint:"personal-inventory",confirmed:true,params:{}},"POST"),fixture.env,fixture.fetchImpl);
+  const data=await response.json();assert.equal(response.status,200);
+  assert.equal(data.pages[0].payload.data[0].id,"HC");
+});
+
+test("revoked consent stops a multi-page campaign before the next Scopely request",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();let providerCalls=0;
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/")){
+      providerCalls++;
+      fixture.objects.delete(`scopely-explorer-consent-index/v1/${account.playerRef}.json`);
+      return Response.json({data:[{id:"SC",quantity:5}],meta:{page:1,perPage:1}});
+    }
+    throw Error("unexpected-fetch:"+url);
+  };
+  const response=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:account.playerRef,endpoint:"personal-inventory",confirmed:true,params:{perPage:1},batchPages:2},"POST"),
+    fixture.env,fixture.fetchImpl);
+  const data=await response.json();
+  assert.equal(response.status,403);assert.equal(data.status,"unavailable");
+  assert.equal(data.reason,"player-consent-revoked-or-expired");
+  assert.equal(providerCalls,1,"the campaign must stop before requesting another page after revocation");
+});
+
+test("consent write rejects cross-origin requests and unauthenticated status is safe",async()=>{
+  const fixture=await authFixture();
+  const bad=new Request(ORIGIN+"/scopely-explorer/api/consent",{method:"POST",
+    headers:{Origin:"https://attacker.invalid","Content-Type":"application/json"},body:JSON.stringify({accept:true})});
+  const rejected=await handleScopelyExplorerConsent(bad,fixture.env,fixture.fetchImpl);
+  assert.equal(rejected.status,403);
+  const status=await handleScopelyExplorerConsent(new Request(ORIGIN+"/scopely-explorer/api/consent"),fixture.env,fixture.fetchImpl);
+  assert.equal(status.status,200);assert.equal((await status.json()).status,"not-connected");
+});
+
+test("player consent is separately saved and can be revoked from that player session",async()=>{
+  const fixture=await authFixture(),sessionId="S".repeat(43);
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/player/v1/card"))
+      return Response.json({data:{name:"Authorized Owner",id:"verified-player-id"},meta:{}});
+    throw Error("unexpected-fetch:"+url);
+  };
+  const makeRequest=accept=>new Request(ORIGIN+"/scopely-explorer/api/consent",{method:"POST",
+    headers:{Origin:ORIGIN,"Content-Type":"application/json",Cookie:"__Host-losp_captain_session="+sessionId},
+    body:JSON.stringify({accept})});
+  const granted=await handleScopelyExplorerConsent(makeRequest(true),fixture.env,fixture.fetchImpl);
+  assert.equal(granted.status,200);assert.equal((await granted.json()).status,"authorized");
+  const profileRequest=fixture.calls.find(call=>call.url.startsWith("https://api.marvelstrikeforce.com/player/v1/card"));
+  assert.ok(profileRequest);assert.equal(new URL(profileRequest.url).search,"","player card has no documented query parameters");
+  const records=[...fixture.objects.entries()].filter(([key])=>key.startsWith("scopely-explorer-consents/v1/"));
+  assert.equal(records.length,1);const consent=JSON.parse(records[0][1]);
+  assert.equal(consent.playerName,"Authorized Owner");assert.equal(consent.permission,"player-v1-get");
+  const revoked=await handleScopelyExplorerConsent(makeRequest(false),fixture.env,fixture.fetchImpl);
+  assert.equal((await revoked.json()).status,"revoked");
+  assert.equal([...fixture.objects.keys()].some(key=>key.startsWith("scopely-explorer-consents/v1/")),false);
+  const denied=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/access?playerRef="+consent.playerRef),fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+});
+
+test("offer reads honor Scopely refreshAt and do not repeat upstream calls early",async()=>{
+  const fixture=await authFixture();const account=fixture.addConsent("O".repeat(43),"c".repeat(64));
+  let providerCalls=0;
+  fixture.fetchImpl=async(url,options={})=>{
+    fixture.calls.push({url:String(url),options});
+    if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
+    if(String(url).startsWith("https://api.marvelstrikeforce.com/")){
+      providerCalls++;return Response.json({data:[],meta:{page:1,perPage:100,perTotal:0,
+        refreshAt:new Date(Date.now()+5*60_000).toISOString()}});
+    }
+    throw Error("unexpected-fetch:"+url);
+  };
+  const request=()=>fixture.request("/admin/api/scopely-explorer/read",{
+    playerRef:account.playerRef,endpoint:"personal-offers",confirmed:true,params:{}},"POST");
+  const first=await handleAdminScopelyExplorer(request(),fixture.env,fixture.fetchImpl);
+  assert.equal(first.status,200);assert.equal(providerCalls,1);
+  const second=await handleAdminScopelyExplorer(request(),fixture.env,fixture.fetchImpl);
+  assert.equal(second.status,429);assert.equal(providerCalls,1);
+});
+
+test("offer throttles are serialized per existing player Durable Object and store only a timestamp",async()=>{
+  const storage=new Map(),ctx={storage:{get:async key=>storage.get(key),put:async(key,value)=>storage.set(key,value)}};
+  const env={CAPTAIN_BUCKET:{get(){},put(){},delete(){}},CAPTAIN_ENCRYPTION_KEY_HEX:"ab".repeat(32)};
+  const coordinator=new CaptainRefreshCoordinator(ctx,env),key=CAPTAIN_PREFIX+"d".repeat(64);
+  const request=action=>coordinator.fetch(new Request("https://captain-coordinator.internal/",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,key,
+      ...(action==="extend-offers-read"?{nextAllowedAt:Date.now()+5*60_000}:{})})}));
+  const reserved=await request("reserve-offers-read"),reservedBody=await reserved.json();
+  assert.equal(reservedBody.status,"reserved");
+  const blocked=await request("reserve-offers-read"),blockedBody=await blocked.json();
+  assert.equal(blocked.status,429);assert.equal(blockedBody.status,"cooldown");
+  const extended=await request("extend-offers-read");assert.equal((await extended.json()).status,"extended");
+  const blockedAfterExtend=await request("reserve-offers-read"),extendedBody=await blockedAfterExtend.json();
+  assert.equal(blockedAfterExtend.status,429);assert.ok(extendedBody.nextAllowedAt>=blockedBody.nextAllowedAt);
+  assert.deepEqual([...storage.values()].every(value=>Number.isSafeInteger(value)),true);
+});
+
+test("cache-access returns a still-valid token without refreshing it",async()=>{
+  const objects=new Map(),bucket={get:async key=>objects.has(key)?{text:async()=>objects.get(key)}:null,
+    put:async(key,value)=>objects.set(key,String(value)),delete:async key=>objects.delete(key)};
+  const env={CAPTAIN_BUCKET:bucket,
+    CAPTAIN_ENCRYPTION_KEY_HEX:"ab".repeat(32)};
+  const coordinator=new CaptainRefreshCoordinator({storage:{get:async()=>undefined,put:async()=>{}}},env);
+  const key=CAPTAIN_PREFIX+"e".repeat(64);
+  const stored=await coordinator.fetch(new Request("https://captain-coordinator.internal/",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"store",key,
+      record:{accessToken:"cache_access_token_123456789",refreshToken:"cache_refresh_token_123456789",
+        expiresIn:60,scope:"m3p.f.pr.pro m3p.f.ar.ros offline"}})}),async()=>{throw Error("unexpected OAuth refresh");});
+  assert.equal(stored.status,200);
+  let providerCalls=0;
+  const response=await coordinator.fetch(new Request("https://captain-coordinator.internal/",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"cache-access",key})}),
+    async()=>{providerCalls++;throw Error("cache-only must not refresh OAuth");});
+  assert.equal(response.status,200);assert.equal((await response.json()).status,"active");
+  assert.equal(providerCalls,0);
+});

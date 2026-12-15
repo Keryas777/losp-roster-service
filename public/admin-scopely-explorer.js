@@ -1,0 +1,587 @@
+const $=selector=>document.querySelector(selector);
+const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
+  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false};
+const UI_CATEGORIES=["Profil","Inventaire et ressources","Roster","Équipes",
+  "Événements et progressions","Données d’alliance","Autres données autorisées"];
+const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
+  "m3p.f.pr.inv":"inventaire","m3p.f.pr.act":"activité","m3p.f.pr.buy":"offres",
+  "m3p.f.ar.pro":"profil d’alliance","m3p.f.ar.ros":"roster partagé",
+  "m3p.f.ar.inv":"inventaire d’alliance","m3p.f.ar.act":"activité d’alliance",
+  "m3p.f.ar.raid":"raid et Battleworld","m3p.f.ar.war":"guerre"};
+const text=value=>value===undefined?"—":typeof value==="string"?value:JSON.stringify(value);
+function searchValueText(value,type){
+  if(type==="number"&&typeof value==="number"&&Number.isFinite(value))
+    return new Intl.NumberFormat("fr-FR",{useGrouping:true,maximumFractionDigits:20})
+      .format(value).replace(/[\u00a0\u202f]/g," ");
+  return text(value);
+}
+const node=(tag,content=null,parent=null,cls="")=>{
+  const el=document.createElement(tag);if(content!==null)el.textContent=content;
+  if(cls)el.className=cls;if(parent)parent.append(el);return el;
+};
+const own=obj=>obj&&typeof obj==="object"&&!Array.isArray(obj);
+function normalizeNumericInput(value){
+  if(typeof value==="number")return Number.isFinite(value)?value:null;
+  if(typeof value!=="string")return null;
+  let s=value.trim().replace(/[\u00a0\u202f\s]/g,"");if(!s)return null;
+  if(!/^[+-]?[\d.,]+$/.test(s))return null;
+  const sign=s.startsWith("-")?-1:1;s=s.replace(/^[+-]/,"");
+  if(s.includes(",")){
+    if((s.match(/,/g)||[]).length!==1)return null;
+    s=s.replace(/\./g,"").replace(",",".");
+  }else if(/^\d{1,3}(?:\.\d{3})+$/.test(s))s=s.replace(/\./g,"");
+  const n=Number(s);return Number.isFinite(n)?sign*n:null;
+}
+function pathKey(path,key){
+  if(typeof key==="number")return path+"["+key+"]";
+  return /^[A-Za-z_$][\w$]*$/.test(key)?path+"."+key:path+"["+JSON.stringify(key)+"]";
+}
+function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="",maximum=""}={}){
+  const query=String(value||"").trim().toLocaleLowerCase("fr");
+  const exact=normalizeNumericInput(value),tol=normalizeNumericInput(tolerance)??0;
+  const min=normalizeNumericInput(minimum),max=normalizeNumericInput(maximum),matches=[];
+  if(mode==="range"&&min===null&&max===null)return {matches,total:0,truncated:false};
+  function visit(v,path,key,parent,endpoint,meta,ancestors){
+    if(matches.length>=500)return;
+    const keyName=String(key);
+    if(mode==="field"&&keyName!=="$"&&keyName.toLocaleLowerCase("fr").includes(query)){
+      const isArray=Array.isArray(v),isObj=own(v);
+      const displayValue=isArray?`[Tableau — ${v.length} éléments]`:isObj?`[Objet — ${Object.keys(v).length} champs]`:v;
+      matches.push({endpoint,category:meta.category||"Autres données autorisées",
+        retrievedAt:meta.retrievedAt||null,path,key:keyName,value:displayValue,
+        type:isArray?"array":isObj?"object":v===null?"null":typeof v,
+        parentContext:parent===undefined?null:JSON.stringify(parent).slice(0,1200),ancestors:[...ancestors]});
+      if(matches.length>=500)return;
+    }
+    if(Array.isArray(v)){
+      for(let i=0;i<v.length&&matches.length<500;i++)visit(v[i],pathKey(path,i),String(i),v,endpoint,meta,ancestors);
+      return;
+    }
+    if(own(v)){
+      const childMeta=typeof(v.retrievedAt||v.receivedAt)==="string"?
+        {...meta,retrievedAt:v.retrievedAt||v.receivedAt}:meta;
+      for(const [k,child] of Object.entries(v)){
+        const childPath=pathKey(path,k);
+        const nextAncestors=(child&&typeof child==="object")?[...ancestors,childPath]:ancestors;
+        visit(child,childPath,k,v,endpoint,childMeta,nextAncestors);
+        if(matches.length>=500)return;
+      }
+      return;
+    }
+    let found=false;
+    if(mode==="item")found=(/^(?:id|item|itemid|item_id|characterid)$/i.test(String(key))&&
+      String(v??"").toLocaleLowerCase("fr").includes(query))||
+      String(v??"").toLocaleLowerCase("fr")==query;
+    else if(mode==="text")found=typeof v==="string"&&v.toLocaleLowerCase("fr").includes(query);
+    else if(["exact","approx","range"].includes(mode)){
+      const n=normalizeNumericInput(v);
+      found=n!==null&&(mode==="exact"?n===exact:mode==="approx"?exact!==null&&Math.abs(n-exact)<=tol:
+        (min===null||n>=min)&&(max===null||n<=max));
+    }
+    if(found)matches.push({endpoint,category:meta.category||"Autres données autorisées",
+      retrievedAt:meta.retrievedAt||null,path,key:String(key),value:v,
+      type:v===null?"null":typeof v,parentContext:parent===undefined?null:JSON.stringify(parent).slice(0,1200),
+      ancestors:[...ancestors]});
+  }
+  let total=0;
+  for(const [endpoint,entry] of collection){
+    const data=entry.searchData;
+    const before=matches.length;visit(data,"$["+JSON.stringify(endpoint)+"]","$",undefined,
+      endpoint,{category:entry.category,retrievedAt:entry.retrievedAt},["$["+JSON.stringify(endpoint)+"]"]);
+    total+=matches.length-before;
+    if(matches.length>=500)break;
+  }
+  return {matches,total,truncated:matches.length>=500};
+}
+
+export {normalizeNumericInput,searchExplorer,pathKey};
+if(typeof window!=="undefined")window.ScopelyExplorerInternals={normalizeNumericInput,searchExplorer};
+
+async function api(path,options={}){
+  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",...options,
+    headers:{...(options.body?{"Content-Type":"application/json"}:{}),...(options.headers||{})}});
+  let body={};try{body=await response.json();}catch{}
+  if(!response.ok)throw Object.assign(Error(body.reason||body.error||"request-failed"),
+    {status:response.status,body});
+  return body;
+}
+function selectedScopes(){return state.selected?.record?.scopes||{};}
+function scopeStatus(route){
+  if(!route.scope)return {ok:true,label:"scope non précisé par la documentation; validation API"};
+  const scopeKeys={"m3p.f.pr.pro":"profile","m3p.f.pr.ros":"roster","m3p.f.pr.inv":"inventory",
+    "m3p.f.pr.act":"activity","m3p.f.pr.buy":"offers","m3p.f.ar.pro":"allianceProfile",
+    "m3p.f.ar.ros":"sharedRoster","m3p.f.ar.inv":"allianceInventory","m3p.f.ar.act":"allianceActivity",
+    "m3p.f.ar.raid":"allianceHistoryRaid","m3p.f.ar.war":"allianceHistoryWar"};
+  const scopes=route.scope.split("|");
+  const granted=scopes.filter(scope=>selectedScopes()[scopeKeys[scope]||scope]===true);
+  return granted.length?{ok:true,label:granted.map(scope=>SCOPE_LABELS[scope]||scope).join(" / ")+
+    " autorisé"}:{ok:false,label:"autorisation manquante : "+scopes.join(" ou ")};
+}
+function routeQueryKey(route,params,target,historyMode,historyId){
+  return JSON.stringify([route.id,params,target||"",historyMode||"",historyId||""]);
+}
+function resultVariants(entry){return entry?.variants|| (entry?[entry]:[]);}
+function variantLabel(id,entry){
+  const params=entry.data?.params||{};const suffix=params.itemType?` · itemType=${params.itemType}`:
+    entry.route?.id==="personal-inventory"?" · tous les types (sans itemType)":
+    Object.keys(params).length?" · "+JSON.stringify(params):"";
+  const source=entry.source==="cache"?" · cache":" · API";
+  const page=entry.queryKey?.endsWith("|one")?" · une page":entry.queryKey?.endsWith("|all")?" · pagination":"";
+  return id+suffix+source+page;
+}
+function targetOptions(route){
+  const id=route.id;
+  let sourceId=id==="personal-event"?"personal-events":
+    id==="player-card-member"||id==="roster-member"||id==="alliance-card-by-id"||id==="alliance-members-by-id"?"alliance-members":
+    id==="alliance-history-detail"?"alliance-history":id==="recruiting-recruit"?"recruiting-recruits":null;
+  const source=sourceId&&state.results.get(sourceId)?.data;
+  const rows=(source?.pages||[]).flatMap(p=>Array.isArray(p.payload?.data)?p.payload.data:[]);
+  return rows.map(row=>({id:row?.id,label:row?.name||row?.card?.name||row?.id})).filter(row=>row.id);
+}
+function paramValue(section,key){
+  const input=section.querySelector(`[data-param="${CSS.escape(key)}"]`);return input?input.value:"";
+}
+function paramsFor(route,section){
+  const params={};for(const key of route.params){if(["page","perPage"].includes(key))continue;
+    const value=paramValue(section,key);if(value!=="")params[key]=value;}
+  return params;
+}
+function inputForParam(route,key,container){
+  const wrap=node("label",null,container,"param-field");node("span",key,wrap);
+  const options=route.parameterOptions?.[key];let input;
+  if(Array.isArray(options)){
+    input=node("select",null,wrap);input.dataset.param=key;
+    for(const option of options){const opt=node("option",null,input);opt.value=option===null?"":String(option);
+      opt.textContent=option===null?"Sans filtre":String(option);}
+    if(route.defaults?.[key])input.value=route.defaults[key];
+  }else{
+    input=node("input",null,wrap);input.dataset.param=key;input.type=key.toLowerCase().includes("tcp")||key==="avgTcp"?"number":"text";
+    input.autocomplete="off";input.maxLength=key==="search"?120:80;
+    if(route.defaults?.[key])input.value=route.defaults[key];
+    if(key==="minTcp"||key==="maxTcp"||key==="avgTcp")input.min="0";
+  }
+}
+function renderRoute(route,container){
+  const card=node("article",null,container,"endpoint-card");
+  const top=node("div",null,card,"endpoint-top");
+  const check=node("input",null,top);check.type="checkbox";check.className="route-check";check.dataset.endpoint=route.id;
+  check.setAttribute("aria-label","Sélectionner "+route.label);
+  const title=node("strong",route.label,top);title.className="endpoint-label";
+  node("code",route.path,card,"route-path");
+  const scope=scopeStatus(route);const status=route.available?scope.label:
+    route.availabilityReason==="route-only-in-manual-not-confirmed-by-current-openapi"?
+      "bloqué : route du manuel absente de l’OpenAPI actuel; autorisation à confirmer":
+      "bloqué : autorisation du joueur cible ou relation non vérifiable";
+  node("p",status,card,"endpoint-access "+(route.available&&scope.ok?"available":"unavailable"));
+  if(route.validationEndpoint)node("p","Vérification préalable : GET "+route.validationEndpoint+
+    " (1 requête supplémentaire).",card,"small-note");
+  if(route.refreshPolicy)node("p",route.refreshPolicy,card,"small-note");
+  if(route.source!=="openapi-beta-0.2.1")node("p","Route citée dans le manuel du 5 novembre 2026, mais absente de l’OpenAPI Scopely actuel; aucun appel ne sera émis tant que le chemin et son autorisation ne sont pas confirmés.",card,"small-note");
+  if(route.id==="personal-inventory")node("p","Sans itemType = tous les types documentés. Les filtres sont facultatifs.",card,"small-note");
+  if(!route.available||!scope.ok)check.disabled=true;
+  const params=node("div",null,card,"param-grid");
+  for(const key of route.params)if(!["page","perPage"].includes(key))inputForParam(route,key,params);
+  if(route.path.includes("{")&&!route.mode.startsWith("history-")&&route.mode!=="current-alliance"){
+    const targetName=route.path.match(/\{([^}]+)\}/)?.[1]||"targetId";
+    const target=node("label",null,params,"param-field");node("span",targetName+" (identifiant issu d’une réponse autorisée)",target);
+    const select=node("select",null,target);select.dataset.target="true";
+    node("option","Charger une liste autorisée ou choisir un identifiant",select).value="";
+    for(const option of targetOptions(route)){const opt=node("option",option.label,select);opt.value=option.id;}
+    const free=node("input",null,target);free.type="text";free.dataset.targetFallback="true";free.placeholder="Identifiant exact";free.maxLength=128;
+    select.addEventListener("change",()=>{if(select.value)free.value=select.value;});
+    free.addEventListener("input",()=>{if([...select.options].some(o=>o.value===free.value))select.value=free.value;else select.value="";});
+  }
+  if(route.path.includes("{allianceHistoryMode}")){
+    const wrap=node("label",null,params,"param-field");node("span","allianceHistoryMode",wrap);
+    const select=node("select",null,wrap);select.dataset.special="allianceHistoryMode";
+    for(const value of ["raid","war","battleworld"]){const opt=node("option",value,select);opt.value=value;}
+    const historyWrap=node("label",null,params,"param-field");node("span","historyId (utilise full avec prudence)",historyWrap);
+    const history=node("input",null,historyWrap);history.dataset.special="historyId";history.maxLength=128;
+  }
+  if(route.paged){const wrap=node("label",null,params,"param-field");node("span","perPage (limite de l’outil: 100 par page; l’OpenAPI n’indique pas de maximum)",wrap);
+    const select=node("select",null,wrap);select.dataset.param="perPage";
+    for(const count of [25,50,100]){const opt=node("option",String(count),select);opt.value=String(count);}
+    select.value="100";}
+  const result=node("div",null,card,"endpoint-status");result.id="endpoint-status-"+route.id;
+}
+function renderCatalog(){
+  const root=$("#endpoint-catalog");root.replaceChildren();const categories=[...new Set([...UI_CATEGORIES,...state.catalog.map(x=>x.category)])];
+  const selector=$("#category-select");selector.replaceChildren(node("option","Choisir une catégorie",selector));selector.firstChild.value="";
+  for(const category of categories){const options=state.catalog.filter(r=>r.category===category);if(!options.length)continue;
+    const option=node("option",category,selector);option.value=category;
+    const details=node("details",null,root,"endpoint-category");const summary=node("summary",category,details);
+    node("span",` (${options.length} routes GET)`,summary,"category-count");
+    const body=node("div",null,details,"endpoint-list");for(const route of options)renderRoute(route,body);
+  }
+}
+function renderPlayers(){
+  const select=$("#player-select"),filter=$("#player-filter");select.replaceChildren();
+  const allAccounts=[...state.accounts,...(state.currentSession?[state.currentSession]:[])];
+  const accounts=allAccounts.map(account=>({kind:"account",value:"account:"+account.playerRef,
+    label:`Compte de joueur · ${account.name||(account.status==="consent-required"?"session actuelle":"Nom indisponible")} · ${account.status==="authorized"?"consentement actif":account.status==="consent-required"?"consentement à donner":"session indisponible"}`,
+    search:[account.name,account.alliance,"compte autorisé",account.status].join(" "),account}));
+  const identities=state.identifiedPlayers.map((identity,index)=>({kind:"identity",value:"identity:"+index,
+    label:`Identifié · ${identity.name} · ${identity.alliance} · consultation non autorisée`,
+    search:[identity.name,identity.alliance,"identifié non autorisé"].join(" "),identity}));
+  state.optionRows=[...accounts,...identities];
+  function fill(){
+    const query=filter.value.trim().toLocaleLowerCase("fr"),selected=select.value;select.replaceChildren();
+    node("option","Choisir un compte ou joueur identifié",select).value="";
+    for(const row of state.optionRows){if(query&&!row.search.toLocaleLowerCase("fr").includes(query))continue;
+      const opt=node("option",row.label,select);opt.value=row.value;if(row.value===selected)opt.selected=true;}
+  }
+  fill();filter.oninput=fill;
+  const ownAccount=accounts.filter(row=>row.account.isCurrentBrowserAccount&&["authorized","consent-required"].includes(row.account.status));
+  if(ownAccount.length===1){select.value=ownAccount[0].value;select.dispatchEvent(new Event("change"));}
+  $("#player-status").textContent=`${state.identifiedPlayers.length} identités connues; ${state.accounts.length} comptes avec consentement explicite${state.currentSession?"; session actuelle détectée":""}. Les identités ne sont pas rattachées aux sessions par leur pseudonyme.`;
+}
+function renderPlayerDetails(){
+  const root=$("#player-details");root.replaceChildren();
+  if(!state.selected){$("#load-cache").disabled=true;return;}
+  if(state.selected.kind==="identity"){
+    const person=state.selected.record;
+    node("p",`${person.name} — ${person.alliance}: joueur identifié seulement. Aucun lien de compte vérifié, aucune session personnelle vérifiée et aucun consentement à l’explorateur.`,root,"unavailable");
+    $("#load-cache").disabled=true;return;
+  }
+  const account=state.selected.record;state.playerRef=account.playerRef;
+  state.liveAccess=account.status==="authorized";
+  node("p",`Compte ${account.name||"sans nom confirmé"}; consentement explorateur ${account.explorerConsentStatus||"inconnu"}; statut session ${account.status}; dernière récupération ${account.lastRetrievedAt||"inconnue"}.`,root);
+  node("p",`Consentement jusqu’au ${account.consentExpiresAt?new Date(account.consentExpiresAt).toLocaleString("fr-FR"):"inconnue"}; session jusqu’au ${account.accessExpiresAt?new Date(account.accessExpiresAt).toLocaleString("fr-FR"):"inconnue"}.`,root);
+  if(account.scopes){const list=node("ul",null,root,"scope-list");for(const [name,ok] of Object.entries(account.scopes)){
+    const label=({profile:"profil",roster:"roster",inventory:"inventaire",activity:"activité",offers:"offres",
+      allianceProfile:"profil d’alliance",sharedRoster:"roster partagé",allianceInventory:"inventaire d’alliance",
+      allianceActivity:"activité d’alliance",allianceHistoryRaid:"raid et Battleworld",allianceHistoryWar:"guerre"})[name]||name;
+    node("li",`${label}: ${ok?"accordé":"absent"}`,list);}}
+  if(account.status==="consent-required"||account.explorerConsentStatus==="not-authorized"){
+    node("p","Session personnelle active. Le titulaire doit d’abord donner son consentement spécifique à l’explorateur; le partage du roster ne vaut pas autorisation d’inventaire.",root,"unavailable");
+    const link=node("a","Autoriser ce compte dans l’outil de consentement",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
+    $("#load-cache").disabled=true;state.playerRef=null;return;
+  }
+  if(account.status!=="authorized")node("p","La session personnelle ou son autorisation Scopely n’est pas disponible. Les caches légitimement accessibles restent consultables.",root,"unavailable");
+  $("#load-cache").disabled=false;renderCatalog();
+  clearInterval(state.pollTimer);state.pollTimer=setInterval(checkAccess,25000);
+}
+async function loadPlayers(){
+  $("#load-players").disabled=true;$("#player-status").textContent="Chargement du répertoire et des consentements actifs…";
+  try{
+    const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];
+    let cursor=null,pages=0,accounts=[],identifiedPlayers=[],identitiesComplete=true,currentSession=null;
+    do{
+      const query=cursor?"?cursor="+encodeURIComponent(cursor):"";
+      const batch=await api("/admin/api/scopely-explorer/players"+query);
+      accounts.push(...(batch.accounts||[]));identifiedPlayers=batch.identifiedPlayers||identifiedPlayers;
+      currentSession=batch.currentSession||currentSession;
+      identitiesComplete=batch.identitiesComplete===true;cursor=batch.nextCursor||null;pages++;
+    }while(cursor&&pages<20);
+    state.accounts=accounts;state.identifiedPlayers=identifiedPlayers;state.currentSession=currentSession;state.loadedPlayers=true;
+    renderCatalog();renderPlayers();$("#player-status").textContent+=identitiesComplete?"":" Le répertoire public n’a pas pu être vérifié complètement.";
+  }catch(error){$("#player-status").textContent=`Chargement impossible : ${error.message}. Vérifie ta connexion administrateur.`;}
+  finally{$("#load-players").disabled=false;}
+}
+function clearResults(){
+  state.campaign?.controller.abort();state.campaign=null;
+  state.controller?.abort();state.controller=null;state.results.clear();$("#search-results").replaceChildren();
+  $("#search-status").textContent="";$("#global-view").replaceChildren();$("#cancel-collect").disabled=true;
+  for(const route of state.catalog){const status=$("#endpoint-status-"+route.id);if(status)status.replaceChildren();}
+}
+function selectedEntry(value){
+  const row=state.optionRows?.find(item=>item.value===value);if(!row)return null;
+  return {kind:row.kind,record:row.kind==="account"?row.account:row.identity};
+}
+function onPlayerChange(){
+  state.selectionEpoch++;clearInterval(state.pollTimer);clearResults();state.playerRef=null;state.liveAccess=false;
+  const row=selectedEntry($("#player-select").value);state.selected=row;renderPlayerDetails();
+  if(row?.kind==="account")checkAccess();
+}
+async function checkAccess(){
+  const ref=state.playerRef,epoch=state.selectionEpoch;
+  if(!ref)return;
+  try{
+    const result=await api("/admin/api/scopely-explorer/access?playerRef="+encodeURIComponent(ref));
+    if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
+    if(result.status==="authorized"){state.liveAccess=true;return;}
+    if(result.status==="session-unavailable"){
+      clearResults();state.liveAccess=false;state.selected.record.status="session-unavailable";
+      $("#player-status").textContent="Session Scopely indisponible. Les réponses en mémoire ont été effacées; les archives autorisées restent consultables.";
+      $("#load-cache").disabled=false;renderCatalog();return;
+    }
+    throw Error("consent-unavailable");
+  }catch(error){
+    if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
+    clearResults();state.liveAccess=false;
+    if(state.selected?.record)state.selected.record.status="consent-expired-or-revoked";
+    state.playerRef=null;clearInterval(state.pollTimer);state.pollTimer=null;
+    $("#player-status").textContent="Consentement expiré ou révoqué. Les réponses en mémoire ont été effacées.";
+    $("#load-cache").disabled=true;
+  }
+}
+
+function routeControls(route){
+  const card=$("#endpoint-status-"+route.id)?.closest(".endpoint-card");if(!card)return null;
+  const target=card.querySelector("[data-target-fallback]")?.value.trim()||card.querySelector("[data-target]")?.value||"";
+  const special={};for(const el of card.querySelectorAll("[data-special]"))special[el.dataset.special]=el.value;
+  const params=paramsFor(route,card);
+  return {params,targetId:target,...special};
+}
+function endpointCost(route){return (route.paged?($("#single-page").checked?1:2):1)+(route.validationEndpoint?1:0);}
+function selectedRoutes(mode){
+  if(mode==="selected")return state.catalog.filter(route=>$(".route-check[data-endpoint="+CSS.escape(route.id)+"]")?.checked);
+  if(mode==="category")return state.catalog.filter(route=>route.category===$("#category-select").value);
+  return state.catalog;
+}
+function renderEndpointMeta(route,data){
+  const status=$("#endpoint-status-"+route.id);if(!status)return;status.replaceChildren();
+  const details=node("div",null,status,"result-meta");
+  const infos=[`Route: ${data.route||route.path}`,`Paramètres: ${JSON.stringify(data.params||{})}`,
+    `HTTP: ${data.httpStatus??"cache"}`,`Récupéré: ${data.retrievedAt||data.receivedAt||"inconnue"}`,
+    `Lignes: ${data.rowCount??data.totalRows??"—"}`,`Pages: ${data.pageCount??data.pages?.length??"—"}`,
+    `Total annoncé: ${data.totalAnnounced??"inconnu"}`,`Complétude: ${data.completeness|| (data.complete===true?"confirmée":"non confirmée")}`,
+    `Taille: ${data.bytes??"—"} octets`,data.reason?`Indisponibilité: ${data.reason}`:""].filter(Boolean);
+  for(const line of infos)node("p",line,details);
+  if(data.status==="cached"){
+    for(const source of data.sources||[]){node("p",source.representation==="normalized-cache"?
+      "Cache normalisé seulement : la réponse Scopely originale n’est plus disponible.":
+      "Archive R2 d’origine consultée; aucun appel Scopely n’a été déclenché.",details);
+      node("p",`Source ${source.endpoint||route.path}; récupéré ${source.retrievedAt||source.receivedAt||"date inconnue"}; pages ${source.pageCount??source.pages?.length??"inconnues"}; total annoncé ${source.totalAnnounced??"inconnu"}; complétude ${source.complete===true?"confirmée":"non confirmée"}.`,details);
+      if(source.originalAvailable===false)node("p","La vue originale est indisponible pour cette source.",details,"unavailable");}
+  }
+  if(data.refreshPolicy)node("p",data.refreshPolicy,details,"small-note");
+  if(data.completenessReason)node("p","Complétude non confirmée : "+data.completenessReason,details,"unavailable");
+  const stored=state.results.get(route.id);if(stored)renderGlobal();
+}
+async function runRoutes(routes,source){
+  const playerRef=state.playerRef,selectionEpoch=state.selectionEpoch;
+  if(!playerRef||state.selected?.kind!=="account"){$("#campaign-status").textContent="Choisis un compte avec un consentement explicite.";return;}
+  if(source==="live"&&!state.liveAccess){$("#campaign-status").textContent="La session Scopely est indisponible; seule la consultation des caches autorisés est possible.";return;}
+  const eligible=routes.filter(route=>route.available&&(source==="cache"||scopeStatus(route).ok));
+  if(!eligible.length){$("#campaign-status").textContent=source==="cache"?"Aucune route sélectionnée.":"Aucune route sélectionnée n’est accessible avec les consentements actuels.";return;}
+  state.campaign?.controller.abort();
+  const campaign={id:++state.campaignSequence,playerRef,selectionEpoch,source,controller:new AbortController()};
+  state.campaign=campaign;state.controller=campaign.controller;
+  const isCurrent=()=>state.campaign===campaign&&state.playerRef===playerRef&&
+    state.selectionEpoch===selectionEpoch&&!campaign.controller.signal.aborted;
+  $("#cancel-collect").disabled=false;
+  const force=$("#force-refresh").checked;
+  const plan=eligible.reduce((sum,route)=>sum+(route.paged?($("#single-page").checked?1:2):1)+(route.validationEndpoint?1:0),0);
+  $("#campaign-status").textContent=source==="cache"?
+    `Consultation du cache de ${eligible.length} endpoints; aucun appel Scopely ne sera effectué.`:
+    `Campagne planifiée : ${eligible.length} endpoints, jusqu’à ${plan} requêtes GET par lot. Les routes volumineuses se poursuivent par lots de deux pages.`;
+  let done=0;
+  try{
+    for(const route of eligible){
+      if(!isCurrent())break;
+      const fields=routeControls(route)||{params:{}};
+      const historyScope=fields.allianceHistoryMode==="war"?"allianceHistoryWar":"allianceHistoryRaid";
+      if(source==="live"&&route.path.includes("{allianceHistoryMode}")&&!selectedScopes()[historyScope]){
+        const status=$("#endpoint-status-"+route.id);if(status)status.textContent=`Scope manquant pour ${fields.allianceHistoryMode}: ${historyScope}.`;
+        done++;continue;
+      }
+      const key=routeQueryKey(route,fields.params,fields.targetId,fields.allianceHistoryMode,fields.historyId)+($("#single-page").checked?"|one":"|all");
+      const prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
+      if(source==="live"&&!force&&prior?.data?.complete===true){
+        done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label} déjà complet; requête ignorée.`;continue;
+      }
+      const startPage=source==="live"&&!force&&Number.isSafeInteger(prior?.data?.nextPage)?prior.data.nextPage:1;
+      const status=$("#endpoint-status-"+route.id);if(status)status.textContent=source==="cache"?"Lecture du cache…":startPage>1?`Reprise à la page ${startPage}…`:"Requête GET explicite…";
+      try{
+        let data;
+        if(source==="cache"){
+          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}`,{signal:campaign.controller.signal});
+        }else{
+          data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
+            body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
+              pages:$("#single-page").checked?"one":"all",batchPages:2,...(startPage>1?{startPage}:{}),
+              ...(fields.targetId?{targetId:fields.targetId}:{}),
+              ...(fields.allianceHistoryMode?{allianceHistoryMode:fields.allianceHistoryMode}:{}),
+              ...(fields.historyId?{historyId:fields.historyId}:{})})});
+        }
+        if(!isCurrent())break;
+        if(data.status==="unavailable"||data.status==="error")throw Object.assign(Error(data.reason||"data-unavailable"),{status:data.httpStatus||403,body:data});
+        if(source==="live"&&["player-consent-revoked-or-expired","session-unavailable","scope-insufficient"].includes(data.reason)){
+          clearResults();state.liveAccess=false;state.playerRef=null;
+          $("#campaign-status").textContent="Autorisation révoquée ou session expirée. Toutes les réponses de cette session ont été effacées.";
+          break;
+        }
+        let merged=data;
+        if(source==="live"&&prior&&startPage>1&&Array.isArray(prior.data.pages)&&Array.isArray(data.pages)){
+          const pages=[...prior.data.pages,...data.pages].sort((x,y)=>(x.page||0)-(y.page||0));
+          const rowCount=prior.data.rowCount+data.rowCount;
+          const totalAnnounced=data.totalAnnounced!==null&&data.totalAnnounced!==undefined?
+            data.totalAnnounced:(prior.data.totalAnnounced??null);
+          const complete=Number.isSafeInteger(totalAnnounced)&&rowCount===totalAnnounced||
+            data.complete===true&&startPage===1;
+          merged={...prior.data,...data,pages,rowCount,pageCount:pages.length,bytes:(prior.data.bytes||0)+(data.bytes||0),
+            pageSizes:[...(prior.data.pageSizes||[]),...(data.pageSizes||[])],
+            duplicateIdCount:(prior.data.duplicateIdCount||0)+(data.duplicateIdCount||0),
+            totalAnnounced,complete,completeness:complete?"confirmed":"unconfirmed",
+            completenessReason:complete?"announced-total-confirmed-across-batches":data.completenessReason,
+            normalized:Array.isArray(prior.data.normalized)&&Array.isArray(data.normalized)?
+              [...prior.data.normalized,...data.normalized]:(data.normalized??prior.data.normalized),
+            normalizationStatus:data.normalizationStatus||prior.data.normalizationStatus,
+            nextPage:complete?undefined:data.nextPage,retrievedAt:data.retrievedAt||prior.data.retrievedAt};
+        }
+        const entry={data:merged,route,source,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
+          category:route.category,queryKey:key,searchData:source==="cache"?data.sources||[]:merged};
+        const variants=resultVariants(state.results.get(route.id)).filter(item=>item.queryKey!==key);
+        variants.push(entry);entry.variants=variants;state.results.set(route.id,entry);renderEndpointMeta(route,merged);
+        if(merged.nextPage&&status)status.textContent=`Lot terminé à la page ${merged.pages?.[merged.pages.length-1]?.page??startPage}; reprendre pour continuer à la page ${merged.nextPage}.`;
+      }catch(error){
+        if(!isCurrent())break;
+        if(error.status===403&&["player-consent-revoked-or-expired","player-consent-or-session-unavailable","session-unavailable","scope-insufficient"].includes(error.body?.reason)){
+          clearResults();state.liveAccess=false;state.playerRef=null;
+          $("#campaign-status").textContent="Autorisation révoquée ou session expirée. Toutes les réponses de cette session ont été effacées.";
+          break;
+        }
+        if(error.status===429){if(status)status.textContent=error.body?.reason==="offers-refresh-window-active"?
+            `Offres conservées jusqu’au ${error.body.nextAllowedAt||"rafraîchissement Scopely"}; aucune requête répétée.`:
+            "Limitation de débit Scopely (HTTP 429). Campagne arrêtée; attendre avant une nouvelle tentative.";
+          $("#campaign-status").textContent="Campagne interrompue par la fenêtre de rafraîchissement Scopely ou HTTP 429. Aucune relance automatique.";break;}
+        if(error.name==="AbortError"||campaign.controller.signal.aborted)break;
+        if(status){status.replaceChildren();const body=error.body||{};
+          node("p",`Indisponible : ${body.reason||error.message}${error.status?" (HTTP "+error.status+")":""}`,status);
+          if(body.route||body.params)node("p",`Route: ${body.route||route.path}; paramètres: ${JSON.stringify(body.params||fields.params||{})}; récupéré: ${body.receivedAt||"inconnue"}.`,status);
+          if(body.message)node("p",body.message,status);}
+      }
+      if(!isCurrent())break;
+      done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label}; progression de la campagne.`;
+    }
+    if(state.campaign===campaign&&state.playerRef===playerRef&&state.selectionEpoch===selectionEpoch){
+      if(campaign.controller.signal.aborted)$("#campaign-status").textContent="Campagne annulée. Les réponses déjà chargées restent affichées jusqu’au changement de compte.";
+      else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
+    }
+  }finally{
+    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();}
+  }
+}
+
+function originalView(entry){
+  if(entry.source==="cache")return {status:entry.data.status,sources:entry.data.sources||[],reason:entry.data.reason};
+  return entry.data;
+}
+function normalizedView(entry){
+  const data=entry.data;
+  if(entry.source==="cache")return (data.sources||[]).map(source=>source.representation==="normalized-cache"?
+    {representation:source.representation,originalAvailable:false,data:source.data}: 
+    {representation:source.representation,originalAvailable:true,normalizationStatus:"aucune projection commune",data:null});
+  if(data.normalizationStatus==="available")return data.normalized;
+  return {status:"no-existing-projection",message:"Aucune représentation normalisée existante pour cet endpoint.",originalAvailable:true};
+}
+function flattenFields(value,path="$",out=new Map()){
+  if(Array.isArray(value)){value.forEach((item,index)=>flattenFields(item,`${path}[${index}]`,out));return out;}
+  if(!own(value))return out;
+  for(const [key,child] of Object.entries(value)){const p=pathKey(path,key);out.set(p,child);flattenFields(child,p,out);}return out;
+}
+function comparisonView(entry){
+  const raw=entry.data?.pages?.flatMap(page=>Array.isArray(page.payload?.data)?page.payload.data:[])||[];
+  const normalized=entry.data?.normalized;
+  if(entry.data?.normalizationStatus!=="available"||!Array.isArray(normalized))
+    return {status:"no-existing-projection",message:"Cet endpoint n’a pas de projection normalisée partagée par LoSP.",
+      originalFields:[...flattenFields(entry.data).keys()],retained:[],transformed:[],ignored:[]};
+  const rows=new Map(normalized.map(row=>[String(row?.id),row]));
+  const retained=[],transformed=[],ignored=[],recognized=new Set(["id","power","level","gearTier","yellowStars","redStars","activeYellow","activeRed","abilityLevels","gearSlots","iso8"]);
+  for(const sourceRow of raw){const output=rows.get(String(sourceRow?.id));
+    for(const [key,value] of Object.entries(sourceRow||{})){
+      if(!output||!Object.hasOwn(output,key)){ignored.push({id:sourceRow?.id,field:key,value,classification:recognized.has(key)?"non conservé par la projection":"non reconnu ou ignoré par la projection"});continue;}
+      const out=output[key];const equal=JSON.stringify(value)===JSON.stringify(out);
+      (equal?retained:transformed).push({id:sourceRow?.id,field:key,source:value,normalized:out});
+    }
+  }
+  return {status:"comparison",sourceRows:raw.length,normalizedRows:normalized.length,retained,transformed,ignored,
+    note:"Les champs absents de la projection sont signalés pour examen; leur signification métier n’est pas déduite."};
+}
+function treeNode(key,value,path,parent){
+  const holder=node("div",null,parent,"json-node");
+  holder.dataset.jsonPath=path;
+  if(value!==null&&typeof value==="object"){
+    const details=node("details",null,holder,"json-branch");details.dataset.jsonPath=path;
+    const summary=node("summary",null,details);const count=Array.isArray(value)?value.length:Object.keys(value).length;
+    node("span",`${key}: ${Array.isArray(value)?"tableau":"objet"} (${count})`,summary);
+    details.populate=()=>{
+      if(details.dataset.loaded)return;details.dataset.loaded="true";
+      const childRoot=node("div",null,details,"json-children");
+      const entries=Array.isArray(value)?value.map((v,i)=>[i,v]):Object.entries(value);
+      for(const [childKey,child] of entries)treeNode(String(childKey),child,pathKey(path,childKey),childRoot);
+    };
+    details.addEventListener("toggle",()=>{if(details.open)details.populate();});
+  }else{
+    node("span",key+": ",holder,"json-key");node("code",value===null?"null":String(value),holder,"json-value");
+  }
+}
+function tableView(data,endpoint,host){
+  const pageSets=data.pages?[data.pages]:(data.sources||[]).map(source=>source.pages||[]);
+  const rows=pageSets.flatMap(pages=>pages.flatMap(page=>Array.isArray(page.payload?.data)?page.payload.data:[]));
+  if(!rows.length||!rows.every(own))return;
+  const keys=[...new Set(rows.flatMap(row=>Object.keys(row)))].slice(0,16);if(!keys.length)return;
+  const wrap=node("details",null,host,"table-disclosure");node("summary","Tableau des lignes",wrap);
+  const filter=node("input",null,wrap);filter.type="search";filter.placeholder="Filtrer les lignes du tableau";filter.setAttribute("aria-label","Filtrer les lignes");
+  const table=node("table",null,wrap,"data-table");const head=node("thead",null,table),tr=node("tr",null,head);
+  let sortKey=null,sortDesc=false;for(const key of keys){const th=node("th",null,tr);const button=node("button",key,th,"table-sort");button.addEventListener("click",()=>{if(sortKey===key)sortDesc=!sortDesc;else{sortKey=key;sortDesc=false;}draw();});}
+  const tbody=node("tbody",null,table);
+  function draw(){tbody.replaceChildren();let view=rows.filter(row=>!filter.value||JSON.stringify(row).toLocaleLowerCase("fr").includes(filter.value.toLocaleLowerCase("fr")));
+    if(sortKey)view.sort((a,b)=>String(a[sortKey]??"").localeCompare(String(b[sortKey]??""),"fr",{numeric:true})*(sortDesc?-1:1));
+    const count=Math.min(view.length,200);for(let i=0;i<count;i++){const row=view[i],line=node("tr",null,tbody);
+      for(const key of keys)node("td",typeof row[key]==="object"?JSON.stringify(row[key]):String(row[key]??""),line);}
+    const existing=wrap.querySelector(".table-count");if(existing)existing.remove();node("p",`${view.length} lignes; ${count} affichées au maximum.`,wrap,"table-count");}
+  filter.addEventListener("input",draw);draw();
+}
+function renderGlobal(){
+  const root=$("#global-view");root.replaceChildren();const entries=[...state.results.entries()];
+  if(!entries.length){node("p","Aucune réponse chargée.",root);return;}
+  for(const [id,latest] of entries)for(const entry of resultVariants(latest)){
+    const variant=variantLabel(id,entry),details=node("details",null,root,"global-endpoint");
+    details.dataset.jsonPath="$["+JSON.stringify(variant)+"]";
+    node("summary",`${variant} · ${entry.source==="cache"?"cache":"API"} · ${entry.category}`,details);
+    const content=node("div",null,details,"global-endpoint-content");
+    details.addEventListener("toggle",()=>{
+      if(!details.open||details.dataset.loaded)return;details.dataset.loaded="true";
+      const value=state.view==="original"?originalView(entry):state.view==="normalized"?normalizedView(entry):comparisonView(entry);
+      if(state.view==="original"&&entry.source==="live")tableView(value,id,content);
+      treeNode("Réponse",value,"$["+JSON.stringify(variant)+"]",content);
+    });
+  }
+}
+function showSearch(){
+  const mode=$("#search-mode").value,value=$("#search-value").value;
+  if(mode!=="range"&&!String(value||"").trim()){$("#search-status").textContent="Saisis une valeur à rechercher.";return;}
+  const collection=new Map();for(const [id,latest] of state.results.entries())for(const entry of resultVariants(latest)){
+    const label=variantLabel(id,entry);collection.set(label,{...entry,
+      searchData:entry.source==="cache"?entry.data.sources||[]:entry.data});}
+  const found=searchExplorer(collection,{mode,value,tolerance:$("#search-tolerance").value,
+    minimum:$("#search-min").value,maximum:$("#search-max").value});
+  const root=$("#search-results");root.replaceChildren();
+  for(const match of found.matches){const item=node("li",null,root,"search-hit");
+    node("strong",match.endpoint+" · "+match.category,item);node("p","Chemin JSON : "+match.path,item,"json-path");
+    node("p",`Champ ${match.key}; type ${match.type}; valeur ${searchValueText(match.value,match.type)}`,item);
+    if(match.retrievedAt)node("p","Récupéré : "+match.retrievedAt,item);
+    if(match.parentContext)node("details",null,item).append(node("summary","Contexte parent"),node("code",match.parentContext));
+    const button=node("button","Ouvrir dans l’arborescence JSON",item,"secondary");
+    button.addEventListener("click",()=>openSearchPath(match));}
+  $("#search-status").textContent=`${found.matches.length} correspondances affichées${found.truncated?" (affichage limité à 500)":""}. Une valeur numérique identique reste une piste à vérifier.`;
+}
+function openSearchPath(match){
+  $("[data-view='original']")?.click();const root=$("#global-view");const entry=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===match.ancestors[0]);
+  if(!entry){$("#search-status").textContent="L’arborescence doit être développée manuellement pour cette réponse.";return;}
+  for(const path of match.ancestors){const detail=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===path);
+    if(detail){detail.open=true;detail.populate?.();}}
+  const target=[...root.querySelectorAll("[data-json-path]")].find(el=>el.dataset.jsonPath===match.path);
+  target?.scrollIntoView({behavior:"smooth",block:"center"});
+}
+function bind(){
+  $("#load-players").addEventListener("click",loadPlayers);
+  $("#player-select").addEventListener("change",onPlayerChange);
+  $("#collect-selected").addEventListener("click",()=>runRoutes(selectedRoutes("selected"),"live"));
+  $("#collect-category").addEventListener("click",()=>runRoutes(selectedRoutes("category"),"live"));
+  $("#collect-all").addEventListener("click",()=>runRoutes(selectedRoutes("all"),"live"));
+  $("#load-cache").addEventListener("click",()=>runRoutes(selectedRoutes("selected"),"cache"));
+  $("#cancel-collect").addEventListener("click",()=>state.controller?.abort());
+  $("#search-run").addEventListener("click",showSearch);
+  $("#search-value").addEventListener("keydown",event=>{if(event.key==="Enter")showSearch();});
+  for(const button of document.querySelectorAll("[data-view]"))button.addEventListener("click",()=>{
+    state.view=button.dataset.view;for(const item of document.querySelectorAll("[data-view]"))item.classList.toggle("active",item===button);renderGlobal();});
+}
+async function init(){
+  bind();try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];renderCatalog();}
+  catch(error){$("#campaign-status").textContent="Le catalogue ne peut pas être chargé : "+error.message;}
+  window.addEventListener("pagehide",()=>{state.controller?.abort();state.results.clear();clearInterval(state.pollTimer);});
+}
+if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();

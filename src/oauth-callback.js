@@ -42,10 +42,12 @@ function equalStates(left, right) {
 }
 
 function clearOAuthCookies(headers, plannerReturn = false,
-  observationFlow = false, keepObservationBinding = false, personalPlannerReturn = false) {
+  observationFlow = false, keepObservationBinding = false, personalPlannerReturn = false,
+  explorerConsentReturn = false) {
   const attributes = "; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax";
   headers.append("Set-Cookie", COOKIE_STATE + "=" + attributes);
   headers.append("Set-Cookie", COOKIE_VERIFIER + "=" + attributes);
+  if(explorerConsentReturn)headers.append("Set-Cookie", "__Host-losp_oauth_explorer_return=" + attributes);
   if(plannerReturn)headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + attributes);
   if(personalPlannerReturn){
     headers.append("Set-Cookie","__Host-losp_oauth_planner="+attributes);
@@ -159,6 +161,8 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     readCookie(cookies,"__Host-losp_oauth_planner_return"),expectedState);
   const eventPlannerReturn = captainMode && equalStates(
     readCookie(cookies, "__Host-losp_oauth_captain_return"), expectedState);
+  const explorerConsentReturn = captainMode && equalStates(
+    readCookie(cookies, "__Host-losp_oauth_explorer_return"), expectedState);
   const oauthObservationReturn = equalStates(observationState, expectedState);
   const scopeProbe = ALLIANCE_SCOPE_PROBES.find(probe =>
     equalStates(readCookie(cookies, probe.cookie), expectedState)) || null;
@@ -352,7 +356,18 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
           persistence = "missing-refresh-token";
         } else saveToken = true;
       }
-      if(eventPlannerReturn&&saveToken){
+      if(explorerConsentReturn){
+    if(!saveToken)return backToStatus("captain-session-unavailable");
+    try{
+      const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/scopely-explorer-consent.html",
+        "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
+      const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl);
+      const headers=new Headers(saved.headers);
+      clearOAuthCookies(headers,false,false,false,false,true);
+      return new Response(null,{status:saved.status,headers});
+    }catch{return backToStatus("captain-session-unavailable");}
+  }
+  if(eventPlannerReturn&&saveToken){
         try{
           const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner",
             "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});

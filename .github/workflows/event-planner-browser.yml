@@ -7,6 +7,9 @@ on:
       - "public/event-planner/**"
       - "tests/event-planner/**"
       - "tests/event-planner.browser.spec.mjs"
+      - "tests/admin-scopely-explorer.browser.spec.mjs"
+      - "public/admin-scopely-explorer.*"
+      - "public/scopely-explorer-consent.*"
       - ".github/workflows/event-planner-browser.yml"
   workflow_dispatch:
 
@@ -33,6 +36,11 @@ jobs:
       - name: Test the served planner on a mobile viewport
         if: always()
         run: node tests/event-planner.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}
+      - name: Test Scopely explorer on a mobile viewport
+        if: always()
+        run: node tests/admin-scopely-explorer.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
       - name: Capture the four mobile tabs with LoSP styles
