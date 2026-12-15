@@ -415,6 +415,9 @@ async function runRoutes(routes,source){
             duplicateIdCount:(prior.data.duplicateIdCount||0)+(data.duplicateIdCount||0),
             totalAnnounced,complete,completeness:complete?"confirmed":"unconfirmed",
             completenessReason:complete?"announced-total-confirmed-across-batches":data.completenessReason,
+            normalized:Array.isArray(prior.data.normalized)&&Array.isArray(data.normalized)?
+              [...prior.data.normalized,...data.normalized]:(data.normalized??prior.data.normalized),
+            normalizationStatus:data.normalizationStatus||prior.data.normalizationStatus,
             nextPage:complete?undefined:data.nextPage,retrievedAt:data.retrievedAt||prior.data.retrievedAt};
         }
         const entry={data:merged,route,source,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
