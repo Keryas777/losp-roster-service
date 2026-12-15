@@ -8,7 +8,7 @@ const now=Date.parse("2026-12-07T22:00:00.000Z"),run="11111111-2222-4333-8444-55
 const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
 const hash=value=>createHash("sha256").update(value).digest("hex");
 function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOString(),checkedAt=storedAt,
-  observedSha256=null,objectRun=run,pointerRun=run}={}){
+  observedSha256=null,objectRun=run,pointerRun=run,sourceRun=objectRun}={}){
   const values=new Map(),reads=[];
   const put=(key,value)=>{const text=typeof value==="string"?value:JSON.stringify(value);values.set(key,text);};
   const receiptKey=GAME_ARCHIVE_ROOT+"diff/runs/"+pointerRun+"/checks/00000001.json";
@@ -16,7 +16,7 @@ function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOS
   const recordKey=GAME_ARCHIVE_ROOT+"diff/runs/"+objectRun+"/objects/"+digest+".json";
   const observed=observedSha256||digest;
   const receipt={version:2,path:sourcePath,status:"changed",checkedAt,storedAt,sha256:digest,observedSha256:observed,
-    objectKey:recordKey,sourceRun:objectRun};
+    objectKey:recordKey,sourceRun};
   const pointer={...receipt,receiptKey,runId:pointerRun};
   put(GAME_ARCHIVE_ROOT+"diff/latest/"+hash(sourcePath)+".json",pointer);
   put(receiptKey,receipt);put(recordKey,body);
@@ -61,6 +61,21 @@ test("a differential pointer may verify an immutable object stored by an earlier
   assert.equal(row.status,"known");
   assert.ok(source.reads.some(key=>key.includes("/runs/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/objects/")));
   assert.ok(source.reads.some(key=>key.includes("/runs/"+run+"/checks/")));
+});
+
+test("an unchanged receipt accepts a reused object when source provenance and storage runs differ",async()=>{
+  const objectRun="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",sourceRun="bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+  const storedAt=new Date(now-45*86400000).toISOString(),checkedAt=new Date(now-60_000).toISOString();
+  const source=fixture(gearData,{objectRun,pointerRun:run,sourceRun,storedAt,checkedAt});
+  const pointer=JSON.parse(source.values.get(source.pointerKey)),receipt=JSON.parse(source.values.get(source.receiptKey));
+  pointer.status="unchanged";receipt.status="unchanged";
+  source.values.set(source.pointerKey,JSON.stringify(pointer));source.values.set(source.receiptKey,JSON.stringify(receipt));
+  const response=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(row.status,"known");
+  assert.equal(row.storedAt,storedAt);
+  assert.equal(row.checkedAt,checkedAt);
+  assert.ok(source.reads.some(key=>key.includes("/runs/"+objectRun+"/objects/")));
 });
 
 test("an older immutable cost object is accepted after a recent unchanged source check",async()=>{
