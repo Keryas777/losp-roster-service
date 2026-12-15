@@ -313,7 +313,10 @@ try{
   await selectButton.click();
   await page.locator("#selected-event").waitFor({state:"visible"});
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
-  await page.locator("#selected-event").getByText("Terminé confirmé").first().waitFor();
+  const completedObjectives=page.locator("#selected-event details.completed-objectives");
+  await completedObjectives.locator("summary").getByText(/Consulter les \d+ objectifs terminés/).waitFor();
+  await completedObjectives.locator("summary").click();
+  await completedObjectives.getByText("Terminé confirmé").first().waitFor();
   await page.locator("#selected-event").getByText("Faisable gratuitement").first().waitFor();
   await page.locator("#selected-event").getByText(/Objectif associé au Passe Premium/).first().waitFor();
   await page.locator("#selected-event").getByText("Palier visé : 2",{exact:true}).first().waitFor();
