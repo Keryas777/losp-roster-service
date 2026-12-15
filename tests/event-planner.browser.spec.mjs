@@ -553,10 +553,21 @@ try{
     return {active,length:payload?.roster?.length,hasPlayerId:payload?.roster?.some(row=>Object.hasOwn(row,"playerId")||Object.hasOwn(row,"accountId"))};
   });
   assert.deepEqual(sessionSnapshot,{active:"c".repeat(64),length:393,hasPlayerId:false},`${browserName} reload snapshot contains only the normalized roster for the current account`);
+  await page.evaluate(()=>{
+    const key="losp-event-planner-roster-session-v1:active-namespace",active=sessionStorage.getItem(key),snapshotKey="losp-event-planner-roster-session-v1:"+active;
+    const payload=JSON.parse(sessionStorage.getItem(snapshotKey));payload.retrievedAt=new Date(Date.now()-6*60*1000).toISOString();sessionStorage.setItem(snapshotKey,JSON.stringify(payload));
+  });
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
   await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
   await page.locator("#connection").getByText(/Roster personnel conservé temporairement/).waitFor();
   assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} a page reload after the five-minute Worker cache window keeps same-session analysis coherent`);
+  await page.evaluate(()=>{
+    const active=sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace"),key="losp-event-planner-roster-session-v1:"+active;
+    const payload=JSON.parse(sessionStorage.getItem(key));payload.retrievedAt=new Date(Date.now()-16*60*1000).toISOString();sessionStorage.setItem(key,JSON.stringify(payload));
+  });
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
+  assert.equal(await page.locator("#connection").getByText(/conservé temporairement/).count(),0,`${browserName} a roster older than the bounded session freshness window is not reused`);
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.locator("#connection").getByText(/Roster personnel récupéré/).waitFor();

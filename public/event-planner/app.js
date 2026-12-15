@@ -1959,7 +1959,10 @@ async function loadOverview({refreshRoster=false}={}){
     if(state.tab==="objectives")renderObjectives();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
     state.refreshing=false;$("refresh").disabled=false;return;
   }
-  if(state.storageNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
+  let sessionNamespace=null;try{sessionNamespace=sessionStorage.getItem(ROSTER_SESSION_ACTIVE_KEY);}catch{}
+  const priorNamespace=state.storageNamespace||sessionNamespace;
+  if(priorNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
+  else if(!state.storageNamespace)loadLocal(namespace);
   if(!Array.isArray(state.roster))restoreSessionRosterSnapshot(namespace);
   else{
     const age=rosterAge();
