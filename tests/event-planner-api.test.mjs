@@ -362,18 +362,29 @@ test("English and French detailed event responses use isolated cache entries",as
 test("owner diagnostics expose inventory coverage without personal item IDs or quantities",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);
-    if(parsed.pathname==="/player/v1/inventory")return payload([{item:"PRIVATE_COMPONENT_123",quantity:987654}],{perPage:100,perTotal:1});
+    if(parsed.pathname==="/player/v1/inventory"){
+      const type=parsed.searchParams.get("itemType");
+      const rows=type==="CONSUMABLE"?[
+        {item:"PRIVATE_COMPONENT_123",quantity:987654},{item:"SC",quantity:250000},
+        {item:"HC",quantity:5},{item:"CONSUMABLE_XPLVL40",quantity:4},{item:"CONSUMABLE_XPLVL80",quantity:41}
+      ]:[{item:"ISO8-TIER-0-CURRENCY",quantity:2300},{item:"ISOITEM_GREEN_SUPPORT_HEALTH_1",quantity:2}];
+      return payload(rows,{perPage:100,perTotal:rows.length});
+    }
     if(parsed.pathname==="/player/v1/roster")return payload([char("PrivateCharacter")],{perPage:1,perTotal:1});
     throw Error("unexpected upstream request");
   });
   await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,10_000);
   await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE"),f.env,accessFetcher,10_001);
-  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,10_002);
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=ISOITEM"),f.env,accessFetcher,10_002);
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,10_003);
   const body=await response.json(),serialized=JSON.stringify(body);
-  assert.equal(response.status,200);assert.equal(body.inventories[0].rowCount,1);
+  assert.equal(response.status,200);assert.equal(body.inventories[0].rowCount,5);
   assert.equal(body.inventories[0].totalVerified,true);assert.equal(body.inventories[2].status,"session-only-not-in-cache");
-  assert.doesNotMatch(serialized,/PRIVATE_COMPONENT_123|987654|PrivateCharacter/);
-  assert.equal(f.calls.length,2);
+  assert.deepEqual(body.inventories[0].coverage,{goldPresent:true,coresPresent:true,
+    trainingModules:{N1:false,N2:true,N3:false,N4:true},otherRows:1});
+  assert.deepEqual(body.inventories[1].coverage,{ionCurrencyRows:1,crystalRows:1,unclassifiedRows:0});
+  assert.doesNotMatch(serialized,/PRIVATE_COMPONENT_123|987654|250000|2300|PrivateCharacter/);
+  assert.equal(f.calls.length,3);
 });
 
 test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async()=>{

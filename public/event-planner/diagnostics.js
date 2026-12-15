@@ -51,6 +51,13 @@ function renderInventories(inventories){
     section.append(el("p","row-detail",snapshot.totalVerified?
       `${snapshot.rowCount} lignes reçues sur ${snapshot.total} annoncées; pagination vérifiée.`:
       `Total annoncé : ${snapshot.total??"inconnu"}; pagination non confirmée.`));
+    if(snapshot.itemType==="CONSUMABLE"&&snapshot.coverage){
+      const coverage=snapshot.coverage,modules=coverage.trainingModules||{};
+      section.append(el("p","row-detail",`Or : ${coverage.goldPresent?"identifiée":"absente"} · Noyaux : ${coverage.coresPresent?"identifiés":"absents"} · Modules présents N1–N4 : ${Object.values(modules).filter(Boolean).length}/4 · autres composants : ${coverage.otherRows}.`));
+    }else if(snapshot.itemType==="ISOITEM"&&snapshot.coverage){
+      const coverage=snapshot.coverage;
+      section.append(el("p","row-detail",`Ions identifiés par format : ${coverage.ionCurrencyRows} · cristaux reconnus par format : ${coverage.crystalRows} · lignes non classées : ${coverage.unclassifiedRows}.`));
+    }
     if(snapshot.reason)section.append(el("p","warning",`Motif technique : ${snapshot.reason}.`));
     target.append(section);
   }

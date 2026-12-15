@@ -29,6 +29,29 @@ async function cachedResource(stub,token,resource,now,itemType=null){
     return {ok:response.ok,body:await response.json()};
   }catch{return {ok:false,body:{error:"cache-unavailable"}};}
 }
+function inventoryCoverage(data,itemType){
+  const rows=Array.isArray(data)?data:[];
+  const idOf=row=>typeof row?.item==="string"?row.item:
+    typeof row?.item?.id==="string"?row.item.id:typeof row?.id==="string"?row.id:null;
+  const ids=new Set(rows.map(idOf).filter(Boolean));
+  if(itemType==="CONSUMABLE"){
+    const known=new Set(["SC","HC","CONSUMABLE_XPLVL20","CONSUMABLE_XPLVL40","CONSUMABLE_XPLVL60","CONSUMABLE_XPLVL80"]);
+    return {
+    goldPresent:ids.has("SC"),coresPresent:ids.has("HC"),
+    trainingModules:{N1:ids.has("CONSUMABLE_XPLVL20"),N2:ids.has("CONSUMABLE_XPLVL40"),
+      N3:ids.has("CONSUMABLE_XPLVL60"),N4:ids.has("CONSUMABLE_XPLVL80")},
+    otherRows:rows.filter(row=>{const id=idOf(row);return id&&!known.has(id);}).length
+    };
+  }
+  if(itemType==="ISOITEM")return {
+    ionCurrencyRows:[...ids].filter(id=>/^ISO8-TIER-\d+(?:-[A-Z0-9]+)*-CURRENCY$/.test(id)).length,
+    crystalRows:[...ids].filter(id=>/^ISOITEM_[A-Z]+_[A-Z]+_[A-Z]+_\d+$/i.test(id)).length,
+    unclassifiedRows:[...ids].filter(id=>!/^ISO8-TIER-\d+(?:-[A-Z0-9]+)*-CURRENCY$/.test(id)&&!/^ISOITEM_[A-Z]+_[A-Z]+_[A-Z]+_\d+$/i.test(id)).length
+  };
+  return null;
+}
+
+
 export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date.now()){
   const access=await eventPlannerAccessStatus(request,env,fetchImpl);
   if(access!=="allowed")return eventPlannerAccessResponse(access);
@@ -98,12 +121,12 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
           retrievedAt:consumable.retrievedAt||null,reason:consumable.error||null,
           pages:consumable.upstream?.pages??null,total:consumable.upstream?.total??null,
           totalVerified:consumable.upstream?.totalVerified===true,calls:consumable.upstream?.calls??0,
-          rowCount:Array.isArray(consumable.data)?consumable.data.length:0},
+          rowCount:Array.isArray(consumable.data)?consumable.data.length:0,coverage:inventoryCoverage(consumable.data,"CONSUMABLE")},
         {itemType:"ISOITEM",status:isoResult.ok?"available":iso.error||"unavailable",
           retrievedAt:iso.retrievedAt||null,reason:iso.error||null,
           pages:iso.upstream?.pages??null,total:iso.upstream?.total??null,
           totalVerified:iso.upstream?.totalVerified===true,calls:iso.upstream?.calls??0,
-          rowCount:Array.isArray(iso.data)?iso.data.length:0},
+          rowCount:Array.isArray(iso.data)?iso.data.length:0,coverage:inventoryCoverage(iso.data,"ISOITEM")},
         {itemType:"SHARD",status:"session-only-not-in-cache",retrievedAt:null,reason:null,
           pages:null,total:null,totalVerified:false,calls:0,rowCount:null}
       ]}));
