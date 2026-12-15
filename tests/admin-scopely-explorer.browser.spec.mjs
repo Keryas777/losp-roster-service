@@ -91,11 +91,17 @@ try{
   assert.match(await page.locator("#search-results").textContent(),/1 234 567/);
   await page.getByRole("button",{name:"Ouvrir dans l’arborescence JSON"}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll("#global-view details[data-json-path]")].some(el=>el.open));
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"mobile layout should not overflow horizontally");
+  const overflow=await page.evaluate(()=>[...document.querySelectorAll("body *")]
+    .filter(el=>el.scrollWidth>el.clientWidth+1)
+    .map(el=>({tag:el.tagName,id:el.id,className:String(el.className||"").slice(0,80),
+      scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,overflowX:getComputedStyle(el).overflowX})).slice(0,20));
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),
+    `mobile layout should not overflow horizontally: ${JSON.stringify(overflow)}`);
   await page.locator("#player-select").selectOption("identity:0");
   assert.match(await page.locator("#player-details").textContent(),/aucun lien de compte vérifié/i);
   assert.equal(readCalls,1,"the identified but unconsented identity must not trigger a private read");
   await page.locator("#player-select").selectOption("account:"+account.playerRef);
+  await page.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
   await page.locator(".route-check[data-endpoint='personal-inventory']").check();
   const cacheResponse=page.waitForResponse(response=>response.url().includes("/admin/api/scopely-explorer/cache"));
   await page.getByRole("button",{name:"Consulter les données disponibles"}).click();
