@@ -2002,7 +2002,10 @@ async function loadOverview({refreshRoster=false}={}){
     if(mayKeep){state.rosterStale=true;state.rosterAgeMs=age;state.rosterResolved=true;}
     else{state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();}
   }
-  if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));state.refreshing=false;$("refresh").disabled=false;return;}
+  renderConnection(session);
+  if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));
+    if(state.selectedId){state.analysis=currentAnalysis();if(state.tab==="objectives")renderObjectives();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();}
+    state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
   // The action classifier consumes the English API copy; French stays the source
   // for labels and event presentation.
@@ -2017,9 +2020,14 @@ async function loadOverview({refreshRoster=false}={}){
     const requested=activeEvents().find(event=>String(event.id)===requestedId&&!state.skipped.has(requestedId));
     if(requested)showSelected(requested.id);
     else{const notice=el("p","warning","Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré. Aucune fiche personnelle supplémentaire n’a été demandée.");notice.setAttribute("role","status");$("events-list").prepend(notice);}
-  }else if(state.selectedId&&state.tab==="events")showSelected(state.selectedId);
+  }else if(state.selectedId){
+    state.analysis=currentAnalysis();
+    if(state.tab==="events")showSelected(state.selectedId);
+    else if(state.tab==="objectives")renderObjectives();
+    else if(state.tab==="plan")renderPlan();
+    else if(state.tab==="stock")renderStock();
+  }
   if(state.calendarError)banner("Le catalogue de présentation LoSP est indisponible : les événements personnels non filtrés sont masqués.","warning");
-  renderConnection(session);
   state.refreshing=false;$("refresh").disabled=false;
 }
 
