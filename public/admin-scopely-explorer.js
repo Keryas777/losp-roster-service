@@ -548,12 +548,13 @@ function renderGlobal(){
     details.dataset.jsonPath="$["+JSON.stringify(variant)+"]";
     node("summary",`${variant} · ${entry.source==="cache"?"cache":"API"} · ${entry.category}`,details);
     const content=node("div",null,details,"global-endpoint-content");
-    details.addEventListener("toggle",()=>{
-      if(!details.open||details.dataset.loaded)return;details.dataset.loaded="true";
+    details.populate=()=>{
+      if(details.dataset.loaded)return;details.dataset.loaded="true";
       const value=state.view==="original"?originalView(entry):state.view==="normalized"?normalizedView(entry):comparisonView(entry);
       if(state.view==="original"&&entry.source==="live")tableView(value,id,content);
       treeNode("Réponse",value,"$["+JSON.stringify(variant)+"]",content);
-    });
+    };
+    details.addEventListener("toggle",()=>{if(details.open)details.populate();});
   }
 }
 function showSearch(){
