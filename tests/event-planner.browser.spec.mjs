@@ -539,6 +539,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/roster?missing=true"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator(".planner-event-card").first().waitFor();
   await page.getByText(/Roster personnel conservé temporairement après une erreur de lecture/).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
@@ -575,7 +576,10 @@ try{
   await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
   assert.equal(await page.locator("#connection").getByText(/conservé temporairement/).count(),0,`${browserName} a roster older than the bounded session freshness window is not reused`);
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator("#event-list-view").waitFor({state:"visible"});
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator("#connection").getByText(/Roster personnel récupéré/).waitFor();
   assert.equal(await page.locator("#connection").getByText(/conservé temporairement après une erreur/).count(),0,`${browserName} a successful read replaces the stale roster and clears its warning`);
   failEvents=true;
