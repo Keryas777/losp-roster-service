@@ -1531,7 +1531,10 @@ function renderStrategicOptimizer(parent){
   const stockFor=(itemId,kind)=>upgradeStockValue(itemId,kind);
   const prerequisiteLevers=missingStrategicPrerequisiteLevers(optimizerAnalyses,getCost);
   const requestLevers=[...optimizerAnalyses.flatMap(row=>row.strategyLevers||[]),...prerequisiteLevers];
-  const requestTargets=upgradeCostTargets(requestLevers),missingTargets=requestTargets.filter(item=>!state.upgradeCosts.has(upgradeCostKey(item)));
+  const requestTargets=upgradeCostTargets(requestLevers),missingTargets=requestTargets.filter(item=>{
+    const key=upgradeCostKey(item),failure=state.upgradeCostFailures.get(key);
+    return !state.upgradeCosts.has(key)&&(!failure||failure.retryAt<=Date.now());
+  });
   if(missingTargets.length){
     const requestKey=JSON.stringify(missingTargets.map(upgradeCostKey).sort());
     if(state.strategyCostRequestKey!==requestKey){
