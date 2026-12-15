@@ -648,7 +648,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"e".repeat(64)));
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
-  await page.locator("#selected-event h2").filter({hasText:"Événement XP isolé"}).waitFor();
+  await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.getByText("Améliorer n’importe quel personnage au niveau 91",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
