@@ -231,7 +231,7 @@ try{
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
     assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} current filter matches the LoSP catalog and excludes both matched and unmatched feeders`);
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor({state:"attached"});
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor({state:"attached"});
   const commandProgressCard=page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress');
   await commandProgressCard.locator('[role="progressbar"][aria-label="Progression du poste de commandement"]').waitFor({state:"attached"});
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
