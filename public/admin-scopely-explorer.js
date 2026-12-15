@@ -9,6 +9,12 @@ const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
   "m3p.f.ar.inv":"inventaire d’alliance","m3p.f.ar.act":"activité d’alliance",
   "m3p.f.ar.raid":"raid et Battleworld","m3p.f.ar.war":"guerre"};
 const text=value=>value===undefined?"—":typeof value==="string"?value:JSON.stringify(value);
+function searchValueText(value,type){
+  if(type==="number"&&typeof value==="number"&&Number.isFinite(value))
+    return new Intl.NumberFormat("fr-FR",{useGrouping:true,maximumFractionDigits:20})
+      .format(value).replace(/[\u00a0\u202f]/g," ");
+  return text(value);
+}
 const node=(tag,content=null,parent=null,cls="")=>{
   const el=document.createElement(tag);if(content!==null)el.textContent=content;
   if(cls)el.className=cls;if(parent)parent.append(el);return el;
@@ -487,7 +493,7 @@ function showSearch(){
   const root=$("#search-results");root.replaceChildren();
   for(const match of found.matches){const item=node("li",null,root,"search-hit");
     node("strong",match.endpoint+" · "+match.category,item);node("p","Chemin JSON : "+match.path,item,"json-path");
-    node("p",`Champ ${match.key}; type ${match.type}; valeur ${text(match.value)}`,item);
+    node("p",`Champ ${match.key}; type ${match.type}; valeur ${searchValueText(match.value,match.type)}`,item);
     if(match.retrievedAt)node("p","Récupéré : "+match.retrievedAt,item);
     if(match.parentContext)node("details",null,item).append(node("summary","Contexte parent"),node("code",match.parentContext));
     const button=node("button","Ouvrir dans l’arborescence JSON",item,"secondary");
