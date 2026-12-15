@@ -8,7 +8,7 @@ const now=Date.parse("2026-12-07T22:00:00.000Z"),run="11111111-2222-4333-8444-55
 const path="/game/v1/characters/Hero?abilityKits=none&costumes=none&gearTiers=full&pieceInfo=none&pieceDirectCost=none&pieceFlatCost=full";
 const hash=value=>createHash("sha256").update(value).digest("hex");
 function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOString(),checkedAt=storedAt,
-  observedSha256=null,objectRun=run,pointerRun=run}={}){
+  observedSha256=null,objectRun=run,pointerRun=run,sourceRun=objectRun}={}){
   const values=new Map(),reads=[];
   const put=(key,value)=>{const text=typeof value==="string"?value:JSON.stringify(value);values.set(key,text);};
   const receiptKey=GAME_ARCHIVE_ROOT+"diff/runs/"+pointerRun+"/checks/00000001.json";
@@ -16,7 +16,7 @@ function fixture(data,{path:sourcePath=path,storedAt=new Date(now-60_000).toISOS
   const recordKey=GAME_ARCHIVE_ROOT+"diff/runs/"+objectRun+"/objects/"+digest+".json";
   const observed=observedSha256||digest;
   const receipt={version:2,path:sourcePath,status:"changed",checkedAt,storedAt,sha256:digest,observedSha256:observed,
-    objectKey:recordKey,sourceRun:objectRun};
+    objectKey:recordKey,sourceRun};
   const pointer={...receipt,receiptKey,runId:pointerRun};
   put(GAME_ARCHIVE_ROOT+"diff/latest/"+hash(sourcePath)+".json",pointer);
   put(receiptKey,receipt);put(recordKey,body);
@@ -61,6 +61,32 @@ test("a differential pointer may verify an immutable object stored by an earlier
   assert.equal(row.status,"known");
   assert.ok(source.reads.some(key=>key.includes("/runs/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee/objects/")));
   assert.ok(source.reads.some(key=>key.includes("/runs/"+run+"/checks/")));
+});
+
+test("an unchanged receipt accepts a reused object when source provenance and storage runs differ",async()=>{
+  const objectRun="aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",sourceRun="bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+  const storedAt=new Date(now-45*86400000).toISOString(),checkedAt=new Date(now-60_000).toISOString();
+  const source=fixture(gearData,{objectRun,pointerRun:run,sourceRun,storedAt,checkedAt});
+  const pointer=JSON.parse(source.values.get(source.pointerKey)),receipt=JSON.parse(source.values.get(source.receiptKey));
+  pointer.status="unchanged";receipt.status="unchanged";
+  source.values.set(source.pointerKey,JSON.stringify(pointer));source.values.set(source.receiptKey,JSON.stringify(receipt));
+  const response=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(row.status,"known");
+  assert.equal(row.storedAt,storedAt);
+  assert.equal(row.checkedAt,checkedAt);
+  assert.ok(source.reads.some(key=>key.includes("/runs/"+objectRun+"/objects/")));
+});
+
+test("an older immutable cost object is accepted after a recent unchanged source check",async()=>{
+  const storedAt=new Date(now-45*86400000).toISOString(),checkedAt=new Date(now-60_000).toISOString();
+  const source=fixture(gearData,{storedAt,checkedAt});
+  const pointer=JSON.parse(source.values.get(source.pointerKey)),receipt=JSON.parse(source.values.get(source.receiptKey));
+  pointer.status="unchanged";receipt.status="unchanged";
+  source.values.set(source.pointerKey,JSON.stringify(pointer));source.values.set(source.receiptKey,JSON.stringify(receipt));
+  const response=await readPlannerGearUpgradeCosts(source.bucket,[{id:"Hero",from:1,to:2}],now);
+  const row=(await response.json()).results[0];
+  assert.equal(row.status,"known");assert.equal(row.storedAt,storedAt);assert.equal(row.checkedAt,checkedAt);
 });
 
 test("official XP, yellow-star, ability, and ISO-matrix curves preserve units and uncertainty",async()=>{
@@ -117,6 +143,41 @@ test("official XP, yellow-star, ability, and ISO-matrix curves preserve units an
   assert.deepEqual(matrix.costs,[{itemId:"ISO_T1",quantity:500},{itemId:"ISO_T2",quantity:500}]);
   assert.equal(matrix.prerequisite.characterLevel,85);
   assert.equal(reads.length,27);
+});
+
+test("production-shaped archived XP sources return known costs for levels 109→110 and 95→100 independently of stock",async()=>{
+  const totalXp=Array(111).fill(0);
+  Object.assign(totalXp,{95:2690090,96:2863690,100:3744490,109:6944490,110:7392490});
+  const modules=[
+    {xpReward:50,cost:[{item:{id:"CONSUMABLE_XPLVL20",name:"L1 Training Module"}},
+      {item:{id:"SC",name:"Gold"},quantity:315}]},
+    {xpReward:200,cost:[{item:{id:"CONSUMABLE_XPLVL40",name:"L2 Training Module"}},
+      {item:{id:"SC",name:"Gold"},quantity:1250}]},
+    {xpReward:800,cost:[{item:{id:"CONSUMABLE_XPLVL60",name:"L3 Training Module"}},
+      {item:{id:"SC",name:"Gold"},quantity:5000}]},
+    {xpReward:1600,cost:[{item:{id:"CONSUMABLE_XPLVL80",name:"L4 Training Module"}},
+      {item:{id:"SC",name:"Gold"},quantity:10000}]}
+  ];
+  const curve=fixture(totalXp,{path:"/game/v1/upgradeData/characterLevelTotalXp",
+    objectRun:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",pointerRun:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"});
+  const costs=fixture(modules,{path:"/game/v1/upgradeData/characterXpCosts",
+    objectRun:"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",pointerRun:"bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"});
+  const values=new Map([...curve.values,...costs.values]);
+  const bucket={get:async key=>{const text=values.get(key);return text===undefined?null:{size:new TextEncoder().encode(text).length,text:async()=>text};}};
+  const response=await readPlannerUpgradeCosts(bucket,[
+    {kind:"level",id:"RosterCharacterA",from:109,to:110},
+    {kind:"level",id:"RosterCharacterB",from:95,to:100}
+  ],now),body=await response.json();
+  assert.equal(response.status,200);assert.deepEqual(body.results.map(row=>row.status),["known","known"]);
+  assert.deepEqual(body.results.map(row=>row.xpRange),[
+    {minimum:1,maximum:448000},{minimum:880801,maximum:1054400}
+  ]);
+  assert.deepEqual(body.results.map(row=>row.costs),[
+    [{itemId:"CONSUMABLE_XPLVL20",quantity:8960},{itemId:"SC",quantity:2822400}],
+    [{itemId:"CONSUMABLE_XPLVL20",quantity:21088},{itemId:"SC",quantity:6642720}]
+  ]);
+  assert.ok(body.results.every(row=>row.costQuality==="verified-upper-bound"&&row.status==="known"));
+  assert.ok(body.results.every(row=>!Object.hasOwn(row,"stock")),"cost computation carries no stock assertion");
 });
 
 test("missing tier slots remain unknown instead of becoming a zero cost",()=>{

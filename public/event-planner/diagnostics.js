@@ -1,9 +1,7 @@
-import {parseIsoCrystalId} from "./lib/iso-crystals.js";
 
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=String(text);return node;};
 const date=value=>{const parsed=Date.parse(value||"");return Number.isFinite(parsed)?new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"}).format(parsed):"indisponible";};
-const quantity=value=>Number.isSafeInteger(value)&&value>=0?new Intl.NumberFormat("fr-FR").format(value):"inconnue";
 
 function renderRoster(roster){
   const target=$("roster");target.replaceChildren();
@@ -45,21 +43,38 @@ function renderInventories(inventories){
   const target=$("inventory");target.replaceChildren();
   for(const snapshot of inventories||[]){
     const section=el("section","admin-diag-inventory");
-    section.append(el("h3","",`${snapshot.itemType} · ${snapshot.status} · ${snapshot.rows.length} entrées`));
-    section.append(el("p","muted",`Mise en cache : ${date(snapshot.retrievedAt)} · consultation sans actualisation Scopely.`));
-    const ids=new Set(snapshot.rows.map(row=>row.id));
-    const counts={recognized:0,unknown:0};
-    const list=el("div");
-    for(const item of snapshot.rows){
-      const parsed=snapshot.itemType==="ISOITEM"?parseIsoCrystalId(item.id):null;
-      if(parsed){if(parsed.status==="unknown")counts.unknown++;else counts.recognized++;}
-      const row=el("div","diag-row"),label=el("code","",item.id),meta=el("span","",parsed&&parsed.status!=="unknown"?`${parsed.tier} · niveau ${parsed.level} · ${parsed.characterClass} · ${parsed.category} · ${quantity(item.quantity)}`:quantity(item.quantity));
-      row.append(label,meta);list.append(row);
+    section.append(el("h3","",`${snapshot.itemType} · ${snapshot.status}`));
+    section.append(el("p","muted",snapshot.retrievedAt?
+      `Reçu en cache le ${date(snapshot.retrievedAt)} · ${snapshot.rowCount} lignes · ${snapshot.pages??"pagination inconnue"} page(s) · ${snapshot.calls} appel(s).`:
+      snapshot.itemType==="SHARD"?"Fragments lus uniquement en mémoire pendant la session; le diagnostic cache seul ne les relit pas.":
+      "Aucune réponse récente en cache privé."));
+    section.append(el("p","row-detail",snapshot.totalVerified?
+      `${snapshot.rowCount} lignes reçues sur ${snapshot.total} annoncées; pagination vérifiée.`:
+      `Total annoncé : ${snapshot.total??"inconnu"}; pagination non confirmée.`));
+    if(snapshot.itemType==="CONSUMABLE"&&snapshot.coverage){
+      const coverage=snapshot.coverage,modules=coverage.trainingModules||{};
+      section.append(el("p","row-detail",`Or : ${coverage.goldPresent?"identifiée":"absente"} · Noyaux : ${coverage.coresPresent?"identifiés":"absents"} · Modules présents N1–N4 : ${Object.values(modules).filter(Boolean).length}/4 · autres composants : ${coverage.otherRows}.`));
+    }else if(snapshot.itemType==="ISOITEM"&&snapshot.coverage){
+      const coverage=snapshot.coverage;
+      section.append(el("p","row-detail",`Ions identifiés par format : ${coverage.ionCurrencyRows} · cristaux reconnus par format : ${coverage.crystalRows} · lignes non classées : ${coverage.unclassifiedRows}.`));
     }
-    if(snapshot.itemType==="ISOITEM")section.append(el("p","",`${ids.size} identifiants distincts · ${counts.recognized} reconnus · ${counts.unknown} inconnus ou incohérents`));
-    if(!snapshot.rows.length)section.append(el("p","muted","Aucune donnée encore disponible dans le cache privé."));
-    section.append(list);target.append(section);
+    if(snapshot.reason)section.append(el("p","warning",`Motif technique : ${snapshot.reason}.`));
+    target.append(section);
   }
+}
+function renderTrainingCosts(source){
+  const target=$("inventory"),section=el("section","admin-diag-inventory");
+  section.append(el("h3","","Vérification des coûts officiels d’entraînement"));
+  for(const item of source?.checks||[]){
+    const row=el("div","diag-row");
+    row.append(el("span","",`Niveau ${item.from} → ${item.to}`),el("strong","",item.status||"indisponible"));
+    section.append(row);
+    section.append(el("p","muted",item.status==="known"?
+      `${item.costQuality||"coût vérifié"} · ${item.materialCount} matériaux · objet stocké ${date(item.storedAt)} · vérifié ${date(item.checkedAt)}.`:
+      `Motif technique : ${item.reason||"inconnu"}.`));
+  }
+  if(!(source?.checks||[]).length)section.append(el("p","muted","Les sources XP n’ont pas pu être vérifiées."));
+  target.append(section);
 }
 async function renderCatalog(){
   const target=$("catalog");target.replaceChildren();
@@ -78,7 +93,7 @@ async function load(){
     const body=await response.json();
     if(!response.ok||body.status!=="ok")throw Error("diagnostics-unavailable");
     renderRoster(body.roster);renderOAuthObservation(body.oauthObservation);
-    renderInventories(body.inventories);await renderCatalog();
+    renderInventories(body.inventories);renderTrainingCosts(body.trainingCosts);await renderCatalog();
     $("status").textContent="Diagnostic terminé. Cette page ne relit pas le roster auprès de Scopely.";
   }catch{$("status").textContent="Les diagnostics ne sont pas disponibles. Vérifie la session administrateur et le compte MSF connecté.";}
 }

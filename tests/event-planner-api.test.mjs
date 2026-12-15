@@ -182,7 +182,7 @@ test("normalized direct roster reaches the Maddoxx analysis with owned-character
   assert.equal(analysis.actions[0].doablePoints,5);assert.equal(analysis.actions[0].reason,null);
 });
 
-test("same-player roster is cached in memory, diagnostics are cache-only, and explicit refresh refetches",async()=>{
+test("same-player roster is cached; diagnostics read only public XP pointers; explicit refresh refetches",async()=>{
   let call=0;
   const f=setup(()=>{call++;return payload([char("CaptainAmerica")],{perPage:1,perTotal:1,asOf:"v"+call});});
   const path="/admin/api/event-planner?resource=roster&lang=fr";
@@ -196,7 +196,7 @@ test("same-player roster is cached in memory, diagnostics are cache-only, and ex
   const refreshed=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
   const refreshedBody=await refreshed.json();assert.equal(refreshed.status,200);
   assert.equal(refreshedBody.cache.hit,false);assert.equal(refreshedBody.upstream.asOf,"v2");assert.equal(f.calls.length,2);
-  assert.deepEqual(f.r2Reads,[]);
+  assert.equal(f.r2Reads.length,2);assert.ok(f.r2Reads.every(key=>key.startsWith(GAME_ARCHIVE_ROOT+"diff/latest/")));
 });
 
 test("simultaneous roster requests share one upstream read",async()=>{
@@ -250,7 +250,8 @@ test("inventory remains optional; missing inventory scope does not block the per
   const diagnostics=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,1002);
   const report=await diagnostics.json();
   assert.equal(diagnostics.status,200);assert.equal(report.roster.status,"available");
-  assert.deepEqual(report.inventories.map(row=>row.status),["scope-insufficient","scope-insufficient"]);
+  assert.deepEqual(report.inventories.map(row=>row.status),["scope-insufficient","scope-insufficient","session-only-not-in-cache"]);
+  assert.ok(report.inventories.every(row=>!Object.hasOwn(row,"rows")));
   assert.equal(f.calls.length,1);
 });
 
@@ -259,7 +260,7 @@ test("roster and event language/query parameters are validated before provider a
   for(const path of [
     "/admin/api/event-planner?resource=roster&lang=none",
     "/admin/api/event-planner?resource=events&lang=de",
-    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=en",
+    "/admin/api/event-planner?resource=detail&eventId=event-1&lang=de",
     "/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=en",
     "/admin/api/event-planner?resource=roster&refresh=yes",
     "/admin/api/event-planner?resource=roster&extra=x"
@@ -282,7 +283,8 @@ test("diagnostics expose no ID-token claims and do not refetch the roster",async
   assert.equal(body.roster.status,"cache-miss");assert.equal(body.roster.characterCount,0);
   assert.match(response.headers.getSetCookie().join(" "),/__Host-losp_oidc_observation=; Max-Age=0/);
   assert.doesNotMatch(serialized,/private-key|private-issuer|private-subject|private-client|synthetic-signature|accessToken/);
-  assert.equal(f.calls.length,0);assert.deepEqual(f.r2Reads,[]);
+  assert.equal(f.calls.length,0);assert.equal(f.r2Reads.length,2);
+  assert.ok(f.r2Reads.every(key=>key.startsWith(GAME_ARCHIVE_ROOT+"diff/latest/")));
 });
 
 test("event list follows provider pagination and caches the result",async()=>{
@@ -298,6 +300,17 @@ test("event list follows provider pagination and caches the result",async()=>{
   assert.equal((await first.json()).data.length,3);
   const second=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_001);
   assert.equal((await second.json()).cache.hit,true);assert.equal(f.calls.length,2);
+});
+
+test("paginated provider responses fail closed when a short page contradicts the reported total",async()=>{
+  const f=setup(()=>payload([{...event,id:"event-0"}],{page:1,perPage:2,perTotal:3}));
+  const originalWarn=console.warn;console.warn=()=>{};
+  try{
+    const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_000);
+    const body=await response.json();
+    assert.equal(response.status,502);assert.equal(body.error,"incomplete-pagination");
+    assert.equal(body.diagnostic.error,"incomplete-pagination");assert.equal(body.diagnostic.page,1);
+  }finally{console.warn=originalWarn;}
 });
 
 test("English and French event lists use isolated language caches",async()=>{
@@ -334,6 +347,46 @@ test("nested event details are unwrapped only after selecting the event",async()
   assert.deepEqual((await response.json()).data,event);assert.equal(f.calls.length,1);
 });
 
+test("English and French detailed event responses use isolated cache entries",async()=>{
+  const f=setup(url=>Response.json({data:{...event,name:new URL(url).searchParams.get("lang")==="en"?"Official English":"Nom français"},meta:{asOf:"detail-v1"}}));
+  for(const [lang,name] of [["en","Official English"],["fr","Nom français"]]){
+    const path=`/admin/api/event-planner?resource=detail&eventId=event-1&lang=${lang}`;
+    const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
+    assert.equal(first.status,200);assert.equal((await first.json()).data.name,name);
+    const cached=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
+    assert.equal((await cached.json()).cache.hit,true);
+  }
+  assert.equal(f.calls.length,2);
+});
+
+test("owner diagnostics expose inventory coverage without personal item IDs or quantities",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);
+    if(parsed.pathname==="/player/v1/inventory"){
+      const type=parsed.searchParams.get("itemType");
+      const rows=type==="CONSUMABLE"?[
+        {item:"PRIVATE_COMPONENT_123",quantity:987654},{item:"SC",quantity:250000},
+        {item:"HC",quantity:5},{item:"CONSUMABLE_XPLVL40",quantity:4},{item:"CONSUMABLE_XPLVL80",quantity:41}
+      ]:[{item:"ISO8-TIER-0-CURRENCY",quantity:2300},{item:"ISOITEM_GREEN_SUPPORT_HEALTH_1",quantity:2}];
+      return payload(rows,{perPage:100,perTotal:rows.length});
+    }
+    if(parsed.pathname==="/player/v1/roster")return payload([char("PrivateCharacter")],{perPage:1,perTotal:1});
+    throw Error("unexpected upstream request");
+  });
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster"),f.env,accessFetcher,10_000);
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE"),f.env,accessFetcher,10_001);
+  await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=ISOITEM"),f.env,accessFetcher,10_002);
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=diagnostics"),f.env,accessFetcher,10_003);
+  const body=await response.json(),serialized=JSON.stringify(body);
+  assert.equal(response.status,200);assert.equal(body.inventories[0].rowCount,5);
+  assert.equal(body.inventories[0].totalVerified,true);assert.equal(body.inventories[2].status,"session-only-not-in-cache");
+  assert.deepEqual(body.inventories[0].coverage,{goldPresent:true,coresPresent:true,
+    trainingModules:{N1:false,N2:true,N3:false,N4:true},otherRows:1});
+  assert.deepEqual(body.inventories[1].coverage,{ionCurrencyRows:1,crystalRows:1,unclassifiedRows:0});
+  assert.doesNotMatch(serialized,/PRIVATE_COMPONENT_123|987654|250000|2300|PrivateCharacter/);
+  assert.equal(f.calls.length,3);
+});
+
 test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async()=>{
   let call=0;
   const f=setup(url=>{
@@ -344,10 +397,12 @@ test("inventory is allowlisted and explicit refresh can reuse Scopely 344",async
   });
   const path="/admin/api/event-planner?resource=inventory&itemType=CONSUMABLE&lang=fr";
   const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
-  assert.equal((await first.json()).data[0].quantity,0);
+  const firstBody=await first.json();assert.equal(firstBody.data[0].quantity,0);
+  assert.deepEqual({pages:firstBody.upstream.pages,total:firstBody.upstream.total,totalVerified:firstBody.upstream.totalVerified},
+    {pages:1,total:1,totalVerified:true});
   const second=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,310_001);
   const body=await second.json();assert.equal(second.status,200);assert.equal(body.data[0].item,"SC");
-  assert.equal(body.upstream.unchanged,true);assert.equal(call,2);
+  assert.equal(body.upstream.unchanged,true);assert.equal(body.upstream.pages,1);assert.equal(call,2);
   const bad=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=inventory&itemType=PLAYER"),f.env);
   assert.equal(bad.status,400);assert.equal(call,2);
 });

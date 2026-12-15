@@ -31,8 +31,9 @@ function localMidnightEpoch(year, month, day, formatter) {
     return check.year === year && check.month === month && check.day === day && check.hour === 0 && check.minute === 0 ? guess : null;
 }
 
-// Scopely refreshes at midnight in the player's local time zone. Count boundaries strictly before expiry;
-// the current day's login is deliberately excluded because its completion state is not in this response.
+// Estimate boundaries at midnight in the browser's local zone. The upstream response
+// does not establish Scopely's reset hour; the UI labels this as an uncertain estimate.
+// The current day's login is excluded because its completion state is not in this response.
 export function countDailyResetWindows(nowSeconds, endSeconds, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', limit = 366) {
     if (!Number.isFinite(nowSeconds) || !Number.isFinite(endSeconds) || endSeconds <= nowSeconds) return 0;
     let formatter;
@@ -120,6 +121,17 @@ function uniqueScoringRows(rows) {
         return true;
     });
 }
+function objectiveIdentity(value) {
+    return value?.id ?? value?.objectiveId ?? value?.scoringId ?? value?.key ?? null;
+}
+function correspondingRow(sourceRows, translatedRows, sourceIndex) {
+    const source=sourceRows?.[sourceIndex];
+    if(!source)return null;
+    const identity=objectiveIdentity(source);
+    if(identity!==null&&identity!==undefined)
+        return (translatedRows||[]).find(row=>String(objectiveIdentity(row))===String(identity))||null;
+    return translatedRows?.[sourceIndex]||null;
+}
 
 /**
  * Analyse d'un événement à jalons. Entrées : l'événement en anglais (analyse) et en français (libellés), le roster
@@ -137,7 +149,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
 
     const { classifyObjective, createSubjectResolver, RESOURCES, HYPOTHESES } = msfEvents;
     const frScoring = eventFr?.milestone?.scoring || {};
-    const frObjective = eventFr?.milestone?.brackets?.[bracketIndex]?.objective || {};
+    const enBrackets=milestone?.brackets||[],frBrackets=eventFr?.milestone?.brackets||[];
+    const frBracket=correspondingRow(enBrackets,frBrackets,bracketIndex);
+    const frObjective = frBracket?.objective || {};
     const charactersById = new Map(characters.map((character) => [character.id, character]));
     const resolveSubject = createSubjectResolver({ characters, traitIds: [...new Set(characters.flatMap((character) => character.traits || []))] });
     const rosterById = new Map((Array.isArray(roster) ? roster : []).filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
@@ -172,7 +186,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     capped.forEach(({ entry, index }) => {
         const entryMethods = entry.methods || [];
         const labelEn = entryMethods.map((method) => cleanText(method.description)).join(' / ');
-        const label = (frScoring.cappedScorings?.[index]?.methods || []).map((method) => cleanText(method.description)).join(' / ') || labelEn;
+        const frEntry=correspondingRow(scoring.cappedScorings||[],frScoring.cappedScorings||[],index);
+        const label = (frEntry?.methods || []).map((method) => cleanText(method.description)).join(' / ') || labelEn;
         const capKnown = typeof entry.cap === 'number' && Number.isFinite(entry.cap);
         const progressKnown = typeof entry.soFar === 'number' && Number.isFinite(entry.soFar);
         const cap = capKnown ? entry.cap : null;
@@ -277,7 +292,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     // --- Sources sans plafond : leviers du roster, dépenses sans plafond, sources hors roster ---
     const uncapped = methods.map((method, index) => ({
         index, points: Number(method.points) || 0,
-        label: cleanText(frScoring.methods?.[index]?.description || method.description),
+        label: cleanText(correspondingRow(methods,frScoring.methods||[],index)?.description || method.description),
         labelEn: cleanText(method.description),
         parsed: classifyObjective(method.description)
     }));

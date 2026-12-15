@@ -1,19 +1,19 @@
-// Private planner counterpart of the public calendar rules in docs/evenements.js.
-// Keep the classification, family collapse and ordering aligned with that file.
+// Synchronized counterpart of Keryas777/msf/docs/evenements.js
+// (source blob f4dd7a75a2102f49f91ef54d6621a6107e269510).
+// Update this module and its parity fixture whenever the public rules change.
 const GAME_GROUPS=[
   {key:"phases",label:"Phases",icon:"📋"},
   {key:"command",label:"Poste de commandement",icon:"🛡️"},
-  {key:"web",label:"Phases du site web",icon:"🌐"},
-  {key:"events",label:"Paliers individuels",icon:"⚔️"}
+  {key:"events",label:"Événements",icon:"⚔️"}
 ];
-const NON_EVENT_TYPES=new Set(["raid","raidSeason","warSeason","strikePass","battlePass","donation"]);
+const NON_EVENT_TYPES=new Set(["raid","raidSeason","warSeason","strikePass","battlePass","blitz","donation","info"]);
+const MAX_TEMPORARY_CAMPAIGN_DAYS=35;
 const ONBOARDING_MILESTONES=new Set([
   "first s.t.r.i.k.e.","second s.t.r.i.k.e.","third s.t.r.i.k.e.","s.t.r.i.k.e. back",
   "s.t.r.i.k.e. : premier assaut","deuxieme s.t.r.i.k.e.","s.t.r.i.k.e. : troisieme assaut","coup du s.t.r.i.k.e."
 ]);
 const strip=value=>String(value??"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim();
 const cleanImage=url=>typeof url==="string"&&/^https:\/\/assets\.marvelstrikeforce\.com\/(?:key_art|imgs)\/[\w.%-]+\.(?:png|jpg|jpeg|webp)$/i.test(url)?url:"";
-const webHint=hint=>typeof hint==="string"&&(hint==="web_exclusive"||hint==="aggressive_web"||hint.startsWith("portal_"));
 const eventNameKey=value=>strip(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   .replace(/[’‘]/g,"'").toLocaleLowerCase("fr");
 const commandNameKey=value=>strip(value).toLocaleLowerCase("en");
@@ -27,9 +27,11 @@ function passFeederIds(events){
     names.some(name=>strip(event?.name).startsWith(name))).map(event=>String(event.id)));
 }
 
-function isCalendarEvent(event,events=[],hiddenPassFeeders=passFeederIds(events)){
-  if(!event||typeof event!=="object"||typeof event.id!=="string"||NON_EVENT_TYPES.has(event.type)||hiddenPassFeeders.has(String(event.id)))return false;
-  if(event.type!=="milestone")return true;
+function isCalendarEvent(event){
+  if(!event||typeof event!=="object"||NON_EVENT_TYPES.has(event.type))return false;
+  if(event.type==="episodic")return event.episodic?.type==="eventCampaign";
+  if(event.type==="pickYourPoison")return true;
+  if(event.type!=="milestone")return false;
   const name=eventNameKey(event.name);
   if(ONBOARDING_MILESTONES.has(name))return false;
   return !/(?:battle\s*pass|strike\s*pass|s\.t\.r\.i\.k\.e\.\s*pass)/i.test(event.name||"");
@@ -43,21 +45,27 @@ function isTierCollection(event,events){
   const key=calendarTierKey(event),family=events.filter(other=>other.type==="milestone"&&calendarTierKey(other)===key);
   return family.length>=3&&family.some(other=>/:\s*[ivxlcdm]+$/i.test(strip(other.name)));
 }
+function isLegacyTrial(event){
+  const brackets=event.pickYourPoison?.brackets;
+  if(Array.isArray(brackets)&&brackets.length>1)return true;
+  const image=cleanImage(event.cardArt).split("/").pop()||"";
+  return /(?:^Scourge_|_Scourge_)/i.test(image)&&!/Breaker/i.test(image);
+}
 function calendarGroup(event,events){
   const hints=hintsOf(event);
-  if(hints.some(webHint))return "web";
-  if(hints.includes("lohub_wrapper"))return "command";
-  if(hints.includes("lohub_feeder"))return "command";
   if(event.type==="milestone"){
     const name=eventNameKey(event.name);
     if(ONBOARDING_MILESTONES.has(name)||/(?:battle\s*pass|strike\s*pass|s\.t\.r\.i\.k\.e\.\s*pass)/i.test(event.name||""))return null;
-    return "phases";
+    if(hints.includes("lohub_wrapper"))return "command";
+    if(hints.includes("lohub_feeder"))return null;
+    if(hints.length||!strip(event.name)||isTierCollection(event,events))return null;
+    return cleanImage(event.cardArt)&&cleanImage(event.popupArt)?"phases":null;
   }
-  if(NON_EVENT_TYPES.has(event.type))return null;
-  const text=eventNameKey([event.name,event.subName,event.details].filter(Boolean).join(" "));
-  if(/^poursuite\s*:/i.test(eventNameKey(event.name))||/\bphases?\b/i.test(text))return "phases";
-  if(event.type==="blitz"||hints.includes("mercy_orb"))return "events";
-  return "events";
+  if(event.type==="pickYourPoison")return cleanImage(event.cardArt)&&!isLegacyTrial(event)?"events":null;
+  if(event.type==="episodic"&&event.episodic?.type==="eventCampaign"&&
+    Array.isArray(event.episodic.ids)&&event.episodic.ids.length&&
+    event.endTime-event.startTime<=MAX_TEMPORARY_CAMPAIGN_DAYS*86400&&strip(event.name))return "events";
+  return null;
 }
 function collapseCurrentEvents(items){
   const tierKeys=new Set(items.filter(event=>event.type==="milestone"&&!secondary(event)&&
@@ -100,7 +108,7 @@ function foldedCommandCenterFeederIds(events){
 }
 export function installCalendarSnapshot(data){
   if(!validSnapshot(data))throw new Error("Catalogue d’événements LoSP invalide");
-  const hiddenPassFeeders=passFeederIds(data.events),events=data.events.filter(event=>isCalendarEvent(event,data.events,hiddenPassFeeders)),allIds=new Set(data.events.map(event=>event.id));
+  const events=data.events.filter(event=>isCalendarEvent(event)),allIds=new Set(data.events.map(event=>event.id));
   const selection=data.objectiveEligibility,checked=Date.parse(selection?.observedAt||""),published=Date.parse(data.updatedAt||"");
   const eligible=selection?.source==="scopely-player-level110-reference"&&selection.bracket==="85_and_up"&&
     Array.isArray(selection.eligibleEventIds)&&selection.eligibleEventIds.length>0&&
@@ -132,11 +140,11 @@ function playerCompletion(event){
   return completed===true&&hasClaims?true:completed===false?false:null;
 }
 export function currentCalendarGroups(events,eligibleEventIds=null,now=Date.now(),filter="current"){
-  const list=Array.isArray(events)?events:[],hiddenPassFeeders=passFeederIds(list),foldedFeeders=foldedCommandCenterFeederIds(list);
+  const list=(Array.isArray(events)?events:[]).filter(isCalendarEvent),foldedFeeders=foldedCommandCenterFeederIds(list);
   const selected=list.filter(event=>{
     const status=category(event,now);
     const matches=filter==="all"||(filter==="upcoming"&&status==="future")||(filter==="past"&&status==="past")||(filter==="current"&&status==="current");
-    return matches&&!foldedFeeders.has(String(event.id))&&isCalendarEvent(event,list,hiddenPassFeeders)&&calendarGroup(event,list)&&
+    return matches&&!foldedFeeders.has(String(event.id))&&calendarGroup(event,list)&&
       (!eligibleEventIds||!hintsOf(event).includes("lohub_wrapper")||eligibleEventIds.has(event.id));
   });
   const current=collapseCurrentEvents(selected).map(event=>({...event,calendarStatus:category(event,now),completed:playerCompletion(event)}));
@@ -166,13 +174,21 @@ export function mergeCalendarEvent(catalogEvent,personalEvent){
     return result;
   };
   const result=merge(catalogEvent,personalEvent);
-  for(const key of ["cardArt","popupArt","hubArt","icon","locationHints"])
-    if(catalogEvent[key]!=null&&(!Array.isArray(catalogEvent[key])||catalogEvent[key].length))result[key]=catalogEvent[key];
+  // Calendar membership and presentation metadata remain owned by the LoSP
+  // snapshot. Personal responses only enrich progress, scoring, and rewards.
+  for(const key of ["id","name","type","startTime","endTime","subName","cardArt","popupArt","hubArt","icon","locationHints"])
+    if(Object.hasOwn(catalogEvent,key))result[key]=catalogEvent[key];
   if(catalogEvent.episodic&&result.episodic&&typeof catalogEvent.episodic==="object"&&typeof result.episodic==="object"){
     result.episodic={...result.episodic};
     for(const key of ["type","ids"])if(catalogEvent.episodic[key]!=null)result.episodic[key]=catalogEvent.episodic[key];
   }
   return result;
 }
+export function enrichCalendarEvents(catalogEvents,personalEvents){
+  const personalById=new Map((Array.isArray(personalEvents)?personalEvents:[])
+    .filter(event=>event&&event.id!=null).map(event=>[String(event.id),event]));
+  return (Array.isArray(catalogEvents)?catalogEvents:[]).map(event=>
+    mergeCalendarEvent(event,personalById.get(String(event.id))));
+}
 export const calendarGroups=GAME_GROUPS;
-export const calendarInternals={isCalendarEvent,calendarGroup,collapseCurrentEvents,passFeederIds,playerCompletion,secondary,calendarTierKey,validSnapshot};
+export const calendarInternals={isCalendarEvent,calendarGroup,collapseCurrentEvents,passFeederIds,playerCompletion,secondary,calendarTierKey,validSnapshot,isLegacyTrial,isTierCollection};
