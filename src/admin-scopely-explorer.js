@@ -2,18 +2,19 @@
 // Every upstream call is GET and uses the selected account's own OAuth grant.
 // Raw responses live only in request memory; this module never archives them.
 import { verifiedAdminEmail } from "./admin-auth.js";
-import { getPersonalEventGrant } from "./personal-event-progress.js";
-import { CAPTAIN_PREFIX, captainConfigReady, validCaptainKey } from "./captain-vault.js";
+import { listIdentifiedPlayerDirectory } from "./player-identity-links.js";
+import { CAPTAIN_PREFIX, PLANNER_PREFIX, captainConfigReady, captainSessionKey, plannerSessionKey, validDurableGrantKey } from "./captain-vault.js";
 import { API_KEY } from "./player-card.js";
 import { normalizePlannerRoster } from "./personal-roster-normalization.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const API="https://api.marvelstrikeforce.com";
-const PLAYER_DIRECTORY="https://keryas777.github.io/msf/data/joueurs.json";
 const CONSENT_PREFIX="scopely-explorer-consents/v1/";
 const CONSENT_INDEX_PREFIX="scopely-explorer-consent-index/v1/";
 const CONSENT_MS=30*24*60*60*1000;
-const MAX_PAGES=20, DEFAULT_PAGE_SIZE=100, MAX_PAGE_SIZE=100, MAX_BYTES=2_000_000;
+const CAPTAIN_COOKIE="__Host-losp_captain_session",PLANNER_COOKIE="__Host-losp_planner_session";
+const SESSION_ID=/^[A-Za-z0-9_-]{43}$/;
+const MAX_PAGES=2, MAX_PAGE_INDEX=Number.MAX_SAFE_INTEGER-2, DEFAULT_PAGE_SIZE=100, MAX_PAGE_SIZE=100, MAX_BYTES=2_000_000, MAX_BATCH_BYTES=4_000_000;
 const PRIVATE_HEADERS={"Cache-Control":"private, no-store, max-age=0",
   "CDN-Cache-Control":"no-store","Surrogate-Control":"no-store",
   "Pragma":"no-cache","X-Robots-Tag":"noindex, nofollow, noarchive",
@@ -132,19 +133,35 @@ async function hashRef(env,sessionKey){
     new TextEncoder().encode("losp-scopely-explorer-v1|"+sessionKey)));
   return btoa(String.fromCharCode(...signed)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
-function safeSessionHash(key){
-  return typeof key==="string"&&key.startsWith(CAPTAIN_PREFIX)&&
-    /^[a-f0-9]{64}$/.test(key.slice(CAPTAIN_PREFIX.length))?key.slice(CAPTAIN_PREFIX.length):null;
+function sessionLocator(key){
+  if(typeof key!=="string")return null;
+  if(key.startsWith(PLANNER_PREFIX)){
+    const hash=key.slice(PLANNER_PREFIX.length);
+    return /^[a-f0-9]{64}$/.test(hash)?{type:"planner",hash,key}:null;
+  }
+  if(key.startsWith(CAPTAIN_PREFIX)){
+    const hash=key.slice(CAPTAIN_PREFIX.length);
+    return /^[a-f0-9]{64}$/.test(hash)?{type:"captain",hash,key}:null;
+  }
+  return null;
 }
-function consentKey(hash){return CONSENT_PREFIX+hash+".json";}
+function safeSessionHash(key){return sessionLocator(key)?.hash||null;}
+function sessionKeyFor(type,hash){
+  if(!/^[a-f0-9]{64}$/.test(hash||""))return null;
+  if(type==="planner")return PLANNER_PREFIX+hash;
+  if(type==="captain")return CAPTAIN_PREFIX+hash;
+  return null;
+}
+function consentKey(hash,type="captain"){return CONSENT_PREFIX+(type==="planner"?"planner/":"")+hash+".json";}
 function validConsent(record,now=Date.now()){
   return record?.version===1&&record.permission==="player-v1-get"&&
+    (record.sessionType===undefined||["captain","planner"].includes(record.sessionType))&&
     Number.isSafeInteger(record.grantedAt)&&Number.isSafeInteger(record.expiresAt)&&
     record.expiresAt>now&&record.expiresAt-record.grantedAt<=CONSENT_MS+1000;
 }
 
 async function coordinatorGrant(env,key,action="access"){
-  if(!validCaptainKey(key)||!env?.CAPTAIN_REFRESH_COORDINATOR?.get||
+  if(!validDurableGrantKey(key)||!env?.CAPTAIN_REFRESH_COORDINATOR?.get||
     !env.CAPTAIN_REFRESH_COORDINATOR?.idFromName)return null;
   try{
     const stub=env.CAPTAIN_REFRESH_COORDINATOR.get(env.CAPTAIN_REFRESH_COORDINATOR.idFromName(key));
@@ -160,7 +177,7 @@ async function coordinatorGrant(env,key,action="access"){
 
 async function coordinatorOffersWindow(env,key,action,nextAllowedAt=null){
   const binding=env?.CAPTAIN_REFRESH_COORDINATOR;
-  if(!validCaptainKey(key)||!binding?.get||!binding?.idFromName)return {status:"unavailable"};
+  if(!validDurableGrantKey(key)||!binding?.get||!binding?.idFromName)return {status:"unavailable"};
   try{
     const stub=binding.get(binding.idFromName(key));
     const response=await stub.fetch(new Request("https://captain-coordinator.internal/",{
@@ -201,10 +218,12 @@ async function activeConsents(env,now=Date.now(),cursor=undefined){
   const page=await env.CAPTAIN_BUCKET.list({prefix:CONSENT_PREFIX,limit:100,...(cursor?{cursor}:{})});
   const entries=[];
   for(const item of page.objects||[]){
-    const match=item.key.match(/^scopely-explorer-consents\/v1\/([a-f0-9]{64})\.json$/);
+    const match=item.key.match(/^scopely-explorer-consents\/v1\/(planner\/)?([a-f0-9]{64})\.json$/);
     if(!match)continue;
+    const type=match[1]?"planner":"captain",hash=match[2];
     let record;try{const object=await env.CAPTAIN_BUCKET.get(item.key);record=object?JSON.parse(await object.text()):null;}catch{continue;}
-    if(validConsent(record,now))entries.push({hash:match[1],key:CAPTAIN_PREFIX+match[1],record});
+    if(validConsent(record,now)&&(!record.sessionType||record.sessionType===type))
+      entries.push({hash,type,key:sessionKeyFor(type,hash),record});
     else if(record&&record.expiresAt<=now){
       try{await env.CAPTAIN_BUCKET.delete(item.key);
         if(typeof record.playerRef==="string")await env.CAPTAIN_BUCKET.delete(CONSENT_INDEX_PREFIX+record.playerRef+".json");}catch{}
@@ -216,18 +235,29 @@ async function resolveConsentOnly(env,playerRef,now=Date.now()){
   if(typeof playerRef!=="string"||!/^[-_A-Za-z0-9]{43}$/.test(playerRef))return null;
   let index;try{const object=await env.CAPTAIN_BUCKET.get(CONSENT_INDEX_PREFIX+playerRef+".json");
     index=object?JSON.parse(await object.text()):null;}catch{return null;}
-  if(index?.version!==1||!/^[a-f0-9]{64}$/.test(index.sessionHash||""))return null;
-  const hash=index.sessionHash,key=CAPTAIN_PREFIX+hash;
-  let record;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash));
+  if(![1,2].includes(index?.version)||!/^[a-f0-9]{64}$/.test(index.sessionHash||""))return null;
+  const type=index.version===1?"captain":index.sessionType;
+  const key=sessionKeyFor(type,index.sessionHash);
+  if(!key)return null;
+  const hash=index.sessionHash;
+  let record;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash,type));
     record=object?JSON.parse(await object.text()):null;}catch{return null;}
-  if(!validConsent(record,now)||record.playerRef!==playerRef)return null;
-  return {hash,key,record,playerRef};
+  if(!validConsent(record,now)||record.playerRef!==playerRef||
+    (record.sessionType&&record.sessionType!==type))return null;
+  return {hash,type,key,record,playerRef};
 }
 async function resolvePlayer(env,playerRef,now=Date.now()){
   const consent=await resolveConsentOnly(env,playerRef,now);if(!consent)return null;
-  const {hash,key,record}=consent;
+  const {key}=consent;
   const grant=await coordinatorGrant(env,key);
   return grant?{...consent,...grant}:null;
+}
+async function revalidateAccount(env,grant,now=Date.now()){
+  const consent=await resolveConsentOnly(env,grant?.playerRef,now);
+  if(!consent||consent.key!==grant.key)return {error:"player-consent-revoked-or-expired"};
+  const current=await coordinatorGrant(env,consent.key,"cache-access");
+  if(!current)return {error:"session-unavailable"};
+  return {...consent,...current};
 }
 function scopesSummary(scope){
   const granted=new Set(typeof scope==="string"?scope.split(/\s+/):[]);
@@ -240,9 +270,11 @@ function scopesSummary(scope){
 }
 async function listPlayers(request,env,fetchImpl,now,cursor){
   const batch=await activeConsents(env,now,cursor),accounts=[];
-  const identities=await knownPlayerDirectory(fetchImpl);
-  const current=await requestPlayerGrant(request,env);
-  const currentHash=current.sessionType==="captain"?safeSessionHash(current.sessionKey):null;
+  const identities=await listIdentifiedPlayerDirectory(env,fetchImpl,now);
+  const current=await requestPlayerGrant(request,env,"cache-access");
+  const currentLocator=sessionLocator(current.sessionKey),currentHash=currentLocator?.hash||null;
+  const currentType=currentLocator?.type||null;
+  const currentPlayerRef=current.sessionKey?await hashRef(env,current.sessionKey):null;
   for(const row of batch.entries){
     const playerRef=await hashRef(env,row.key),grant=await coordinatorGrant(env,row.key,"cache-access");
     if(!grant){accounts.push({playerRef,name:row.record.playerName||null,
@@ -250,8 +282,8 @@ async function listPlayers(request,env,fetchImpl,now,cursor){
       identityStatus:"account-consent-verified",scopeStatus:"unavailable",
       explorerConsentStatus:"active-but-session-unavailable",
       consentExpiresAt:new Date(row.record.expiresAt).toISOString(),scopes:null,lastRetrievedAt:null,
-      isCurrentBrowserAccount:row.hash===currentHash});continue;}
-    const lastRetrievedAt=await latestArchiveAt(env.CAPTAIN_BUCKET,row.hash);
+      isCurrentBrowserAccount:row.hash===currentHash&&row.type===currentType});continue;}
+    const lastRetrievedAt=row.type==="captain"?await latestArchiveAt(env.CAPTAIN_BUCKET,row.hash):null;
     accounts.push({playerRef,name:row.record.playerName||null,
       alliance:row.record.allianceName||null,status:"authorized",
       identityStatus:"account-consent-verified",scopeStatus:"available",
@@ -259,11 +291,11 @@ async function listPlayers(request,env,fetchImpl,now,cursor){
       consentedAt:new Date(row.record.grantedAt).toISOString(),
       consentExpiresAt:new Date(row.record.expiresAt).toISOString(),
       accessExpiresAt:grant.accessExpiresAt?new Date(grant.accessExpiresAt).toISOString():null,
-      scopes:scopesSummary(grant.scope),lastRetrievedAt,isCurrentBrowserAccount:row.hash===currentHash});
+      scopes:scopesSummary(grant.scope),lastRetrievedAt,isCurrentBrowserAccount:row.hash===currentHash&&row.type===currentType});
   }
   let currentSession=null;
-  if(currentHash&&!accounts.some(row=>row.isCurrentBrowserAccount)){
-    const playerRef=await hashRef(env,current.sessionKey);
+  if(currentPlayerRef&&!accounts.some(row=>row.isCurrentBrowserAccount)){
+    const playerRef=currentPlayerRef;
     if(playerRef)currentSession={playerRef,name:null,alliance:null,status:"consent-required",
       identityStatus:"current-oauth-session-not-player-directory-matched",scopeStatus:"available",
       explorerConsentStatus:"not-authorized",consentedAt:null,consentExpiresAt:null,
@@ -274,24 +306,8 @@ async function listPlayers(request,env,fetchImpl,now,cursor){
     identitiesReason:identities.reason,
     accountsComplete:!batch.hasMore,nextCursor:batch.cursor,
     currentSession,
-    currentAccountConsentStatus:currentHash&&accounts.some(row=>row.isCurrentBrowserAccount)?"authorized":
-      currentHash?"not-authorized":current.error||"not-connected"};
-}
-async function knownPlayerDirectory(fetchImpl){
-  try{
-    const response=await fetchImpl(PLAYER_DIRECTORY,{method:"GET",cache:"no-store",
-      redirect:"error",signal:AbortSignal.timeout(8000),headers:{Accept:"application/json"}});
-    if(!response.ok)return {players:[],complete:false,reason:"directory-unavailable"};
-    const raw=await response.text();if(raw.length>250_000)return {players:[],complete:false,reason:"directory-oversized"};
-    const rows=JSON.parse(raw);
-    if(!Array.isArray(rows)||rows.length>2000)return {players:[],complete:false,reason:"directory-invalid"};
-    const players=rows.filter(row=>typeof row?.player==="string"&&row.player.length<=120&&
-      typeof row?.alliance==="string"&&row.alliance.length<=100)
-      .map(row=>({name:row.player,alliance:row.alliance,status:"identified-no-account-link",
-        sessionStatus:"unknown",scopeStatus:"unknown",explorerConsentStatus:"not-linked",
-        dataAvailability:"not-authorized-by-identity-alone"}));
-    return {players,complete:players.length===rows.length,reason:players.length===rows.length?null:"some-directory-rows-invalid"};
-  }catch{return {players:[],complete:false,reason:"directory-unavailable"};}
+    currentAccountConsentStatus:currentPlayerRef&&accounts.some(row=>row.isCurrentBrowserAccount)?"authorized":
+      currentPlayerRef?"not-authorized":current.error||"not-connected"};
 }
 async function latestArchiveAt(bucket,sessionHash){
   const prefix=`roster-batches/v1/player-extras/${sessionHash}/`;
@@ -445,11 +461,13 @@ function duplicateIds(data,seen){
   return duplicates;
 }
 async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
-  if(route.scope&&!route.scope.includes("|")&&!hasScope(grant.scope,route.scope))
+  let active=await revalidateAccount(env,grant,now);
+  if(active.error)return fail(403,active.error);
+  if(route.scope&&!route.scope.includes("|")&&!hasScope(active.scope,route.scope))
     return fail(403,"scope-insufficient",{requiredScope:route.scope});
-  if(route.scope?.includes("|")&&!route.scope.split("|").some(scope=>hasScope(grant.scope,scope)))
+  if(route.scope?.includes("|")&&!route.scope.split("|").some(scope=>hasScope(active.scope,scope)))
     return fail(403,"scope-insufficient",{requiredScope:route.scope});
-  const resolved=await resolvePath(route,body,grant,fetchImpl,requestSignal);
+  const resolved=await resolvePath(route,body,active,fetchImpl,requestSignal);
   if(resolved.error)return fail(403,resolved.error);
   const selectedParams=validatedParams(route,body.params||{},null);
   if(!selectedParams)return fail(400,"unsupported-or-invalid-parameters");
@@ -461,25 +479,41 @@ async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
       message:"Les offres restent bloquées jusqu’à meta.refreshAt, avec au moins 60 secondes entre les lectures."},429);
     if(window.status!=="reserved")return fail(503,"offers-refresh-window-unavailable");
   }
-  const pages=route.paged&&body.pages!=="one"?MAX_PAGES:1;
+  const startPage=route.paged&&body.pages!=="one"?(body.startPage||1):1;
+  const pageLimit=route.paged&&body.pages!=="one"?(body.batchPages||MAX_PAGES):1;
   const envelopes=[],pageSizes=[],seenIds=new Set();let totalRows=0,totalAnnounced=null,
     duplicateIdCount=0,complete=!route.paged,incompleteReason=null,bytes=0,
-    httpStatus=null,redactedPaths=[],asOf=null;
-  for(let page=1;page<=pages;page++){
+    httpStatus=null,redactedPaths=[],asOf=null,technicalReason=null,nextPage=null;
+  for(let offset=0;offset<pageLimit;offset++){
+    const page=startPage+offset;
+    if(page>MAX_PAGE_INDEX){incompleteReason="page-index-limit-reached";nextPage=null;break;}
     const params=validatedParams(route,body.params||{},route.paged?page:null);
     if(!params)return fail(400,"unsupported-or-invalid-parameters");
     if(requestSignal?.aborted)return json({status:"cancelled",endpoint:route.id,
-      pagesReceived:envelopes.length,totalRows,complete:false},499);
-    const received=await providerGet(resolved.path,grant.accessToken,params,fetchImpl,requestSignal);
+      pagesReceived:envelopes.length,totalRows,complete:false,nextPage:page},499);
+    active=await revalidateAccount(env,grant,Date.now());
+    if(active.error){
+      if(envelopes.length){technicalReason=active.error;incompleteReason=active.error;nextPage=page;break;}
+      return fail(403,active.error);
+    }
+    if(route.scope&&!route.scope.split("|").some(scope=>hasScope(active.scope,scope))){
+      if(envelopes.length){technicalReason="scope-insufficient";incompleteReason=technicalReason;nextPage=page;break;}
+      return fail(403,"scope-insufficient",{requiredScope:route.scope});
+    }
+    const received=await providerGet(resolved.path,active.accessToken,params,fetchImpl,requestSignal);
     if(received.error==="cancelled")return json({status:"cancelled",endpoint:route.id,
-      pagesReceived:envelopes.length,totalRows,complete:false},499);
-    if(received.error)return json({status:"error",endpoint:route.id,reason:received.error,
-      httpStatus:received.httpStatus||null,route:resolved.path,params,receivedAt:new Date(now).toISOString(),
-      pagesReceived:envelopes.length,totalRows,complete:false},received.error==="rate-limited"?429:
-      received.error==="scope-or-access-denied"?403:502);
-    httpStatus=received.httpStatus;
-    bytes+=received.bytes;
-    if(bytes>5_000_000)return fail(413,"campaign-response-limit",{pagesReceived:envelopes.length,complete:false});
+      pagesReceived:envelopes.length,totalRows,complete:false,nextPage:page},499);
+    if(received.error){
+      if(envelopes.length){technicalReason=received.error;incompleteReason=received.error;nextPage=page;break;}
+      return json({status:"error",endpoint:route.id,reason:received.error,
+        httpStatus:received.httpStatus||null,route:resolved.path,params,receivedAt:new Date(now).toISOString(),
+        pagesReceived:0,totalRows,complete:false,nextPage:page},received.error==="rate-limited"?429:
+        received.error==="scope-or-access-denied"?403:502);
+    }
+    if(bytes+received.bytes>MAX_BATCH_BYTES){
+      incompleteReason="batch-response-limit";nextPage=page;break;
+    }
+    httpStatus=received.httpStatus;bytes+=received.bytes;
     const payload=received.payload,meta=isObject(payload.meta)?payload.meta:{};
     const count=rowCount(payload),receivedAt=new Date().toISOString();
     totalRows+=count;redactedPaths.push(...received.redactedPaths);
@@ -488,33 +522,33 @@ async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
       reported:route.paged&&Number.isSafeInteger(Number(meta.perPage))?Number(meta.perPage):null,rows:count});
     envelopes.push({page:route.paged?page:null,httpStatus,receivedAt,payload});
     if(typeof meta.asOf==="string"){
-      if(asOf!==null&&asOf!==meta.asOf){incompleteReason="data-changed-during-pagination";break;}
+      if(asOf!==null&&asOf!==meta.asOf){incompleteReason="data-changed-during-pagination";nextPage=page+1;break;}
       asOf=meta.asOf;
     }
     if(!route.paged){complete=true;break;}
-    if(!Array.isArray(payload.data)){incompleteReason="invalid-paged-response-shape";break;}
-    if(meta.page!==undefined&&Number(meta.page)!==page){incompleteReason="inconsistent-page-number";break;}
+    if(!Array.isArray(payload.data)){incompleteReason="invalid-paged-response-shape";nextPage=page+1;break;}
+    if(meta.page!==undefined&&Number(meta.page)!==page){incompleteReason="inconsistent-page-number";nextPage=page+1;break;}
     const announced=totalFromMeta(meta);
     if(announced!==null){
-      if(totalAnnounced!==null&&announced!==totalAnnounced){incompleteReason="inconsistent-total";break;}
+      if(totalAnnounced!==null&&announced!==totalAnnounced){incompleteReason="inconsistent-total";nextPage=page+1;break;}
       totalAnnounced=announced;
     }
     if(totalAnnounced!==null){
-      if(totalRows===totalAnnounced){complete=true;break;}
-      if(totalRows>totalAnnounced){incompleteReason="received-more-than-announced-total";break;}
+      if(totalRows===totalAnnounced){complete=true;nextPage=null;break;}
+      if(totalRows>totalAnnounced){incompleteReason="received-more-than-announced-total";nextPage=page+1;break;}
     }
     if(payload.data.length===0){incompleteReason=totalAnnounced===null?
-      "provider-total-not-announced-empty-terminator":"announced-total-not-reached";break;}
-    if(page===pages){
-      incompleteReason=body.pages==="one"?"one-page-selected":
-        totalAnnounced===null?"provider-total-not-announced-page-limit":"page-limit-reached";
-      break;
+      "provider-total-not-announced-empty-terminator":"announced-total-not-reached";nextPage=null;break;}
+    if(offset===pageLimit-1){
+      incompleteReason=body.pages==="one"?"one-page-selected":"batch-limit-reached";
+      nextPage=body.pages==="one"?page+1:page+1;break;
     }
-    // Without a provider total, probe subsequent pages even when a page is
-    // shorter than requested. Stop only on an empty page; completeness still
-    // remains unconfirmed because Scopely did not announce the total.
   }
-  if(body.params?.since) {complete=false;incompleteReason="since-filter-is-differential";}
+  const finalAuthorization=await revalidateAccount(env,grant,Date.now());
+  if(finalAuthorization.error)return fail(403,finalAuthorization.error);
+  if(route.scope&&!route.scope.split("|").some(scope=>hasScope(finalAuthorization.scope,scope)))
+    return fail(403,"scope-insufficient",{requiredScope:route.scope});
+  if(body.params?.since){complete=false;incompleteReason="since-filter-is-differential";}
   if(!complete&&!incompleteReason)incompleteReason="completeness-not-confirmed";
   let normalized=null,normalizationStatus="no-existing-projection";
   if(route.id==="personal-roster"){
@@ -522,14 +556,16 @@ async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
     try{normalized=normalizePlannerRoster(characters);normalizationStatus="available";}
     catch{normalizationStatus="normalization-rejected-response";}
   }
-  const result={status:"ok",source:"live-provider",endpoint:route.id,category:route.category,
-    route:resolved.path,params:selectedParams,targetVerification:resolved.verifiedTarget,
-    validationEndpoint:resolved.validationEndpoint||null,validationRequestCount:resolved.validationEndpoint?1:0,
-    httpStatus,retrievedAt:new Date(now).toISOString(),rowCount:totalRows,pageCount:envelopes.length,
-    totalAnnounced,complete,completeness:route.paged?(complete?"confirmed":"unconfirmed"):"single-response",
+  const result={status:technicalReason?"partial":"ok",source:"live-provider",endpoint:route.id,category:route.category,
+    ...(technicalReason?{reason:technicalReason}:{}),route:resolved.path,params:selectedParams,
+    targetVerification:resolved.verifiedTarget,validationEndpoint:resolved.validationEndpoint||null,
+    validationRequestCount:resolved.validationEndpoint?1:0,httpStatus,retrievedAt:new Date(now).toISOString(),
+    rowCount:totalRows,pageCount:envelopes.length,totalAnnounced,complete,
+    completeness:route.paged?(complete?"confirmed":"unconfirmed"):"single-response",
     completenessReason:incompleteReason,bytes,pageSizes,duplicateIdCount,
-    redactedFields:redactedPaths,asOf,normalized,normalizationStatus,pages:envelopes};
-  if(route.id==="personal-offers"){
+    redactedFields:redactedPaths,asOf,normalized,normalizationStatus,pages:envelopes,
+    ...(nextPage?{nextPage}: {})};
+  if(route.id==="personal-offers"&&envelopes.length){
     const value=envelopes[0]?.payload?.meta?.refreshAt;
     const parsed=typeof value==="number"?(value>1e12?value:value*1000):Date.parse(String(value||""));
     const minimum=now+60_000,nextAllowedAt=Number.isFinite(parsed)?Math.max(minimum,parsed):minimum;
@@ -590,8 +626,8 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now){
 async function cachedData(env,account,route,now){
   const archiveMap={"personal-inventory":"personal-inventory","personal-wishlist":"personal-wishlist",
     "personal-squads":"personal-squads","personal-events":"personal-events"};
-  const hash=safeSessionHash(account.key),sources=[];
-  if(hash&&archiveMap[route.id]){
+  const locator=sessionLocator(account.key),hash=locator?.hash,sources=[];
+  if(locator?.type==="captain"&&hash&&archiveMap[route.id]){
     const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now);
     if(raw)sources.push(raw);
   }
@@ -622,11 +658,25 @@ async function ownerStatus(request,env,fetchImpl){
   if(!email)return "denied";
   return email===env.PERSONAL_EVENT_LAB_ADMIN_EMAIL.trim().toLowerCase()?"allowed":"denied";
 }
-async function requestPlayerGrant(request,env){
-  const grant=await getPersonalEventGrant(request,env,null);
-  if(grant.error)return grant;
-  if(grant.sessionType!=="captain")return {error:"captain-session-required",status:403};
-  return grant;
+function sessionCookie(request,name){
+  const values=(request.headers.get("Cookie")||"").split(";").map(value=>value.trim())
+    .filter(value=>value.startsWith(name+"="));
+  if(values.length!==1)return null;
+  const id=values[0].slice(name.length+1);
+  return SESSION_ID.test(id)?id:null;
+}
+async function requestPlayerGrant(request,env,action="cache-access"){
+  if(!captainConfigReady(env))return {error:"not-configured",status:503};
+  const plannerId=sessionCookie(request,PLANNER_COOKIE);
+  const captainId=plannerId?null:sessionCookie(request,CAPTAIN_COOKIE);
+  if(!plannerId&&!captainId)return {error:"not-connected",status:401};
+  const sessionType=plannerId?"planner":"captain",sessionId=plannerId||captainId;
+  let key;try{key=sessionType==="planner"?await plannerSessionKey(sessionId):await captainSessionKey(sessionId);}
+  catch{return {error:"invalid-session",status:401};}
+  const identity={sessionKey:key,sessionId,sessionType};
+  const grant=await coordinatorGrant(env,key,action);
+  if(!grant)return {error:"authorization-unavailable",status:503,...identity};
+  return {...grant,...identity};
 }
 function sameOrigin(request){return request.headers.get("Origin")===ORIGIN;}
 function jsonBody(request,max=1500){return request.text().then(raw=>{
@@ -673,9 +723,9 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
   if(request.method==="GET"){
     const grant=await requestPlayerGrant(request,env);
     if(grant.error)return json({status:"not-connected",reason:grant.error});
-    const hash=safeSessionHash(grant.sessionKey);
-    if(!hash)return json({status:"not-connected",reason:"session-type-not-supported"});
-    let record=null;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash));record=object?JSON.parse(await object.text()):null;}catch{}
+    const locator=sessionLocator(grant.sessionKey),hash=locator?.hash,type=locator?.type;
+    if(!hash||!type)return json({status:"not-connected",reason:"session-type-not-supported"});
+    let record=null;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash,type));record=object?JSON.parse(await object.text()):null;}catch{}
     return json({status:validConsent(record,now)?"authorized":"not-authorized",
       consentExpiresAt:validConsent(record,now)?new Date(record.expiresAt).toISOString():null,
       scopeAvailable:scopesSummary(grant.scope)});
@@ -685,11 +735,11 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
     return fail(403,"origin-or-content-type-not-allowed");
   let body;try{body=await jsonBody(request);}catch{return fail(400,"invalid-request");}
   if(Object.keys(body).some(key=>key!=="accept")||typeof body.accept!=="boolean")return fail(400,"invalid-request");
-  const grant=await requestPlayerGrant(request,env);
+  const grant=await requestPlayerGrant(request,env,"access");
   if(grant.error)return fail(grant.status||401,grant.error);
-  const hash=safeSessionHash(grant.sessionKey);
-  if(!hash)return fail(403,"session-type-not-supported");
-  const key=consentKey(hash);
+  const locator=sessionLocator(grant.sessionKey),hash=locator?.hash,type=locator?.type;
+  if(!hash||!type)return fail(403,"session-type-not-supported");
+  const key=consentKey(hash,type);
   if(body.accept===false){
     await env.CAPTAIN_BUCKET.delete(key);
     const oldRef=await hashRef(env,grant.sessionKey);
@@ -702,13 +752,13 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
   if(profile.error||typeof profile.payload?.data?.name!=="string")return fail(502,"profile-unavailable");
   const playerRef=await hashRef(env,grant.sessionKey);
   if(!playerRef)return fail(503,"account-reference-unavailable");
-  const grantedAt=now,record={version:1,permission:"player-v1-get",playerRef,
+  const grantedAt=now,record={version:1,permission:"player-v1-get",playerRef,sessionType:type,
     playerName:profile.payload.data.name,grantedAt,expiresAt:grantedAt+CONSENT_MS,policyVersion:1};
   try{
     await env.CAPTAIN_BUCKET.put(key,JSON.stringify(record),{httpMetadata:{contentType:"application/json",
       cacheControl:"private, no-store"}});
     await env.CAPTAIN_BUCKET.put(CONSENT_INDEX_PREFIX+playerRef+".json",
-      JSON.stringify({version:1,sessionHash:hash}),{httpMetadata:{contentType:"application/json",
+      JSON.stringify({version:2,sessionHash:hash,sessionType:type}),{httpMetadata:{contentType:"application/json",
         cacheControl:"private, no-store"}});
   }catch{return fail(503,"consent-storage-unavailable");}
   return json({status:"authorized",player:{name:profile.payload.data.name},
@@ -754,9 +804,11 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
       return fail(403,"origin-or-content-type-not-allowed");
     let body;try{body=await jsonBody(request,2000);}catch{return fail(400,"invalid-request");}
     if(Object.keys(body).some(key=>!["playerRef","endpoint","params","targetId","pages","confirmed",
-      "allianceHistoryMode","historyId"].includes(key))||
+      "allianceHistoryMode","historyId","startPage","batchPages"].includes(key))||
       typeof body.playerRef!=="string"||typeof body.endpoint!=="string"||body.confirmed!==true||
-      body.pages!==undefined&&!['all','one'].includes(body.pages))return fail(400,"invalid-request");
+      body.pages!==undefined&&!['all','one'].includes(body.pages)||
+      body.startPage!==undefined&&(!Number.isSafeInteger(body.startPage)||body.startPage<1||body.startPage>MAX_PAGE_INDEX)||
+      body.batchPages!==undefined&&(!Number.isSafeInteger(body.batchPages)||body.batchPages<1||body.batchPages>MAX_PAGES))return fail(400,"invalid-request");
     const route=routeById(body.endpoint);if(!route)return fail(400,"unknown-endpoint");
     if(route.source||route.requiresManualValidation)return fail(403,"manual-only-route-not-currently-confirmed-by-openapi");
     const account=await resolvePlayer(env,body.playerRef,now);

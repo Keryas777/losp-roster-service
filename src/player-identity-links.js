@@ -129,6 +129,30 @@ async function playersFor(meta,fetchImpl,env,now=Date.now()){
   return [...new Set(names.map(clean).filter(n=>NAME.test(n)))].sort((a,b)=>
     a.localeCompare(b,"fr"));
 }
+// Read-only identity directory for the owner-only Scopely explorer.
+// Reuses the same verified public roster sources and approved guest R2 projection
+// as the existing player-link administration. Names are returned as identities;
+// they are never matched to OAuth sessions or used as authorization.
+export async function listIdentifiedPlayerDirectory(env,fetchImpl=fetch,now=Date.now()){
+  let alliances;
+  try{alliances=(await catalog(fetchImpl)).alliances;}
+  catch{return {players:[],complete:false,reason:"alliance-catalog-unavailable",unavailableAlliances:[]};}
+  const players=[],unavailableAlliances=[];
+  for(const alliance of alliances){
+    let names;
+    try{names=await playersFor(alliance,fetchImpl,env,now);}
+    catch{unavailableAlliances.push(alliance.key);continue;}
+    for(const name of names){
+      players.push({name,alliance:alliance.name,allianceKey:alliance.key,
+        status:"identified-no-account-link",sessionStatus:"unknown",scopeStatus:"unknown",
+        explorerConsentStatus:"not-linked",dataAvailability:"not-authorized-by-identity-alone"});
+    }
+  }
+  return {players,complete:unavailableAlliances.length===0,
+    reason:unavailableAlliances.length?"some-alliance-rosters-unavailable":null,
+    unavailableAlliances};
+}
+
 const rolesFor=(group,groups,alliance)=>{
   const entry=groups.find(g=>g.key===group);
   if(!entry)return [];

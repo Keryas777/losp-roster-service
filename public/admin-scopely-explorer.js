@@ -1,6 +1,6 @@
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
-  results:new Map(),controller:null,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false};
+  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false};
 const UI_CATEGORIES=["Profil","Inventaire et ressources","Roster","Équipes",
   "Événements et progressions","Données d’alliance","Autres données autorisées"];
 const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
@@ -279,8 +279,9 @@ async function loadPlayers(){
   finally{$("#load-players").disabled=false;}
 }
 function clearResults(){
+  state.campaign?.controller.abort();state.campaign=null;
   state.controller?.abort();state.controller=null;state.results.clear();$("#search-results").replaceChildren();
-  $("#search-status").textContent="";$("#global-view").replaceChildren();
+  $("#search-status").textContent="";$("#global-view").replaceChildren();$("#cancel-collect").disabled=true;
   for(const route of state.catalog){const status=$("#endpoint-status-"+route.id);if(status)status.replaceChildren();}
 }
 function selectedEntry(value){
@@ -288,25 +289,33 @@ function selectedEntry(value){
   return {kind:row.kind,record:row.kind==="account"?row.account:row.identity};
 }
 function onPlayerChange(){
-  clearInterval(state.pollTimer);clearResults();state.playerRef=null;
+  state.selectionEpoch++;clearInterval(state.pollTimer);clearResults();state.playerRef=null;state.liveAccess=false;
   const row=selectedEntry($("#player-select").value);state.selected=row;renderPlayerDetails();
   if(row?.kind==="account")checkAccess();
 }
 async function checkAccess(){
-  if(!state.playerRef)return;
-  try{const result=await api("/admin/api/scopely-explorer/access?playerRef="+encodeURIComponent(state.playerRef));
+  const ref=state.playerRef,epoch=state.selectionEpoch;
+  if(!ref)return;
+  try{
+    const result=await api("/admin/api/scopely-explorer/access?playerRef="+encodeURIComponent(ref));
+    if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
     if(result.status==="authorized"){state.liveAccess=true;return;}
     if(result.status==="session-unavailable"){
       clearResults();state.liveAccess=false;state.selected.record.status="session-unavailable";
       $("#player-status").textContent="Session Scopely indisponible. Les réponses en mémoire ont été effacées; les archives autorisées restent consultables.";
       $("#load-cache").disabled=false;renderCatalog();return;
     }
-    throw Error("consent-unavailable");}
-  catch(error){clearResults();state.liveAccess=false;state.selected.record.status="consent-expired-or-revoked";state.playerRef=null;
-    clearInterval(state.pollTimer);state.pollTimer=null;
+    throw Error("consent-unavailable");
+  }catch(error){
+    if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
+    clearResults();state.liveAccess=false;
+    if(state.selected?.record)state.selected.record.status="consent-expired-or-revoked";
+    state.playerRef=null;clearInterval(state.pollTimer);state.pollTimer=null;
     $("#player-status").textContent="Consentement expiré ou révoqué. Les réponses en mémoire ont été effacées.";
-    $("#load-cache").disabled=true;}
+    $("#load-cache").disabled=true;
+  }
 }
+
 function routeControls(route){
   const card=$("#endpoint-status-"+route.id)?.closest(".endpoint-card");if(!card)return null;
   const target=card.querySelector("[data-target-fallback]")?.value.trim()||card.querySelector("[data-target]")?.value||"";
@@ -314,7 +323,7 @@ function routeControls(route){
   const params=paramsFor(route,card);
   return {params,targetId:target,...special};
 }
-function endpointCost(route){return (route.paged?($("#single-page").checked?1:20):1)+(route.validationEndpoint?1:0);}
+function endpointCost(route){return (route.paged?($("#single-page").checked?1:2):1)+(route.validationEndpoint?1:0);}
 function selectedRoutes(mode){
   if(mode==="selected")return state.catalog.filter(route=>$(".route-check[data-endpoint="+CSS.escape(route.id)+"]")?.checked);
   if(mode==="category")return state.catalog.filter(route=>route.category===$("#category-select").value);
@@ -341,20 +350,26 @@ function renderEndpointMeta(route,data){
   const stored=state.results.get(route.id);if(stored)renderGlobal();
 }
 async function runRoutes(routes,source){
-  if(!state.playerRef||state.selected?.kind!=="account"){$("#campaign-status").textContent="Choisis un compte avec un consentement explicite.";return;}
+  const playerRef=state.playerRef,selectionEpoch=state.selectionEpoch;
+  if(!playerRef||state.selected?.kind!=="account"){$("#campaign-status").textContent="Choisis un compte avec un consentement explicite.";return;}
   if(source==="live"&&!state.liveAccess){$("#campaign-status").textContent="La session Scopely est indisponible; seule la consultation des caches autorisés est possible.";return;}
   const eligible=routes.filter(route=>route.available&&(source==="cache"||scopeStatus(route).ok));
   if(!eligible.length){$("#campaign-status").textContent=source==="cache"?"Aucune route sélectionnée.":"Aucune route sélectionnée n’est accessible avec les consentements actuels.";return;}
-  state.controller?.abort();state.controller=new AbortController();$("#cancel-collect").disabled=false;
+  state.campaign?.controller.abort();
+  const campaign={id:++state.campaignSequence,playerRef,selectionEpoch,source,controller:new AbortController()};
+  state.campaign=campaign;state.controller=campaign.controller;
+  const isCurrent=()=>state.campaign===campaign&&state.playerRef===playerRef&&
+    state.selectionEpoch===selectionEpoch&&!campaign.controller.signal.aborted;
+  $("#cancel-collect").disabled=false;
   const force=$("#force-refresh").checked;
-  const plan=eligible.reduce((sum,route)=>sum+endpointCost(route),0);
+  const plan=eligible.reduce((sum,route)=>sum+(route.paged?($("#single-page").checked?1:2):1)+(route.validationEndpoint?1:0),0);
   $("#campaign-status").textContent=source==="cache"?
     `Consultation du cache de ${eligible.length} endpoints; aucun appel Scopely ne sera effectué.`:
-    `Campagne planifiée : ${eligible.length} endpoints, jusqu’à ${plan} requêtes GET (validation incluse). Récupération séquentielle, limite de 20 pages par route.`;
+    `Campagne planifiée : ${eligible.length} endpoints, jusqu’à ${plan} requêtes GET par lot. Les routes volumineuses se poursuivent par lots de deux pages.`;
   let done=0;
   try{
     for(const route of eligible){
-      if(state.controller.signal.aborted)break;
+      if(!isCurrent())break;
       const fields=routeControls(route)||{params:{}};
       const historyScope=fields.allianceHistoryMode==="war"?"allianceHistoryWar":"allianceHistoryRaid";
       if(source==="live"&&route.path.includes("{allianceHistoryMode}")&&!selectedScopes()[historyScope]){
@@ -362,40 +377,80 @@ async function runRoutes(routes,source){
         done++;continue;
       }
       const key=routeQueryKey(route,fields.params,fields.targetId,fields.allianceHistoryMode,fields.historyId)+($("#single-page").checked?"|one":"|all");
-      if(source==="live"&&!force&&resultVariants(state.results.get(route.id)).some(item=>item.queryKey===key)){
-        done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label} déjà chargé; requête ignorée.`;continue;}
-      const status=$("#endpoint-status-"+route.id);if(status)status.textContent=source==="cache"?"Lecture du cache…":"Requête GET explicite…";
+      const prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
+      if(source==="live"&&!force&&prior?.data?.complete===true){
+        done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label} déjà complet; requête ignorée.`;continue;
+      }
+      const startPage=source==="live"&&!force&&Number.isSafeInteger(prior?.data?.nextPage)?prior.data.nextPage:1;
+      const status=$("#endpoint-status-"+route.id);if(status)status.textContent=source==="cache"?"Lecture du cache…":startPage>1?`Reprise à la page ${startPage}…`:"Requête GET explicite…";
       try{
         let data;
-        if(source==="cache")data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(state.playerRef)}&endpoint=${encodeURIComponent(route.id)}`,{signal:state.controller.signal});
-        else data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:state.controller.signal,
-          body:JSON.stringify({playerRef:state.playerRef,endpoint:route.id,confirmed:true,params:fields.params,
-            pages:$("#single-page").checked?"one":"all",...(fields.targetId?{targetId:fields.targetId}:{}),
-            ...(fields.allianceHistoryMode?{allianceHistoryMode:fields.allianceHistoryMode}:{}),
-            ...(fields.historyId?{historyId:fields.historyId}:{})})});
+        if(source==="cache"){
+          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}`,{signal:campaign.controller.signal});
+        }else{
+          data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
+            body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
+              pages:$("#single-page").checked?"one":"all",batchPages:2,...(startPage>1?{startPage}:{}),
+              ...(fields.targetId?{targetId:fields.targetId}:{}),
+              ...(fields.allianceHistoryMode?{allianceHistoryMode:fields.allianceHistoryMode}:{}),
+              ...(fields.historyId?{historyId:fields.historyId}:{})})});
+        }
+        if(!isCurrent())break;
         if(data.status==="unavailable"||data.status==="error")throw Object.assign(Error(data.reason||"data-unavailable"),{status:data.httpStatus||403,body:data});
-        const entry={data,route,source,retrievedAt:data.retrievedAt||data.receivedAt||null,
-          category:route.category,queryKey:key,searchData:source==="cache"?data.sources||[]:data};
+        if(source==="live"&&["player-consent-revoked-or-expired","session-unavailable","scope-insufficient"].includes(data.reason)){
+          clearResults();state.liveAccess=false;state.playerRef=null;
+          $("#campaign-status").textContent="Autorisation révoquée ou session expirée. Toutes les réponses de cette session ont été effacées.";
+          break;
+        }
+        let merged=data;
+        if(source==="live"&&prior&&startPage>1&&Array.isArray(prior.data.pages)&&Array.isArray(data.pages)){
+          const pages=[...prior.data.pages,...data.pages].sort((x,y)=>(x.page||0)-(y.page||0));
+          const rowCount=prior.data.rowCount+data.rowCount;
+          const totalAnnounced=data.totalAnnounced!==null&&data.totalAnnounced!==undefined?
+            data.totalAnnounced:(prior.data.totalAnnounced??null);
+          const complete=Number.isSafeInteger(totalAnnounced)&&rowCount===totalAnnounced||
+            data.complete===true&&startPage===1;
+          merged={...prior.data,...data,pages,rowCount,pageCount:pages.length,bytes:(prior.data.bytes||0)+(data.bytes||0),
+            pageSizes:[...(prior.data.pageSizes||[]),...(data.pageSizes||[])],
+            duplicateIdCount:(prior.data.duplicateIdCount||0)+(data.duplicateIdCount||0),
+            totalAnnounced,complete,completeness:complete?"confirmed":"unconfirmed",
+            completenessReason:complete?"announced-total-confirmed-across-batches":data.completenessReason,
+            nextPage:complete?undefined:data.nextPage,retrievedAt:data.retrievedAt||prior.data.retrievedAt};
+        }
+        const entry={data:merged,route,source,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
+          category:route.category,queryKey:key,searchData:source==="cache"?data.sources||[]:merged};
         const variants=resultVariants(state.results.get(route.id)).filter(item=>item.queryKey!==key);
-        variants.push(entry);entry.variants=variants;
-        state.results.set(route.id,entry);renderEndpointMeta(route,data);
+        variants.push(entry);entry.variants=variants;state.results.set(route.id,entry);renderEndpointMeta(route,merged);
+        if(merged.nextPage&&status)status.textContent=`Lot terminé à la page ${merged.pages?.[merged.pages.length-1]?.page??startPage}; reprendre pour continuer à la page ${merged.nextPage}.`;
       }catch(error){
+        if(!isCurrent())break;
+        if(error.status===403&&["player-consent-revoked-or-expired","player-consent-or-session-unavailable","session-unavailable","scope-insufficient"].includes(error.body?.reason)){
+          clearResults();state.liveAccess=false;state.playerRef=null;
+          $("#campaign-status").textContent="Autorisation révoquée ou session expirée. Toutes les réponses de cette session ont été effacées.";
+          break;
+        }
         if(error.status===429){if(status)status.textContent=error.body?.reason==="offers-refresh-window-active"?
             `Offres conservées jusqu’au ${error.body.nextAllowedAt||"rafraîchissement Scopely"}; aucune requête répétée.`:
             "Limitation de débit Scopely (HTTP 429). Campagne arrêtée; attendre avant une nouvelle tentative.";
           $("#campaign-status").textContent="Campagne interrompue par la fenêtre de rafraîchissement Scopely ou HTTP 429. Aucune relance automatique.";break;}
-        if(error.name==="AbortError"||state.controller.signal.aborted)break;
+        if(error.name==="AbortError"||campaign.controller.signal.aborted)break;
         if(status){status.replaceChildren();const body=error.body||{};
           node("p",`Indisponible : ${body.reason||error.message}${error.status?" (HTTP "+error.status+")":""}`,status);
           if(body.route||body.params)node("p",`Route: ${body.route||route.path}; paramètres: ${JSON.stringify(body.params||fields.params||{})}; récupéré: ${body.receivedAt||"inconnue"}.`,status);
           if(body.message)node("p",body.message,status);}
       }
+      if(!isCurrent())break;
       done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label}; progression de la campagne.`;
     }
-    if(state.controller.signal.aborted)$("#campaign-status").textContent="Campagne annulée. Les réponses déjà chargées restent affichées jusqu’au changement de compte.";
-    else if(done>=eligible.length)$("#campaign-status").textContent=`Campagne terminée : ${done}/${eligible.length} endpoints traités.`;
-  }finally{$("#cancel-collect").disabled=true;state.controller=null;renderGlobal();}
+    if(state.campaign===campaign&&state.playerRef===playerRef&&state.selectionEpoch===selectionEpoch){
+      if(campaign.controller.signal.aborted)$("#campaign-status").textContent="Campagne annulée. Les réponses déjà chargées restent affichées jusqu’au changement de compte.";
+      else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
+    }
+  }finally{
+    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();}
+  }
 }
+
 function originalView(entry){
   if(entry.source==="cache")return {status:entry.data.status,sources:entry.data.sources||[],reason:entry.data.reason};
   return entry.data;

@@ -15,7 +15,8 @@ const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,st
   explorerConsentStatus:"active",consentExpiresAt:new Date(Date.now()+86400000).toISOString(),
   accessExpiresAt:new Date(Date.now()+3600000).toISOString(),scopes:{profile:true,roster:true,inventory:true,
     activity:true,allianceProfile:true,sharedRoster:true,allianceHistory:false},lastRetrievedAt:null,isCurrentBrowserAccount:true};
-let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[];
+const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",isCurrentBrowserAccount:false};
+let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
 <section><button id="load-players">Charger les joueurs</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
@@ -27,13 +28,14 @@ const server=createServer(async(req,res)=>{
   const send=(status,type,body)=>{res.writeHead(status,{"Content-Type":type,"Cache-Control":"no-store"});res.end(body);};
   if(pathname==="/admin/scopely-explorer")return send(200,"text/html; charset=utf-8",explorerHtml);
   if(pathname==="/admin/api/scopely-explorer/catalog")return send(200,"application/json",JSON.stringify({endpoints:routes,openApiVersion:"beta 0.2.1"}));
-  if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[account],identifiedPlayers:[
+  if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[account,otherAccount],identifiedPlayers:[
     {name:"Identified Player",alliance:"Kronos",status:"identified-no-account-link"}],identitiesComplete:true,accountsComplete:true}));
   if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized"}));
   if(pathname==="/admin/api/scopely-explorer/read"){
     readCalls++;let body={};try{body=JSON.parse(await new Promise(resolve=>{let data="";req.on("data",c=>data+=c);req.on("end",()=>resolve(data));}));}catch{}
     assert.equal(body.confirmed,true);assert.equal(body.endpoint,"personal-inventory");
     assert.equal(body.params.itemType,undefined);
+    if(holdNextRead){holdNextRead=false;markReadStarted?.();await new Promise(resolve=>{releaseHeldRead=resolve;});}
     return send(200,"application/json",JSON.stringify({status:"ok",source:"live-provider",endpoint:body.endpoint,
       category:"Inventaire et ressources",route:"/player/v1/inventory",params:body.params,httpStatus:200,
       retrievedAt:new Date().toISOString(),rowCount:1,pageCount:1,totalAnnounced:1,complete:true,
@@ -112,6 +114,19 @@ try{
   await cacheResponse;
   assert.equal(cacheCalls,1);
   assert.equal(readCalls,1,"cache consultation must not call the live read endpoint");
+
+  let releaseStarted;const readStarted=new Promise(resolve=>{releaseStarted=resolve;});
+  markReadStarted=releaseStarted;holdNextRead=true;
+  const delayedRequest=page.waitForRequest(request=>request.url().includes("/admin/api/scopely-explorer/read"));
+  await page.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
+  await delayedRequest;await readStarted;
+  await page.locator("#player-select").selectOption("account:"+otherAccount.playerRef);
+  releaseHeldRead?.();
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator("#global-view details").count(),0,
+    "a late response from the previous account must not repopulate the new account view");
+  assert.match(await page.locator("#player-details").textContent(),/Autre compte autorisé/);
+  assert.equal(readCalls,2);
 
   const consentPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await consentPage.goto(base+"/scopely-explorer-consent.html");
