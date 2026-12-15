@@ -578,7 +578,14 @@ try{
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.getByRole("button",{name:"Actualiser"}).click();
+  const refreshControl=await page.locator("#refresh").evaluate(button=>({
+    hidden:button.hidden,display:getComputedStyle(button).display,visibility:getComputedStyle(button).visibility,
+    parentHidden:button.closest("#event-list-view")?.hidden,disabled:button.disabled,text:button.textContent.trim()
+  }));
+  console.log("MADOXX_REFRESH_CONTROL",JSON.stringify(refreshControl));
+  assert.equal(refreshControl.hidden,false,browserName+" explicit refresh remains available after returning from an event");
+  assert.equal(refreshControl.parentHidden,false,browserName+" refresh control is inside the visible event list");
+  await page.locator("#refresh").click();
   await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator("#connection").getByText(/Roster personnel récupéré/).waitFor();
   assert.equal(await page.locator("#connection").getByText(/conservé temporairement après une erreur/).count(),0,`${browserName} a successful read replaces the stale roster and clears its warning`);
