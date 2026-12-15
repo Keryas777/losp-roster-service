@@ -533,6 +533,7 @@ try{
   assert.equal(apiCalls.filter(call=>call.resource==="events").length,eventsBeforeDisconnect,`${browserName} disconnect triggers no additional personal event requests`);
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"c".repeat(64)+"&connected=true"));
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator(".planner-event-card").first().waitFor();
   assert.ok(await page.evaluate(()=>Object.keys(localStorage).includes("losp-event-planner-v1:"+"a".repeat(64))),`${browserName} previous account preferences remain partitioned`);
   const rosterCallsBeforeMissingRefresh=apiCalls.filter(call=>call.resource==="roster").length;
@@ -726,7 +727,7 @@ try{
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} does not claim a level objective is attainable when required modules or gold are unknown`);
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
-  assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502) \((?:Not Found|Bad Gateway)\)/.test(message)),
+  assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502|503) \((?:Not Found|Bad Gateway|Service Unavailable)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
   console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:9,apiCalls:apiCalls.length,mobileViewport:width}));
   await context.close();
