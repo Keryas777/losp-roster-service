@@ -10,6 +10,10 @@ const CATALOG_BASE="https://keryas777.github.io/msf/data/";
 const RESOURCE_CATALOG_URL="/admin/events-planner/data/msf-resource-catalog.json";
 const STORAGE_KEY="losp-event-planner-v1";
 const DETAIL_BUDGET_KEY="losp-event-planner-detail-budget-v2";
+const ROSTER_SESSION_PREFIX="losp-event-planner-roster-session-v1:";
+const ROSTER_SESSION_ACTIVE_KEY=ROSTER_SESSION_PREFIX+"active-namespace";
+const ROSTER_FALLBACK_MAX_AGE_MS=15*60*1000;
+const UPGRADE_COST_RETRY_MS=5000;
 const DETAIL_BUDGET_MAX=12;
 const DETAIL_CONCURRENCY=3;
 const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
@@ -17,7 +21,7 @@ const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
 const trainingRouteCache=new WeakMap();
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},strategyCriterion:"balanced",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},strategyCriterion:"balanced",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,value:null};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -77,8 +81,63 @@ async function api(params){
 }
 function personalApi(params){
   const key=new URLSearchParams(params).toString();
-  if(!state.personalRequests.has(key))state.personalRequests.set(key,api(params).catch(error=>({error})));
+  if(!state.personalRequests.has(key)){
+    let request;
+    request=api(params).catch(error=>{
+      if(state.personalRequests.get(key)===request)state.personalRequests.delete(key);
+      return {error};
+    });
+    state.personalRequests.set(key,request);
+  }
   return state.personalRequests.get(key);
+}
+function normalizedSessionRoster(characters){
+  if(!Array.isArray(characters))return null;
+  const integer=value=>Number.isSafeInteger(value)&&value>=0;
+  try{return characters.map(raw=>{
+    if(!raw||typeof raw!=="object"||Array.isArray(raw)||typeof raw.id!=="string"||!raw.id||raw.id.length>256)throw Error("invalid-roster");
+    const item={id:raw.id};
+    for(const key of ["power","level","gearTier","activeYellow","activeRed","basic","special","ultimate","passive"])
+      if(integer(raw[key]))item[key]=raw[key];
+    if(Array.isArray(raw.gearSlots)&&raw.gearSlots.length===6&&raw.gearSlots.every(value=>typeof value==="boolean"))item.gearSlots=[...raw.gearSlots];
+    if(typeof raw.iso8==="string")item.iso8=raw.iso8;
+    else if(raw.iso8&&typeof raw.iso8==="object"&&!Array.isArray(raw.iso8)){
+      const iso8={};for(const key of ["active","activeClass","class","matrixColor","raider","striker","fortifier","healer","skirmisher"])
+        if(typeof raw.iso8[key]==="string"||integer(raw.iso8[key]))iso8[key]=raw.iso8[key];
+      if(Object.keys(iso8).length)item.iso8=iso8;
+    }
+    return item;
+  });}catch{return null;}
+}
+function clearSessionRosterSnapshot(){
+  try{for(let index=sessionStorage.length-1;index>=0;index--){const key=sessionStorage.key(index);if(key?.startsWith(ROSTER_SESSION_PREFIX))sessionStorage.removeItem(key);}}catch{}
+}
+function saveSessionRosterSnapshot(namespace,characters,retrievedAt){
+  const timestamp=Date.parse(retrievedAt),roster=normalizedSessionRoster(characters);
+  if(!roster||!Number.isFinite(timestamp)||timestamp>Date.now()+60000||Date.now()-timestamp>ROSTER_FALLBACK_MAX_AGE_MS){clearSessionRosterSnapshot();return false;}
+  try{
+    for(let index=sessionStorage.length-1;index>=0;index--){const key=sessionStorage.key(index);if(key?.startsWith(ROSTER_SESSION_PREFIX)&&key!==ROSTER_SESSION_ACTIVE_KEY&&key!==ROSTER_SESSION_PREFIX+namespace)sessionStorage.removeItem(key);}
+    sessionStorage.setItem(ROSTER_SESSION_ACTIVE_KEY,namespace);
+    sessionStorage.setItem(ROSTER_SESSION_PREFIX+namespace,JSON.stringify({version:1,retrievedAt,roster}));
+    return true;
+  }catch{clearSessionRosterSnapshot();return false;}
+}
+function restoreSessionRosterSnapshot(namespace){
+  try{
+    const active=sessionStorage.getItem(ROSTER_SESSION_ACTIVE_KEY);
+    if(active!==namespace){clearSessionRosterSnapshot();return false;}
+    const key=ROSTER_SESSION_PREFIX+namespace,payload=JSON.parse(sessionStorage.getItem(key)||"null");
+    const timestamp=Date.parse(payload?.retrievedAt),age=Date.now()-timestamp,roster=payload?.version===1?normalizedSessionRoster(payload.roster):null;
+    if(!roster||!Number.isFinite(timestamp)||age<0||age>ROSTER_FALLBACK_MAX_AGE_MS){clearSessionRosterSnapshot();return false;}
+    state.roster=roster;state.rosterRetrievedAt=new Date(timestamp).toISOString();state.rosterStale=true;state.rosterAgeMs=age;state.rosterResolved=true;
+    return true;
+  }catch{clearSessionRosterSnapshot();return false;}
+}
+function rosterAge(){const timestamp=Date.parse(state.rosterRetrievedAt||"");return Number.isFinite(timestamp)?Math.max(0,Date.now()-timestamp):null;}
+function transientRosterFailure(error){
+  if([401,403].includes(error?.status)||["not-connected","consent-revoked","scope-insufficient","scope-or-access-denied"].includes(error?.body?.reason||error?.body?.error))return false;
+  return error?.body?.error==="roster-unavailable"||error?.body?.error==="provider-error"||
+    !Number.isInteger(error?.status)||[408,425,429].includes(error.status)||error.status>=500;
 }
 function upgradeCostKey(target){
   return [target?.id,target?.kind||"gearTier",target?.classId||"",target?.ability||"",
@@ -131,7 +190,14 @@ function upgradeCostTargets(levers){
   return [...unique.values()];
 }
 async function ensureUpgradeCosts(levers){
-  const targets=upgradeCostTargets(levers).filter(target=>!state.upgradeCosts.has(upgradeCostKey(target)));
+  const now=Date.now();
+  const targets=upgradeCostTargets(levers).filter(target=>{
+    const key=upgradeCostKey(target),failure=state.upgradeCostFailures.get(key);
+    if(state.upgradeCosts.has(key))return false;
+    if(failure&&failure.retryAt>now)return false;
+    if(failure)state.upgradeCostFailures.delete(key);
+    return true;
+  });
   if(!targets.length)return false;
   const pending=new Set(),fresh=[];
   for(const target of targets){
@@ -147,13 +213,14 @@ async function ensureUpgradeCosts(levers){
           item.from===target.from&&item.to===target.to&&
           (target.kind!=="iso"||item.classId===target.classId)&&
           (target.kind!=="ability"||item.ability===target.ability));
-        state.upgradeCosts.set(key,row||{...target,status:"unknown",reason:"target-result-missing"});
+        if(row){state.upgradeCosts.set(key,row);state.upgradeCostFailures.delete(key);}
+        else state.upgradeCostFailures.set(key,{reason:"target-result-missing",retryAt:Date.now()+UPGRADE_COST_RETRY_MS});
       }
       return true;
     }).catch(error=>{
       const reason=typeof error?.body?.error==="string"?error.body.error:"request-failed";
       const diagnostic=typeof error?.body?.diagnostic?.error==="string"?error.body.diagnostic.error:null;
-      for(const target of batch)state.upgradeCosts.set(upgradeCostKey(target),{...target,status:"unknown",reason,
+      for(const target of batch)state.upgradeCostFailures.set(upgradeCostKey(target),{reason,retryAt:Date.now()+UPGRADE_COST_RETRY_MS,
         ...(Number.isInteger(error?.status)?{httpStatus:error.status}:{}),...(diagnostic?{diagnostic}: {})});
       return false;
     }).finally(()=>{
@@ -248,7 +315,10 @@ function appendUpgradeCost(parent,lever){
     level:"Coût d’entraînement",yellowStars:"Coût d’amélioration des étoiles jaunes",
     ability:"Coût de capacité"};
   const label=labels[lever.kind]||"Coût d’amélioration";
-  if(!cost){parent.append(el("p","row-detail",label+" : vérification des données officielles archivées…"));
+  if(!cost){const failure=state.upgradeCostFailures.get(upgradeCostKey(target));
+    parent.append(el("p",failure?"warning":"row-detail",failure?
+      `${label} : récupération temporairement en échec; nouvelle tentative possible après quelques secondes. Les coûts restent inconnus.`:
+      label+" : vérification des données officielles archivées…"));
     if(isIso)appendIsoMatrixReference(parent,lever);return;}
   if(cost.status!=="known"){
     parent.append(el("p","warning",label+" indisponible ou incomplet; la faisabilité reste inconnue."));
@@ -382,8 +452,8 @@ function saveLocal(){
   catch{banner("Les réglages locaux ne peuvent pas être enregistrés dans ce navigateur.","warning");}
 }
 function clearPersonalState(){
-  state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
-  state.recommendationPriority="points";state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.manualStock.clear();manualInventoryRevision++;
+  clearSessionRosterSnapshot();state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
+  state.recommendationPriority="points";state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();manualInventoryRevision++;
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
@@ -532,7 +602,7 @@ function appendEventCardProgress(copy,event){
     }
     const summary=buildCommandCenter(event,feeders,tiersById,now,localizedById),reward=summary.rewards,box=el("span","event-card__progress");
     box.setAttribute("aria-label","Progression personnelle");
-    if(reward.points!==null)box.append(el("span","",`Palier ${reward.completedTier===null?"?":fmt(reward.completedTier)}/${reward.tierCount===null?"?":fmt(reward.tierCount)} · ${fmt(reward.points)} pts`));
+    if(reward.points!==null)box.append(el("span","",`${reward.tierCount===null?"Palier ":"Palier "}${reward.completedTier===null?"?":fmt(reward.completedTier)}${reward.tierCount===null?"":"/"+fmt(reward.tierCount)} · ${fmt(reward.points)} pts`));
     const nextTier=(reward.tiers||[]).find(tier=>tier.reached!==true);
     if(typeof reward.points==="number"&&Number.isFinite(reward.points)&&typeof nextTier?.goal==="number"&&Number.isFinite(nextTier.goal)&&nextTier.goal>0){
       const percent=Math.max(0,Math.min(100,Math.round(reward.points/nextTier.goal*100))),track=el("span","event-card__progress-track"),fill=el("span","event-card__progress-bar");
@@ -829,6 +899,11 @@ function reasonText(action){
 function objectiveSection(title,rows,emptyText){
   const section=el("section","panel-card");section.append(el("h3","",title));
   if(!rows.length){section.append(el("p","muted",emptyText));return section;}
+  if(title==="Objectifs terminés"){
+    const details=el("details","completed-objectives"),list=el("ul","action-list");
+    details.append(el("summary","",`Consulter les ${rows.length} objectifs terminés`));
+    rows.forEach(action=>addActionRow(list,action));details.append(list);section.append(details);return section;
+  }
   const list=el("ul","action-list");rows.forEach(action=>addActionRow(list,action));section.append(list);return section;
 }
 function addSafeImage(parent,url,className,alt=""){
@@ -1075,7 +1150,7 @@ function renderCommandCenterMissions(wrapper){
   const parentSummary=el("div","cc-parent-summary");
   const reward=command.rewards;
   parentSummary.append(el("strong","",reward.points===null?"Progression personnelle indisponible":`${fmt(reward.points)} points de phase`));
-  parentSummary.append(el("span","row-detail",`Dernier palier réclamé : ${reward.completedTier===null?"indisponible":fmt(reward.completedTier)} · objectif : ${reward.tierCount===null?"indisponible":fmt(reward.tierCount)}`));
+  parentSummary.append(el("span","row-detail",`Dernier palier réclamé : ${reward.completedTier===null?"indisponible":fmt(reward.completedTier)} · total de paliers : ${reward.tierCount===null?"non confirmé":fmt(reward.tierCount)}`));
   parentSummary.append(el("span","row-detail",command.openLines?`${fmt(command.openLines)} objectif(s) non terminé(s) ou à vérifier dans les séries en cours.`:"Aucun objectif ouvert confirmé dans les séries disponibles."));
   parentSummary.append(el("span","row-detail",reward.pointsAvailable===null?"Points potentiels du poste indisponibles tant qu’un compteur ou une récompense reste inconnu.":`Points de phase disponibles dans les séries en cours : +${fmt(reward.pointsAvailable)}${reward.reachableTier!==null?` · palier projeté ${fmt(reward.reachableTier)}`:""}.`));
   parentSummary.append(el("span","row-detail",command.claimableCount===null?"Récompenses à récupérer : donnée indisponible.":command.claimableCount?`${fmt(command.claimableCount)} récompense(s) à récupérer dans le jeu.`:"Aucune récompense à récupérer confirmée."));
@@ -1083,7 +1158,7 @@ function renderCommandCenterMissions(wrapper){
   const parentTiers=reward.tiers||[];
   if(parentTiers.length){
     const tierDetails=el("details","cc-parent-tiers"),tierList=el("ol","cc-parent-tier-list");
-    tierDetails.append(el("summary","",`Paliers et récompenses du poste · ${parentTiers.length}`));
+    tierDetails.append(el("summary","",`Seuils et récompenses fournis · ${parentTiers.length}`));
     for(const tier of parentTiers){
       const row=el("li","cc-parent-tier");
       const reached=tier.reached===null?"Progression inconnue":tier.reached?"Atteint selon le dernier palier confirmé":"À atteindre";
@@ -1145,6 +1220,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   const planLink=el("button","button","Planifier cet événement →");planLink.type="button";planLink.dataset.action="open-plan";actions.append(planLink,skip);root.append(actions);
   if(detailError)root.append(el("p","warning","Les détails de cet événement ne sont pas disponibles pour le moment. Les informations déjà reçues restent visibles."));
   if(!state.roster){root.append(el("p","warning","Ton équipe n’est pas disponible. Les objectifs qui en dépendent ne peuvent pas encore être évalués."));}
+  else if(state.rosterStale)root.append(el("p","warning",`Les recommandations utilisent temporairement le dernier roster valide (${state.roster.length} personnages). Certaines conditions futures doivent être reconfirmées après une nouvelle lecture.`));
   if(isCommandCenterWrapper(getEvent(event.id,"en")||event)){
     renderObjectives();renderPlan();return;
   }
@@ -1182,12 +1258,16 @@ function renderSelected(event,fr,analysis,detailError=null){
   const tiers=el("section","panel-card");tiers.append(el("h3","","Paliers et récompenses"));
   if(!analysis.tiers.length)tiers.append(el("p","muted","Paliers indisponibles."));
   else{
-    const tierList=el("ul","tier-list");for(const tier of analysis.tiers){
+    const tierList=(items)=>{const list=el("ul","tier-list");for(const tier of items){
       const row=el("li","tier-row"),mark=analysis.event.completedTierKnown?Number(tier.tier)<=analysis.event.currentTier?"✓":"·":"?";
       row.append(el("span","tier-number",`${mark} ${tier.tier}`));const info=el("div");info.append(el("strong","",`${fmt(tier.goal)} points`));
       if(tier.rewards?.length){const rewardList=el("ul","tier-rewards");for(const reward of tier.rewards){const rewardRow=el("li","reward-row");addSafeImage(rewardRow,reward.icon,"reward-icon");rewardRow.append(el("span","",`${fmt(reward.quantity)} ${reward.name}`));rewardList.append(rewardRow);}info.append(rewardList);}
-      row.append(info);tierList.append(row);
-    }tiers.append(tierList);
+      row.append(info);list.append(row);
+    }return list;};
+    const completed=analysis.event.completedTierKnown?analysis.tiers.filter(tier=>Number(tier.tier)<=analysis.event.currentTier):[];
+    const upcoming=analysis.tiers.filter(tier=>!analysis.event.completedTierKnown||Number(tier.tier)>analysis.event.currentTier);
+    if(upcoming.length)tiers.append(tierList(upcoming));else tiers.append(el("p","muted","Aucun palier suivant n’est fourni dans les données reçues."));
+    if(completed.length){const prior=el("details","completed-tiers");prior.append(el("summary","",`Paliers déjà terminés · ${completed.length}`),tierList(completed));tiers.append(prior);}
   }
   const claim=analysis.event.claimableTiersKnown?analysis.event.claimableTiers.length?analysis.event.claimableTiers.join(", "):"Aucun":"Données indisponibles";
   const premium=Array.isArray(analysis.event.claimableTiersPremium)?analysis.event.claimableTiersPremium.length?analysis.event.claimableTiersPremium.join(", "):"Aucun":"Données indisponibles";
@@ -1489,7 +1569,7 @@ function renderStrategicOptimizer(parent){
       card.append(el("p","row-detail",`${event.name} : ${fmt(event.currentPoints)} → ${fmt(event.pointsAfter)} pts · ${reached}${event.targetReached?" · cible atteinte":" · cible non atteinte"}`));
       for(const tier of event.tiersReached){
         const rewards=(tier.rewards||[]).map(reward=>`${fmt(reward.quantity)} ${reward.name}`).filter(Boolean);
-        if(rewards.length)card.append(el("p","row-detail",`Récompenses du palier ${tier.tier} : ${rewards.join(" · ")}`));
+        if(rewards.length){const rewardDetails=el("details","strategy-event-rewards");rewardDetails.append(el("summary","",`Récompenses · palier ${tier.tier}`),el("p","row-detail",rewards.join(" · ")));card.append(rewardDetails);}
       }
     }
     const steps=el("ul","action-list strategy-actions");
@@ -1525,7 +1605,8 @@ function renderPlan(){
     target.append(el("p","warning",message));return;
   }
   const plan=analysis.plan,event=analysis.event,score=event.points,scoreKnown=Number.isFinite(score)&&["available","estimated"].includes(event.progressState);
-  const uncertain=event.progressState==="partial"||event.progressState==="unknown"||!Array.isArray(state.roster)||
+  const rosterDependentUnknown=!Array.isArray(state.roster)&&analysis.actions.some(action=>action.status==="unknown");
+  const uncertain=event.progressState==="partial"||event.progressState==="unknown"||rosterDependentUnknown||state.rosterStale||
     analysis.unparsed.length>0||analysis.actions.some(action=>action.status==="unknown");
   const scoreSource=event.progressState==="available"?"Progression personnelle du compte MSF":
     event.progressState==="estimated"?"Estimation à partir des compteurs plafonnés":"Progression indisponible";
@@ -1634,7 +1715,7 @@ function renderPlan(){
   else{const list=el("ul","action-list");for(const group of analysis.groups){const representative=analysis.actions.find(action=>group.actions.includes(action.index));if(representative)addActionRow(list,{...representative,status:group.status,fightsLeft:group.fightsLeft});}actions.append(list);}
   if(plan.levers?.length){const list=el("ul","action-list");for(const lever of plan.levers){const row=el("li","action-row");addSafeImage(row,lever.character?.portrait,"character-portrait");const copy=el("div","action-row__copy");copy.append(el("strong","",`${characterNameFr(lever.character)} · ${upgradeKindLabel(lever.kind,lever)} ${lever.from} → ${lever.to} · +${fmt(lever.points)} pts potentiels`));appendUpgradeCost(copy,lever);row.append(copy);list.append(row);}actions.append(el("h4","","Améliorations à examiner"),el("p","row-detail","Les gains restent théoriques. Les coûts d’équipement et ISO-8 sont calculés uniquement lorsque les données officielles archivées sont complètes; les autres coûts restent inconnus."),list);}
   target.append(actions);
-  if(uncertain){const notes=[];if(event.progressState!=="available")notes.push("le score n’est pas un total confirmé");if(!Array.isArray(state.roster))notes.push("ton équipe n’est pas disponible");if(analysis.unparsed.length)notes.push(`${analysis.unparsed.length} objectif(s) dont les points restent à vérifier`);if(analysis.actions.some(action=>action.status==="unknown"))notes.push("certaines conditions restent inconnues");
+  if(uncertain){const notes=[];if(event.progressState!=="available")notes.push("le score n’est pas un total confirmé");if(rosterDependentUnknown)notes.push("le roster manque pour vérifier certaines actions futures");if(state.rosterStale)notes.push("le roster provisoire peut avoir changé depuis sa dernière lecture");if(analysis.unparsed.length)notes.push(`${analysis.unparsed.length} objectif(s) dont les points restent à vérifier`);if(analysis.actions.some(action=>action.status==="unknown"))notes.push("certaines conditions restent inconnues");
     const warning=el("section","plan-warning-group");warning.append(el("strong","","À vérifier avant de viser un palier"));const list=el("ul");for(const note of notes)list.append(el("li","",note));warning.append(list);target.append(warning);}
   if(analysis.offRoster.length){const outside=el("section","panel-card");outside.append(el("h3","","Objectifs hors équipe connue"));for(const item of analysis.offRoster)outside.append(el("p","row-detail",`${item.label&&item.label!==item.labelEn?item.label:"Action supplémentaire · détail français indisponible"} · ${fmt(item.points)} pts`));target.append(outside);}
 }
@@ -1797,7 +1878,7 @@ function renderStock(){
     }
     const row=el("div","stock-row"),label=el("label","","Quantité ajoutée");
     const input=el("input");input.type="text";input.inputMode="decimal";input.autocomplete="off";input.placeholder="Quantité inconnue";input.value=state.drafts[key]??"";input.dataset.stockKey=key;label.append(input);row.append(label);
-    const save=el("button","button button-secondary","Enregistrer la déclaration");save.type="button";save.dataset.action="save-stock";save.dataset.resource=key;row.append(save);
+    const save=el("button","button button-secondary","Enregistrer");save.type="button";save.setAttribute("aria-label","Enregistrer la déclaration de "+resourceLabel(key));save.dataset.action="save-stock";save.dataset.resource=key;row.append(save);
     if(saved&&saved.source==="estimated"){const confirm=el("button","small-button","Confirmer cette estimation");confirm.type="button";confirm.dataset.action="confirm-stock";confirm.dataset.resource=key;row.append(confirm);}
     card.append(row);root.append(card);
     if(apiValue===null){
@@ -1850,15 +1931,16 @@ function renderConnection(status){
   box.append(line);
   if(missing.length){const link=el("a","button","Autoriser l’accès personnel requis");link.href="/admin/login/planner?returnTo=events-planner";box.append(link);}
   if(state.rosterResolved){
-    if(Array.isArray(state.roster))box.append(el("p","row-detail",`Roster personnel récupéré ${state.rosterRetrievedAt?`le ${syncDate.format(new Date(state.rosterRetrievedAt))}`:""} · ${state.roster.length} personnages.`));
+    if(Array.isArray(state.roster))box.append(el("p",state.rosterStale?"warning":"row-detail",`Roster personnel ${state.rosterStale?"conservé temporairement après une erreur de lecture":"récupéré"} ${state.rosterRetrievedAt?`le ${syncDate.format(new Date(state.rosterRetrievedAt))}`:""} · ${state.roster.length} personnages${state.rosterStale&&state.rosterAgeMs!==null?` · ancienneté ${Math.max(1,Math.floor(state.rosterAgeMs/60000))} min`:""}.`));
     else box.append(el("p","row-detail","Le roster personnel n’est pas disponible pour cette session. Vérifie l’autorisation roster personnelle ou réessaie plus tard."));
   }
   if(!status.scopes.includes("m3p.f.pr.inv"))box.append(el("p","row-detail","Ton compte MSF n’autorise pas l’inventaire; seules les quantités ajoutées sont disponibles."));
   if(state.characters.length===0)box.append(el("p","row-detail","Le catalogue de personnages est indisponible; certains objectifs ne peuvent pas encore être évalués."));
 }
 async function loadOverview({refreshRoster=false}={}){
-  state.refreshing=false;
-  state.rosterResolved=false;
+  const requestId=++state.overviewRequestId;
+  state.refreshing=true;
+  if(!Array.isArray(state.roster))state.rosterResolved=false;
   // The explicit page refresh can refresh the in-memory roster cache. Tab
   // changes and event analysis reuse the current in-memory response.
   const rosterKey=new URLSearchParams({resource:"roster",lang:"fr"}).toString();
@@ -1870,13 +1952,20 @@ async function loadOverview({refreshRoster=false}={}){
   }
   $("refresh").disabled=true;$("event-count").textContent="Chargement des événements personnels…";
   const session=await api({resource:"status"}).catch(error=>({status:"disconnected",reason:error?.body?.reason||error?.body?.error||"session-unavailable"}));
+  if(requestId!==state.overviewRequestId)return;
   const namespace=typeof session.storageNamespace==="string"&&SESSION_NAMESPACE_RX.test(session.storageNamespace)?session.storageNamespace:null;
-  if(session.status!=="connected"||!namespace){
+  if(session.status!=="connected"||!namespace||!Array.isArray(session.scopes)||!session.scopes.includes("m3p.f.pr.ros")){
     clearPersonalState();renderConnection(session);renderEvents();
     if(state.tab==="objectives")renderObjectives();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
     state.refreshing=false;$("refresh").disabled=false;return;
   }
   if(state.storageNamespace!==namespace){const requestedEventId=state.initialEventId;clearPersonalState();state.initialEventId=requestedEventId;loadLocal(namespace);}
+  if(!Array.isArray(state.roster))restoreSessionRosterSnapshot(namespace);
+  else{
+    const age=rosterAge();
+    if(age===null||age>ROSTER_FALLBACK_MAX_AGE_MS){state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=false;clearSessionRosterSnapshot();}
+    else{state.rosterAgeMs=age;state.rosterStale=state.rosterStale||age>5*60*1000;}
+  }
   renderConnection(session);
   const [french,english,roster,consumables,isoitems,shards]=await Promise.all([
     personalApi({resource:"events",lang:"fr"}),personalApi({resource:"events",lang:"en"}),
@@ -1886,12 +1975,32 @@ async function loadOverview({refreshRoster=false}={}){
     personalApi({resource:"inventory",itemType:"SHARD",lang:"fr"}),
     Promise.all([loadCatalog(),loadCalendar()])
   ]);
+  if(requestId!==state.overviewRequestId||state.storageNamespace!==namespace)return;
+  const hasRosterScope=session.scopes.includes("m3p.f.pr.ros");
+  if(roster&&!roster.error&&Array.isArray(roster.data)){
+    const normalized=normalizedSessionRoster(roster.data);
+    const retrievedAt=Date.parse(roster.retrievedAt||"");
+    if(normalized&&Number.isFinite(retrievedAt)&&retrievedAt<=Date.now()+60000){
+      state.roster=roster.data;state.rosterRetrievedAt=new Date(retrievedAt).toISOString();state.rosterStale=false;state.rosterAgeMs=Math.max(0,Date.now()-retrievedAt);state.rosterResolved=true;
+      saveSessionRosterSnapshot(namespace,normalized,state.rosterRetrievedAt);
+    }else if(!Array.isArray(state.roster)){
+      state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();
+    }else{
+      const age=rosterAge();
+      if(hasRosterScope&&age!==null&&age<=ROSTER_FALLBACK_MAX_AGE_MS){state.rosterStale=true;state.rosterAgeMs=age;state.rosterResolved=true;}
+      else{state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();}
+    }
+  }else{
+    const rosterError=roster?.error||new Error("invalid-roster-response"),age=rosterAge();
+    const mayKeep=hasRosterScope&&transientRosterFailure(rosterError)&&Array.isArray(state.roster)&&age!==null&&age<=ROSTER_FALLBACK_MAX_AGE_MS;
+    if(mayKeep){state.rosterStale=true;state.rosterAgeMs=age;state.rosterResolved=true;}
+    else{state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();}
+  }
   if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
   // The action classifier consumes the English API copy; French stays the source
   // for labels and event presentation.
   state.eventsEn=Array.isArray(english.data)?english.data:state.eventsFr;
-  state.roster=Array.isArray(roster.data)?roster.data:null;state.rosterRetrievedAt=roster.retrievedAt||null;state.rosterResolved=true;
   const invOk=[consumables,isoitems,shards].some(result=>!result.error);
   state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||shards.error||null;
   state.inventoryTypes={};

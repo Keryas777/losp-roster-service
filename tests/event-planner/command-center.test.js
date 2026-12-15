@@ -116,6 +116,17 @@ test("command-center parent preserves its own score and refuses projections with
   assert.equal(result.completed,false);
 });
 
+test("partial parent tier lists never become the reported total or a progress denominator",()=>{
+  const parent={id:"wrapper",...wrapper,milestone:{brackets:[{objective:{
+    progress:{points:109,completedTier:15,goalTier:20,claimableTiers:[]},
+    tiers:{1:{goal:100},2:{goal:200}}
+  }}]}};
+  const result=buildCommandCenter(parent,[],{},NOW);
+  assert.equal(result.rewards.completedTier,15);
+  assert.equal(result.rewards.tierCount,null,"two returned tiers do not prove the event has only two tiers");
+  assert.equal(result.completed,false,"a partial tier list cannot confirm the reward track is complete");
+});
+
 test("mission plan groups feasible actions, blocked unlocks, unknown progress, and phase-point rewards",()=>{
   const analysis={supported:true,
     actions:[

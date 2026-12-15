@@ -128,6 +128,11 @@ const captureScreenshots=process.env.CAPTURE_SCREENSHOTS==="1";
 if(captureScreenshots)await mkdir(resolve("artifacts","planner-tabs"),{recursive:true});
 let failEvents=false;
 let failRoster=false;
+const productionRoster=()=>[
+  {id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}},
+  {id:"AbsorbingMan",activeYellow:6,activeRed:0,gearTier:19,level:90},
+  ...Array.from({length:391},(_,index)=>({id:`FixtureCharacter${String(index+1).padStart(3,"0")}`,level:1,gearTier:1}))
+];
 let currentNamespace="a".repeat(64),currentConnected=true;
 let xpFixtureEnabled=false;
 let optimizerFixtureEnabled=false;
@@ -153,11 +158,9 @@ const server=createServer(async(req,res)=>{
         xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
-    else if(resource==="roster"&&failRoster){res.writeHead(404,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"roster-unavailable",calls:0}));return;}
+    else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:optimizerFixtureEnabled?
-      [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:[
-        {id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}},
-        {id:"AbsorbingMan",activeYellow:6,activeRed:0,gearTier:19,level:90}]};
+      [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
@@ -288,7 +291,7 @@ try{
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
   await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1/2 · 100 pts",{exact:true}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor();
   await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
   const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
@@ -515,10 +518,12 @@ try{
   const parsedForB=JSON.parse(savedForB||"{}");
   assert.ok(savedForB&&!savedForB.includes("campaign-test"),`${browserName} switching accounts does not load account A ignored events`);
   assert.equal(Object.keys(parsedForB.stock||{}).length,0,`${browserName} switching accounts does not load account A manual stock`);
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace")),"b".repeat(64),`${browserName} a roster snapshot is bound to the confirmed account namespace`);
   const eventsBeforeDisconnect=apiCalls.filter(call=>call.resource==="events").length;
   await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.getByRole("link",{name:"Connecter mon compte MSF"}).waitFor();
+  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith("losp-event-planner-roster-session-v1:"))),false,`${browserName} disconnect clears the session roster snapshot`);
   assert.equal(apiCalls.filter(call=>call.resource==="events").length,eventsBeforeDisconnect,`${browserName} disconnect triggers no additional personal event requests`);
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"c".repeat(64)+"&connected=true"));
   await page.getByRole("button",{name:"Actualiser"}).click();
@@ -529,21 +534,33 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.locator(".planner-event-card").first().waitFor();
-  await page.getByText("Le roster personnel n’est pas disponible pour cette session. Vérifie l’autorisation roster personnelle ou réessaie plus tard.",{exact:true}).waitFor();
+  await page.getByText(/Roster personnel conservé temporairement après une erreur de lecture/).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
   assert.equal(apiCalls.filter(call=>call.resource==="roster").at(-1).refresh,"1",`${browserName} explicit refresh bypasses only the short in-memory roster cache`);
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
-  await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText(/Les recommandations utilisent temporairement le dernier roster valide \(393 personnages\)/).waitFor();
+  assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} recommendations remain available from the temporary same-account roster`);
   await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.locator("#objectives-view").getByText(/équipe n’est pas disponible/i).first().waitFor();
+  await page.locator("#objectives-view").getByText("Captain America",{exact:false}).first().waitFor();
   await page.getByRole("tab",{name:"Planifier"}).click();
-  await page.locator("#plan-view").getByText(/ton équipe n’est pas disponible/i).first().waitFor();
-  assert.equal(await page.getByText("Aucune ressource de stock n’est requise",{exact:true}).count(),0,`${browserName} unavailable roster is never misrepresented as a zero-resource plan`);
+  await page.locator("#plan-view").getByText(/roster provisoire peut avoir changé/).first().waitFor();
+  assert.equal(await page.getByText("Aucune ressource de stock n’est requise",{exact:true}).count(),0,`${browserName} stale roster is never misrepresented as a zero-resource plan`);
   assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} unavailable roster exposes no technical diagnostic in the player view`);
+  const sessionSnapshot=await page.evaluate(()=>{
+    const active=sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace");
+    const payload=JSON.parse(sessionStorage.getItem("losp-event-planner-roster-session-v1:"+active)||"null");
+    return {active,length:payload?.roster?.length,hasPlayerId:payload?.roster?.some(row=>Object.hasOwn(row,"playerId")||Object.hasOwn(row,"accountId"))};
+  });
+  assert.deepEqual(sessionSnapshot,{active:"c".repeat(64),length:393,hasPlayerId:false},`${browserName} reload snapshot contains only the normalized roster for the current account`);
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
+  await page.locator("#connection").getByText(/Roster personnel conservé temporairement/).waitFor();
+  assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} a page reload after the five-minute Worker cache window keeps same-session analysis coherent`);
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.locator("#connection").getByText(/Roster personnel récupéré/).waitFor();
+  assert.equal(await page.locator("#connection").getByText(/conservé temporairement après une erreur/).count(),0,`${browserName} a successful read replaces the stale roster and clears its warning`);
   failEvents=true;
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"d".repeat(64)));
   await page.getByRole("tab",{name:"Événements"}).click();

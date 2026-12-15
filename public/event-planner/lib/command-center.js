@@ -224,8 +224,11 @@ export function buildCommandCenter(wrapper, feeders, tiersById = {}, nowSeconds 
   const pointsAvailable = canProject ? openLines.reduce((total, line) => total + line.points, 0) : null;
   const tierFor = value => tiers.filter(tier => finiteNonNegative(tier.goal) && tier.goal <= value)
     .reduce((best, tier) => Math.max(best, tier.tier), 0);
-  const goalTier = finiteNonNegative(progress?.goalTier) ? progress.goalTier : null;
-  const tierCount = tiers.length || goalTier || null;
+  const declaredTierCount = [progress?.totalTiers, progress?.tierCount, objectiveOf(wrapper)?.totalTiers]
+    .find(value => finiteNonNegative(value) && value > 0);
+  // The number of tiers present in a list response is not proof of the event's
+  // total. In particular, feeder progress can be ahead of a partial parent list.
+  const tierCount = declaredTierCount ?? null;
   const claimableKnown = Array.isArray(progress?.claimableTiers) || Array.isArray(progress?.claimableTiersPremium);
   const claimableTiers = new Set([
     ...(Array.isArray(progress?.claimableTiers) ? progress.claimableTiers : []),
