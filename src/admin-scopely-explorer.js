@@ -325,22 +325,33 @@ async function latestArchiveAt(bucket,sessionHash){
   return latest;
 }
 
-function publicRoute(route){return {id:route.id,label:route.label,category:route.category,path:route.path,
-  scope:route.scope,params:route.params,paged:route.paged===true,
-  parameterOptions:{...Object.fromEntries(route.params.filter(key=>PARAM_OPTIONS[key]).map(key=>[key,PARAM_OPTIONS[key]])),...(route.parameterOptions||{})},
-  defaults:{...Object.fromEntries(route.params.filter(key=>Object.hasOwn(DEFAULT_PARAMS,key)).map(key=>[key,DEFAULT_PARAMS[key]])),...(route.defaults||{})},
-  fullInventorySupported:route.id==="personal-inventory",
-  refreshPolicy:route.refreshPolicy||null,
-  available:!route.mode.endsWith("blocked")&&!route.source&&!route.requiresManualValidation,source:route.source||"openapi-beta-0.2.1",
-  availabilityReason:route.source||route.requiresManualValidation?"route-only-in-manual-not-confirmed-by-current-openapi":
-    route.mode.endsWith("blocked")?"other-player-consent-or-relationship-not-verifiable":null,
-  validationEndpoint:{"shared-member":"/player/v1/alliance/members",
-    "event-detail":"/player/v1/events",
-    "current-alliance":"/player/v1/alliance/card","history-detail":"/player/v1/alliance/history/{allianceHistoryMode}",
-    "recruit-detail":"/player/v1/recruiting/recruits"}[route.mode]||null,
-  access:route.mode==="shared-member"?"current-member-roster-share":route.mode==="relationship-blocked"?
-    "blocked-other-player-consent-required":route.mode.startsWith("history-")?
-    "selected-account-scope-checked":"selected-account-self"};}
+export function publicRoute(route){
+  const mode=typeof route?.mode==="string"?route.mode:"";
+  const knownModes=["self","event-detail","current-alliance","recruit-detail","shared-member",
+    "relationship-blocked","timeheist-target","history-mode","history-detail"].includes(mode);
+  const modeBlocked=!knownModes||mode.endsWith("blocked");
+  return {id:route.id,label:route.label,category:route.category,path:route.path,
+    scope:route.scope,params:route.params,paged:route.paged===true,mode,
+    parameterOptions:{...Object.fromEntries(route.params.filter(key=>PARAM_OPTIONS[key]).map(key=>[key,PARAM_OPTIONS[key]])),...(route.parameterOptions||{})},
+    defaults:{...Object.fromEntries(route.params.filter(key=>Object.hasOwn(DEFAULT_PARAMS,key)).map(key=>[key,DEFAULT_PARAMS[key]])),...(route.defaults||{})},
+    fullInventorySupported:route.id==="personal-inventory",
+    refreshPolicy:route.refreshPolicy||null,
+    available:knownModes&&!modeBlocked&&!route.source&&!route.requiresManualValidation,
+    source:route.source||"openapi-beta-0.2.1",
+    availabilityReason:route.source||route.requiresManualValidation?"route-only-in-manual-not-confirmed-by-current-openapi":
+      !knownModes?"route-mode-unavailable":modeBlocked?"other-player-consent-or-relationship-not-verifiable":null,
+    validationEndpoint:{"shared-member":"/player/v1/alliance/members",
+      "event-detail":"/player/v1/events",
+      "current-alliance":"/player/v1/alliance/card","history-detail":"/player/v1/alliance/history/{allianceHistoryMode}",
+      "recruit-detail":"/player/v1/recruiting/recruits"}[mode]||null,
+    access:mode==="shared-member"?"current-member-roster-share":mode==="relationship-blocked"?
+      "blocked-other-player-consent-required":mode.startsWith("history-")?
+      "selected-account-scope-checked":"selected-account-self"};
+}
+export function publicExplorerCatalog(){
+  return {openApiVersion:"beta 0.2.1",source:"https://developer.marvelstrikeforce.com/beta/msf-api.json",
+    endpoints:SCOPELY_PLAYER_ENDPOINTS.map(publicRoute)};
+}
 function validatedParams(route,supplied={},page=null){
   if(!isObject(supplied)||Object.keys(supplied).some(key=>!route.params.includes(key)))return null;
   const params={};
@@ -773,8 +784,7 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
   if(!captainConfigReady(env))return fail(503,"session-storage-unavailable");
   const url=new URL(request.url),path=url.pathname;
   if(path==="/admin/api/scopely-explorer/catalog"&&request.method==="GET")
-    return json({openApiVersion:"beta 0.2.1",source:"https://developer.marvelstrikeforce.com/beta/msf-api.json",
-      endpoints:SCOPELY_PLAYER_ENDPOINTS.map(publicRoute)});
+    return json(publicExplorerCatalog());
   if(path==="/admin/api/scopely-explorer/players"&&request.method==="GET"){
     const cursor=url.searchParams.get("cursor")||undefined;
     if(cursor&&(cursor.length>1024||!/^[A-Za-z0-9_=-]+$/.test(cursor)))return fail(400,"invalid-cursor");

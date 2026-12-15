@@ -4,19 +4,28 @@ import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {chromium,webkit} from "playwright";
+import {publicExplorerCatalog} from "../src/admin-scopely-explorer.js";
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
 const browserName=process.env.BROWSER||"chromium";
 const browserType=browserName==="webkit"?webkit:chromium;
-const routes=[{id:"personal-inventory",label:"Inventaire personnel",category:"Inventaire et ressources",
-  path:"/player/v1/inventory",scope:"m3p.f.pr.inv",params:["lang","itemType","perPage"],paged:true,
-  available:true,access:"selected-account-self",parameterOptions:{lang:["fr","en","none"],itemType:[null,"GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"],perPage:[25,50,100]},defaults:{lang:"fr"},fullInventorySupported:true}];
-const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,status:"authorized",
-  explorerConsentStatus:"active",consentExpiresAt:new Date(Date.now()+86400000).toISOString(),
+const catalog=publicExplorerCatalog();
+const routes=catalog.endpoints;
+const officialRoutes=routes.filter(route=>route.source==="openapi-beta-0.2.1");
+const documentaryRoutes=routes.filter(route=>route.source==="manuel-2026-11-05");
+assert.equal(officialRoutes.length,26,"the browser contract must include all 26 official GET routes");
+assert.ok(routes.filter(route=>route.path.includes("{")).every(route=>typeof route.mode==="string"&&route.mode.length>0),
+  "every dynamic route must carry its authorization mode");
+assert.ok(documentaryRoutes.length>0&&documentaryRoutes.every(route=>route.available===false),
+  "manual-only routes remain visible and blocked");
+const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,status:"consent-required",
+  explorerConsentStatus:"not-authorized",consentExpiresAt:null,
   accessExpiresAt:new Date(Date.now()+3600000).toISOString(),scopes:{profile:true,roster:true,inventory:true,
     activity:true,allianceProfile:true,sharedRoster:true,allianceHistory:false},lastRetrievedAt:null,isCurrentBrowserAccount:true};
-const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",isCurrentBrowserAccount:false};
+const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",status:"authorized",
+  explorerConsentStatus:"active",isCurrentBrowserAccount:false};
 let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
+let nextCatalogMutation=null,playersStatus=200;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
 <section><button id="load-players">Charger les joueurs</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
@@ -27,8 +36,18 @@ const server=createServer(async(req,res)=>{
   const url=new URL(req.url,"http://localhost");const pathname=decodeURIComponent(url.pathname);
   const send=(status,type,body)=>{res.writeHead(status,{"Content-Type":type,"Cache-Control":"no-store"});res.end(body);};
   if(pathname==="/admin/scopely-explorer")return send(200,"text/html; charset=utf-8",explorerHtml);
-  if(pathname==="/admin/api/scopely-explorer/catalog")return send(200,"application/json",JSON.stringify({endpoints:routes,openApiVersion:"beta 0.2.1"}));
-  if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[account,otherAccount],identifiedPlayers:[
+  if(pathname==="/admin/api/scopely-explorer/catalog"){
+    const payload=JSON.parse(JSON.stringify(catalog)),mutation=nextCatalogMutation;nextCatalogMutation=null;
+    if(mutation==="missing-mode")delete payload.endpoints.find(route=>route.path.includes("{")).mode;
+    if(mutation==="render-error")payload.endpoints.find(route=>route.path.includes("{")).params=42;
+    return send(200,"application/json",JSON.stringify(payload));
+  }
+  if(pathname==="/admin/api/scopely-explorer/players"&&playersStatus!==200)
+    return send(playersStatus,"application/json",JSON.stringify({reason:playersStatus===403?"owner-only":"authentication-required"}));
+  if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[
+    {...account,status:consentActive?"authorized":"consent-required",
+      explorerConsentStatus:consentActive?"active":"not-authorized",
+      consentExpiresAt:consentActive?new Date(Date.now()+86400000).toISOString():null},otherAccount],identifiedPlayers:[
     {name:"Identified Player",alliance:"Kronos",status:"identified-no-account-link"}],identitiesComplete:true,accountsComplete:true}));
   if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized"}));
   if(pathname==="/admin/api/scopely-explorer/read"){
@@ -77,9 +96,30 @@ const browser=await browserType.launch({headless:true});
 try{
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   await page.goto(base+"/admin/scopely-explorer");
+  await page.waitForFunction(()=>document.querySelectorAll(".endpoint-card").length>0);
+  assert.equal(await page.locator(".endpoint-card").count(),routes.length,
+    "the browser must render every route from the server serializer");
+  const eventRoute=routes.find(route=>route.path==="/player/v1/events/{eventId}");
+  assert.ok(eventRoute&&typeof eventRoute.mode==="string");
+  const eventCard=page.locator(".endpoint-card").filter({hasText:eventRoute.path});
+  assert.equal(await eventCard.locator("[data-target]").count(),1,
+    "dynamic parameters must render from the complete catalog");
+  const manualCard=page.locator(".endpoint-card").filter({hasText:"/player/v1/alliance/applications"});
+  assert.equal(await manualCard.locator(".route-check").isDisabled(),true,
+    "manual-only routes must remain blocked");
   await page.getByRole("button",{name:"Charger les joueurs"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
   assert.match(await page.locator("#player-status").textContent(),/identités connues/);
+  assert.match(await page.locator("#player-details").textContent(),/consentement spécifique à l’explorateur/);
+  let consentPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await consentPage.goto(base+"/scopely-explorer-consent.html");
+  await consentPage.getByRole("button",{name:"Autoriser l’exploration de mes données"}).click();
+  await consentPage.waitForFunction(()=>document.querySelector("#status")?.textContent.includes("consentement est actif"));
+  assert.ok(consentWrites.includes(true));
+  await page.getByRole("button",{name:"Charger les joueurs"}).click();
+  await page.waitForFunction(()=>document.querySelector("#player-details")?.textContent.includes("consentement explorateur active"));
+  assert.equal(await page.locator("#player-select").inputValue(),"account:"+account.playerRef,
+    "the authorized personal account must remain selected after granting consent");
   await page.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
   const route=page.locator('.route-check[data-endpoint="personal-inventory"]');
   await route.check();
@@ -93,6 +133,11 @@ try{
   assert.match(await page.locator("#search-results").textContent(),/1 234 567/);
   await page.getByRole("button",{name:"Ouvrir dans l’arborescence JSON"}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll("#global-view details[data-json-path]")].some(el=>el.open));
+  await page.waitForFunction(()=>document.querySelector("#global-view")?.textContent.includes("unmodeledField"));
+  await page.locator("#global-view summary").filter({hasText:"unmodeledField: objet"}).click();
+  await page.waitForFunction(()=>document.querySelector("#global-view")?.textContent.includes("futureMetric"));
+  assert.match(await page.locator("#global-view").textContent(),/futureMetric/,
+    "the original response must preserve unknown nested business fields");
   const overflow=await page.evaluate(()=>({viewport:window.innerWidth,
     html:{scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth},
     body:{scrollWidth:document.body.scrollWidth,clientWidth:document.body.clientWidth},
@@ -128,16 +173,36 @@ try{
   assert.match(await page.locator("#player-details").textContent(),/Autre compte autorisé/);
   assert.equal(readCalls,2);
 
-  const consentPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-  await consentPage.goto(base+"/scopely-explorer-consent.html");
-  await consentPage.getByRole("button",{name:"Autoriser l’exploration de mes données"}).click();
-  await consentPage.waitForFunction(()=>document.querySelector("#status")?.textContent.includes("consentement est actif"));
-  assert.ok(consentWrites.includes(true));
   const revokeResponse=consentPage.waitForResponse(response=>response.url().includes("/scopely-explorer/api/consent")&&response.request().method()==="POST");
   await consentPage.getByRole("button",{name:"Révoquer mon autorisation"}).click();
   await revokeResponse;
   assert.ok(consentWrites.includes(false));
   assert.ok(await consentPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"consent page should fit mobile viewport");
+
+  playersStatus=403;
+  const authPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await authPage.goto(base+"/admin/scopely-explorer");
+  await authPage.getByRole("button",{name:"Charger les joueurs"}).click();
+  await authPage.waitForFunction(()=>document.querySelector("#player-status")?.textContent.includes("Accès administrateur refusé"));
+  assert.doesNotMatch(await authPage.locator("#player-status").textContent(),/Erreur JavaScript/);
+  playersStatus=200;
+
+  nextCatalogMutation="missing-mode";
+  const missingModePage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const missingModeErrors=[];missingModePage.on("pageerror",error=>missingModeErrors.push(error.message));
+  await missingModePage.goto(base+"/admin/scopely-explorer");
+  await missingModePage.waitForFunction(()=>document.querySelectorAll(".endpoint-card").length===routes.length);
+  const missingModeRoute=routes.find(route=>route.path.includes("{"));
+  const missingModeCard=missingModePage.locator(".endpoint-card").filter({hasText:missingModeRoute.path});
+  assert.equal(await missingModeCard.locator(".route-check").isDisabled(),true);
+  assert.match(await missingModeCard.textContent(),/mode de route indisponible/);
+  assert.deepEqual(missingModeErrors,[],"a missing route mode must fail closed without a JavaScript exception");
+
+  nextCatalogMutation="render-error";
+  const jsErrorPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await jsErrorPage.goto(base+"/admin/scopely-explorer");
+  await jsErrorPage.waitForFunction(()=>document.querySelector("#campaign-status")?.textContent.includes("Erreur JavaScript"));
+  assert.doesNotMatch(await jsErrorPage.locator("#campaign-status").textContent(),/authentification administrateur refusée/i);
 }finally{
   await browser.close();await new Promise(resolve=>server.close(resolve));
 }
