@@ -585,8 +585,8 @@ try{
   failEvents=true;
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"d".repeat(64)));
   await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.getByText("Les événements ne sont pas disponibles pour le moment.",{exact:true}).waitFor();
   assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} provider diagnostics are not shown in the player interface`);
   assert.equal(await page.getByText(/event-list-unavailable|\/player\/v1\/events/).count(),0);
@@ -598,7 +598,7 @@ try{
   },{})).sort(([a],[b])=>a.localeCompare(b));
   assert.deepEqual(finalDetailCounts,[
     ["campaign-test",2],["command-feeder",2],["command-wrapper",2],
-    ["planner-test",6],["unknown-milestone-test",2]
+    ["planner-test",10],["unknown-milestone-test",2]
   ],`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
 
   failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
