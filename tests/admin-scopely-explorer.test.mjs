@@ -92,7 +92,7 @@ test("catalogue covers every current OpenAPI player GET route and all inventory 
   const fixture=await authFixture();
   const catalog=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/catalog"),fixture.env,fixture.fetchImpl);
   const exposed=(await catalog.json()).endpoints.find(route=>route.id==="personal-inventory");
-  assert.deepEqual(exposed.parameterOptions.itemType,["GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]);
+  assert.deepEqual(exposed.parameterOptions.itemType,[null,"GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]);
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-members").params,[]);
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-applications").params,[]);
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="player-card").params,[]);
