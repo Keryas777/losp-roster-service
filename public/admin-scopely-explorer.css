@@ -4,3 +4,6 @@
 main{grid-template-columns:minmax(0,1fr);min-width:0}
 main>section,#endpoint-catalog,#global-view,.endpoint-category,.endpoint-list,.endpoint-card,.global-endpoint{min-width:0;max-width:100%}
 .table-disclosure{display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+main>section{overflow-wrap:anywhere}
+main>section button,main>section input,main>section select{min-width:0;max-width:100%;white-space:normal}
+@media(max-width:600px){.scope-list li{min-width:0;flex:1 1 145px}}
