@@ -91,12 +91,14 @@ try{
   assert.match(await page.locator("#search-results").textContent(),/1 234 567/);
   await page.getByRole("button",{name:"Ouvrir dans l’arborescence JSON"}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll("#global-view details[data-json-path]")].some(el=>el.open));
-  const overflow=await page.evaluate(()=>[...document.querySelectorAll("body *")].map(el=>{
-    const rect=el.getBoundingClientRect();return {tag:el.tagName,id:el.id,className:String(el.className||"").slice(0,80),
-      left:Math.round(rect.left),right:Math.round(rect.right),width:Math.round(rect.width),
-      scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,overflowX:getComputedStyle(el).overflowX,
-      text:(el.textContent||"").trim().slice(0,80)};
-  }).filter(el=>el.right>window.innerWidth+1||el.left< -1).slice(0,20));
+  const overflow=await page.evaluate(()=>({viewport:window.innerWidth,
+    html:{scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth},
+    body:{scrollWidth:document.body.scrollWidth,clientWidth:document.body.clientWidth},
+    elements:[...document.querySelectorAll("body *")].filter(el=>el.scrollWidth>el.clientWidth+1)
+      .map(el=>({tag:el.tagName,id:el.id,className:String(el.className||"").slice(0,80),
+        left:Math.round(el.getBoundingClientRect().left),right:Math.round(el.getBoundingClientRect().right),
+        scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,overflowX:getComputedStyle(el).overflowX,
+        text:(el.textContent||"").trim().slice(0,80)})).slice(0,20)}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),
     `mobile layout should not overflow horizontally: ${JSON.stringify(overflow)}`);
   await page.locator("#player-select").selectOption("identity:0");
