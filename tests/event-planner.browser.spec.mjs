@@ -357,7 +357,17 @@ try{
     for(const viewportWidth of [320,360,390,430]){
       await page.setViewportSize({width:viewportWidth,height:844});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
-      const metrics=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+      const metrics=await page.evaluate(()=>{
+        const client=document.documentElement.clientWidth,scroll=document.documentElement.scrollWidth;
+        const overflow=[...document.querySelectorAll("*")].map(node=>{
+          const rect=node.getBoundingClientRect(),computed=getComputedStyle(node);
+          return {tag:node.tagName,id:node.id,className:typeof node.className==="string"?node.className:"",
+            left:Math.round(rect.left),right:Math.round(rect.right),width:Math.round(rect.width),
+            scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,overflowX:computed.overflowX};
+        }).filter(item=>(item.right>client+1||item.left< -1)&&item.scrollWidth>item.clientWidth+1)
+          .sort((a,b)=>b.right-a.right).slice(0,12);
+        return {scroll,client,overflow};
+      });
       widthChecks[tabName].push({viewportWidth,...metrics});
       assert.ok(metrics.scroll<=metrics.client+1,`horizontal overflow on ${browserName} in ${tabName} at ${viewportWidth}px: ${JSON.stringify(metrics)}`);
     }
@@ -550,8 +560,8 @@ try{
   },{})).sort(([a],[b])=>a.localeCompare(b));
   assert.deepEqual(finalDetailCounts,[
     ["campaign-test",2],["command-feeder",2],["command-wrapper",2],
-    ["planner-test",4],["unknown-milestone-test",2]
-  ],`${browserName} ordinary event and command-center details are requested only after selection and are reused within a page`);
+    ["planner-test",6],["unknown-milestone-test",2]
+  ],`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
 
   failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
   currentNamespace="f".repeat(64);
