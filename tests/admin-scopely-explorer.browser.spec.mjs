@@ -191,7 +191,7 @@ try{
   const missingModePage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const missingModeErrors=[];missingModePage.on("pageerror",error=>missingModeErrors.push(error.message));
   await missingModePage.goto(base+"/admin/scopely-explorer");
-  await missingModePage.waitForFunction(()=>document.querySelectorAll(".endpoint-card").length===routes.length);
+  await missingModePage.waitForFunction(expected=>document.querySelectorAll(".endpoint-card").length===expected,routes.length);
   const missingModeRoute=routes.find(route=>route.path.includes("{"));
   const missingModeCard=missingModePage.locator(".endpoint-card").filter({hasText:missingModeRoute.path});
   assert.equal(await missingModeCard.locator(".route-check").isDisabled(),true);
