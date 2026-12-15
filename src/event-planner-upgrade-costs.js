@@ -43,13 +43,13 @@ async function readVerifiedGameObject(bucket,path,now){
     return {status:"unavailable",reason:"receipt-missing"};
   let receipt;
   try{receipt=JSON.parse(await receiptObject.text());}catch{return {status:"unavailable",reason:"invalid-receipt"};}
+  // sourceRun records source collection provenance. An unchanged receipt may reuse an immutable object stored under a different differential run; its path UUID, receipt linkage, and content hash are validated independently below.
   if(receipt?.version!==2||!["changed","unchanged"].includes(receipt.status)||
      receipt.path!==path||receipt.sha256!==pointer.sha256||
      receipt.observedSha256!==pointer.observedSha256||!SHA.test(receipt.observedSha256||"")||receipt.objectKey!==pointer.objectKey||
      receipt.checkedAt!==pointer.checkedAt||receipt.storedAt!==pointer.storedAt||
      !Number.isFinite(timestamp(receipt.checkedAt))||timestamp(receipt.checkedAt)>now+300000||
-     now-timestamp(receipt.checkedAt)>=MAX_AGE||!RUN.test(receipt.sourceRun||"")||
-     objectMatch[1]!==receipt.sourceRun)
+     now-timestamp(receipt.checkedAt)>=MAX_AGE||!RUN.test(receipt.sourceRun||""))
     return {status:"unavailable",reason:"receipt-mismatch"};
 
   const object=await bucket.get(pointer.objectKey);
