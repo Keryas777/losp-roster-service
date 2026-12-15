@@ -78,6 +78,7 @@ try{
   await page.getByRole("button",{name:"Charger les joueurs"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
   assert.match(await page.locator("#player-status").textContent(),/identités connues/);
+  await page.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
   const route=page.locator('.route-check[data-endpoint="personal-inventory"]');
   await route.check();
   await page.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
