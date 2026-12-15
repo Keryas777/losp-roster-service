@@ -541,7 +541,10 @@ try{
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.locator(".planner-event-card").first().waitFor();
-  await page.getByText(/Roster personnel conservé temporairement après une erreur de lecture/).waitFor();
+  const fallbackConnection=await page.locator("#connection").innerText();
+  assert.match(fallbackConnection,/Roster personnel conservé temporairement après une erreur de lecture/,
+    browserName+" keeps the valid roster after a temporary read failure; connection="+fallbackConnection+
+    "; rosterRequests="+JSON.stringify(apiCalls.filter(call=>call.resource==="roster")));
   assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
   assert.equal(apiCalls.filter(call=>call.resource==="roster").at(-1).refresh,"1",`${browserName} explicit refresh bypasses only the short in-memory roster cache`);
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
@@ -582,7 +585,6 @@ try{
     hidden:button.hidden,display:getComputedStyle(button).display,visibility:getComputedStyle(button).visibility,
     parentHidden:button.closest("#event-list-view")?.hidden,disabled:button.disabled,text:button.textContent.trim()
   }));
-  console.log("MADOXX_REFRESH_CONTROL",JSON.stringify(refreshControl));
   assert.equal(refreshControl.hidden,false,browserName+" explicit refresh remains available after returning from an event");
   assert.equal(refreshControl.parentHidden,false,browserName+" refresh control is inside the visible event list");
   await page.locator("#refresh").click();
@@ -591,7 +593,8 @@ try{
   assert.equal(await page.locator("#connection").getByText(/conservé temporairement après une erreur/).count(),0,`${browserName} a successful read replaces the stale roster and clears its warning`);
   failEvents=true;
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"d".repeat(64)));
-  await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator("#event-list-view").waitFor({state:"visible"});
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
   await page.getByText("Les événements ne sont pas disponibles pour le moment.",{exact:true}).waitFor();
