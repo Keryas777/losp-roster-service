@@ -312,7 +312,7 @@ try{
   await page.locator("#selected-event").getByText(/Objectif associé au Passe Premium/).first().waitFor();
   await page.locator("#selected-event").getByText("Palier visé : 2",{exact:true}).first().waitFor();
   await page.locator("#selected-event").getByText("Classement : #128",{exact:true}).first().waitFor();
-  await page.locator("#selected-event").getByText("Emplacements : test_event_hub",{exact:true}).waitFor();
+  assert.equal(await page.locator("#selected-event .event-locations").count(),0,`${browserName} an event without a LoSP location hint does not display an invented location`);
   await page.locator("#selected-event").getByText("Récompenses réclamables dans le jeu.",{exact:true}).waitFor();
   const eventDescription=page.locator("#selected-event details.event-description");
   await eventDescription.locator("summary").click();
