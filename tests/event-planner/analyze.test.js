@@ -133,6 +133,15 @@ test("missing roster keeps character action feasibility unknown without blocking
   assert.equal(result.event.progressState,"available");
 });
 
+test("a capped objective already at its reported ceiling stays confirmed without a roster",()=>{
+  const completed=event({points:20,completedTier:1,claimableTiers:[]},20);
+  const result=analyzeMilestoneEvent({eventEn:completed,eventFr:completed,roster:[],rosterKnown:false,characters,now:1_900_000_000});
+  assert.equal(result.actions[0].progress,20);
+  assert.equal(result.actions[0].cap,20);
+  assert.equal(result.actions[0].status,"done");
+  assert.equal(result.actions[0].reason,null,"a verified completed objective does not depend on future roster feasibility");
+});
+
 test("an unknown ISO class level does not become level zero or create an upgrade lever",()=>{
   const noActiveClass=[{...roster[0],iso8:{raider:10}}];
   const absentActiveLevel=[{...roster[0],iso8:{active:"raider"}}];
