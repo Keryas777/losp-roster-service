@@ -7,7 +7,7 @@ import {
 
 // One Durable Object per opaque R2 key. The queue serializes all mutations and
 // single-use refresh token rotations, including the cron job vs. browser requests.
-// The DO stores no tokens permanently; its state is held only in encrypted R2.
+// OAuth tokens remain only in encrypted R2; the DO may hold short-lived read-throttle timestamps.
 const TOKEN_URL="https://hydra-public.prod.m3.scopelypv.com/oauth2/token";
 const REVOKE_URL="https://hydra-public.prod.m3.scopelypv.com/oauth2/revoke";
 const SOON=15*60000;
@@ -53,6 +53,34 @@ export class CaptainRefreshCoordinator {
     if(!bucket?.get || !bucket?.put || !bucket?.delete ||
        !/^[a-fA-F0-9]{64}$/.test(key||"")) return safeResponse({status:"unavailable"},503);
     const now=Date.now();
+    const offersSlot="scopely-explorer-offers-next-allowed";
+    if(payload.action==="reserve-offers-read"||payload.action==="extend-offers-read"){
+      if(!this.ctx?.storage?.get||!this.ctx.storage?.put)
+        return safeResponse({status:"unavailable"},503);
+      if(payload.action==="reserve-offers-read"){
+        const existing=await this.ctx.storage.get(offersSlot);
+        if(Number.isSafeInteger(existing)&&existing>now)
+          return safeResponse({status:"cooldown",nextAllowedAt:existing},429);
+        const nextAllowedAt=now+60000;
+        await this.ctx.storage.put(offersSlot,nextAllowedAt);
+        return safeResponse({status:"reserved",nextAllowedAt});
+      }
+      if(!Number.isSafeInteger(payload.nextAllowedAt)||payload.nextAllowedAt<=now)
+        return safeResponse({status:"invalid"},400);
+      const existing=await this.ctx.storage.get(offersSlot);
+      if(!Number.isSafeInteger(existing)||existing<=now)
+        return safeResponse({status:"reservation-expired"},409);
+      const nextAllowedAt=Math.max(existing,payload.nextAllowedAt);
+      await this.ctx.storage.put(offersSlot,nextAllowedAt);
+      return safeResponse({status:"extended",nextAllowedAt});
+    }
+    if(payload.action==="cache-access"){
+      const record=await getCaptainRecord(bucket,key,payload.key,now);
+      if(!record)return safeResponse({status:"absent"});
+      if(record.accessExpiresAt<=now)return safeResponse({status:"expired"});
+      return safeResponse({status:"active",accessExpiresAt:record.accessExpiresAt,scope:record.scope,
+        accessToken:record.accessToken});
+    }
     if(payload.action==="store"){
       const value=payload.record;
       if(!value || !isToken(value.accessToken) || !isToken(value.refreshToken) ||

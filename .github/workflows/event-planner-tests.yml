@@ -4,16 +4,23 @@ on:
   pull_request:
     paths:
       - "src/event-planner-*.js"
+      - "src/admin-auth.js"
+      - "src/admin-routes.js"
+      - "src/admin-scopely-explorer.js"
+      - "src/captain-refresh-coordinator.js"
       - "src/personal-event-progress.js"
       - "src/personal-roster-normalization.js"
       - "src/roster-collector.js"
       - "src/captain-vault.js"
-      - "src/captain-refresh-coordinator.js"
       - "src/captain-session-routes.js"
       - "src/oauth-callback.js"
       - "src/index.js"
       - "public/event-planner/**"
+      - "public/admin-scopely-explorer.*"
+      - "public/scopely-explorer-consent.*"
+      - "docs/admin-scopely-data-explorer.md"
       - "tests/event-planner/**"
+      - "tests/admin-scopely-explorer.test.mjs"
       - "tests/event-planner-api.test.mjs"
       - "tests/event-planner-character-names.test.mjs"
       - "tests/event-planner-upgrade-costs.test.mjs"
@@ -54,3 +61,4 @@ jobs:
           tests/login.test.mjs
           tests/callback.test.mjs
           tests/roster-collector.test.mjs
+          tests/admin-scopely-explorer.test.mjs

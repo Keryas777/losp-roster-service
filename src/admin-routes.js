@@ -1,4 +1,5 @@
-import {diagnoseAdminAuth,adminReady} from "./admin-auth.js";
+import {diagnoseAdminAuth,adminReady,verifiedAdminEmail} from "./admin-auth.js";
+import {handleAdminScopelyExplorer,handleScopelyExplorerPage} from "./admin-scopely-explorer.js";
 import {eventPlannerAccessStatus} from "./event-planner-auth.js";
 import {handleAdminPlayerLinks} from "./player-identity-links.js";
 import {manageEventReference} from "./game-events-reference.js";
@@ -342,7 +343,7 @@ export async function handleAdmin(request,env,fetchImpl=fetch){
         "/admin/api/game-differential-dd9","/admin/api/game-dd9-a1-probe","/admin/api/game-dd9-expansion-probe","/admin/api/game-dd9-meta-probe",
         "/admin/api/alliance-season-ranks","/admin/api/guest-season-rank-backfill","/admin/api/player-extras",
          "/admin/api/player-campaign", "/admin/api/events-reference", "/admin/api/reward-infos-manual",
-         "/admin/api/player-links"].includes(endpoint)))
+         "/admin/api/player-links","/admin/api/scopely-explorer/read"].includes(endpoint)))
     return new Response("Method Not Allowed",{status:405});
   if(!adminReady(env))return new Response("Administration désactivée",{
     status:503,headers:{"Cache-Control":"no-store"}
@@ -358,10 +359,18 @@ export async function handleAdmin(request,env,fetchImpl=fetch){
     });
   }
   const pathname=new URL(request.url).pathname;
+  if(pathname==="/admin/scopely-explorer")return handleScopelyExplorerPage(request,env,fetchImpl);
+  if(pathname.startsWith("/admin/api/scopely-explorer/"))return handleAdminScopelyExplorer(request,env,fetchImpl);
   if(pathname==="/admin"||pathname==="/admin/"){
+    const ownerEmail=await verifiedAdminEmail(request,env,fetchImpl);
+    const explorerOwner=ownerEmail&&ownerEmail.toLowerCase()===String(env.PERSONAL_EVENT_LAB_ADMIN_EMAIL||"").trim().toLowerCase();
+    const explorerTile=explorerOwner
+      ? '<section id="scopely-explorer-entry"><h2>Explorateur des données Scopely</h2><p>Consultation et recherche dans les données API des joueurs</p><p><a href="/admin/scopely-explorer" role="button">Ouvrir l’explorateur</a></p></section>'
+      : "";
+    const base=html.replace("<main>","<main>"+explorerTile);
     const plannerEntry=await eventPlannerAccessStatus(request,env,fetchImpl)==="allowed"
-      ?html.replace("<main>","<main><section id=\"event-planner-entry\"><h2>Planificateur d’événements LoSP</h2><p>Analyse privée des événements avec les données de ton compte.</p><p><a href=\"/admin/events-planner\" role=\"button\">Planifier mes événements</a></p><p><a href=\"/admin/events-planner/diagnostics\">Diagnostics administrateur</a></p></section>")
-      :html;
+      ?base.replace("<main>",'<main><section id="event-planner-entry"><h2>Planificateur d’événements LoSP</h2><p>Analyse privée des événements avec les données de ton compte.</p><p><a href="/admin/events-planner" role="button">Planifier mes événements</a></p><p><a href="/admin/events-planner/diagnostics">Diagnostics administrateur</a></p></section>')
+      :base;
     return new Response(plannerEntry,{headers:{
       "Content-Type":"text/html; charset=utf-8",
       "Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",

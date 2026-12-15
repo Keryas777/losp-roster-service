@@ -11,6 +11,7 @@ export { PersonalEventProgressCache } from "./personal-event-progress.js";
 import {handlePersonalEventProgress} from "./personal-event-progress.js";
 import { buildPrivateCoverage } from "./alliance-coverage.js";
 import { handleAdmin } from "./admin-routes.js";
+import { handleScopelyExplorerConsent } from "./admin-scopely-explorer.js";
 import { prunePrivateRosterPilots } from "./private-roster-pilot.js";
 import { ROSTER_CRON, runRosterAutoTick } from "./automatic-roster-scheduler.js";
 import {runRosterRecoveryTick} from "./roster-auto-recovery.js";
@@ -86,6 +87,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
 
   const personalPlannerLogin=url.pathname==="/admin/login/planner";
   const plannerLogin=url.pathname==="/admin/login/captain";
+  const explorerConsentLogin=url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="scopely-explorer-consent";
   const oauthObservationLogin=url.pathname==="/admin/login/oauth-observation";
   if(plannerLogin&&url.searchParams.get("returnTo")!=="events-planner")
     return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});
@@ -97,6 +99,8 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
         status:403,headers:{"Cache-Control":"no-store"}});
   }
   const plannerReturn=personalPlannerLogin||plannerLogin||url.pathname==="/login/captain"&&url.searchParams.get("returnTo")==="events-planner";
+  if(explorerConsentLogin&&env?.CAPTAIN_SESSIONS_ENABLED!=="true")
+    return new Response("Le stockage de session personnel est indisponible",{status:503,headers:{"Cache-Control":"no-store"}});
   if(plannerReturn){
     const access=await eventPlannerAccessStatus(request,env,fetchImpl);
     if(access!=="allowed")return new Response(access==="disabled"?"Not Found":"Forbidden",{
@@ -104,7 +108,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   }
   const captainLogin=url.pathname==="/login/captain"||plannerLogin;
   const personalPlannerMode=personalPlannerLogin;
-  const forceCaptainConsent=plannerReturn&&url.searchParams.get("reauthorize")==="1";
+  const forceCaptainConsent=(plannerReturn||explorerConsentLogin)&&url.searchParams.get("reauthorize")==="1";
 
   if (captainLogin && env?.CAPTAIN_SESSIONS_ENABLED === "true" &&
       !captainConfigReady(env)) {
@@ -130,7 +134,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
     if(status.ok) {
       const previous=await status.json();
       if(previous.status==="connected"){
-        const redirect=Response.redirect(origin+(plannerReturn?"/admin/events-planner":"/captain"),302);
+        const redirect=Response.redirect(origin+(explorerConsentLogin?"/scopely-explorer-consent.html":plannerReturn?"/admin/events-planner":"/captain"),302);
         // Extend the sliding browser lease only when the Worker confirmed
         // the opaque session. No token is ever sent to the browser.
         const headers=new Headers(redirect.headers);
@@ -219,6 +223,7 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
   if (rosterViewerMode) headers.append("Set-Cookie", "__Host-losp_oauth_roster_viewer=" + state + "; " + attributes);
   if (captainMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain=" + state + "; " + attributes);
   if (plannerReturn&&!personalPlannerMode) headers.append("Set-Cookie", "__Host-losp_oauth_captain_return=" + state + "; " + attributes);
+  if (explorerConsentLogin) headers.append("Set-Cookie", "__Host-losp_oauth_explorer_return=" + state + "; " + attributes);
   if(personalPlannerMode){
     headers.append("Set-Cookie","__Host-losp_oauth_planner="+state+"; "+attributes);
     headers.append("Set-Cookie","__Host-losp_oauth_planner_return="+state+"; "+attributes);
@@ -614,6 +619,7 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    if(url.pathname==="/scopely-explorer/api/consent")return handleScopelyExplorerConsent(request,env);
     if(url.pathname==="/admin/personal-event-lab"||url.pathname.startsWith("/admin/personal-event-lab/"))return handlePersonalEventLab(request,env);
     if(url.pathname==="/captain/api/events")
       return handlePersonalEventProgress(request,env);

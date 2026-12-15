@@ -9,6 +9,7 @@
     {id:"rosters",label:"Rosters",targets:[
       "connected-alliance-directory","player-links-admin","check-coverage","roster-preflight",
       "roster-r2-refresh","arena-coverage-refresh","reward-info-manual-refresh"]},
+    {id:"scopely",label:"Explorateur Scopely",targets:["scopely-explorer-entry"]},
     {id:"archives",label:"Archives R2",targets:[
       "player-campaign-start","player-r2-load","game-archive-status","game-diff-diagnostic-refresh",
       "game-diff-comparison-start",
