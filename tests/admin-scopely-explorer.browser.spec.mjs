@@ -134,6 +134,8 @@ try{
   await page.getByRole("button",{name:"Ouvrir dans l’arborescence JSON"}).click();
   await page.waitForFunction(()=>[...document.querySelectorAll("#global-view details[data-json-path]")].some(el=>el.open));
   await page.waitForFunction(()=>document.querySelector("#global-view")?.textContent.includes("unmodeledField"));
+  await page.waitForFunction(()=>[...document.querySelectorAll("#global-view .json-value")].some(el=>el.textContent==="1234567"),
+    "the search result path must open the matching numeric value in the JSON tree");
   await page.locator("#global-view summary").filter({hasText:"unmodeledField: objet"}).click();
   await page.waitForFunction(()=>document.querySelector("#global-view")?.textContent.includes("futureMetric"));
   assert.match(await page.locator("#global-view").textContent(),/futureMetric/,

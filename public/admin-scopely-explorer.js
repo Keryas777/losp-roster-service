@@ -578,8 +578,14 @@ function showSearch(){
 function openSearchPath(match){
   $("[data-view='original']")?.click();const root=$("#global-view");const entry=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===match.ancestors[0]);
   if(!entry){$("#search-status").textContent="L’arborescence doit être développée manuellement pour cette réponse.";return;}
-  for(const path of match.ancestors){const detail=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===path);
-    if(detail){detail.open=true;detail.populate?.();}}
+  for(const path of match.ancestors){
+    // The global response wrapper and the JSON tree root share the same path.
+    // Open both in two passes so the tree root exists before following children.
+    for(let pass=0;pass<2;pass++){
+      const details=[...root.querySelectorAll("details[data-json-path]")].filter(el=>el.dataset.jsonPath===path);
+      for(const detail of details){detail.open=true;detail.populate?.();}
+    }
+  }
   const target=[...root.querySelectorAll("[data-json-path]")].find(el=>el.dataset.jsonPath===match.path);
   target?.scrollIntoView({behavior:"smooth",block:"center"});
 }
