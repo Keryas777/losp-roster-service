@@ -54,7 +54,11 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
       if(matches.length>=500)return;
     }
     if(Array.isArray(v)){
-      for(let i=0;i<v.length&&matches.length<500;i++)visit(v[i],pathKey(path,i),String(i),v,endpoint,meta,ancestors);
+      for(let i=0;i<v.length&&matches.length<500;i++){
+        const item=v[i],itemPath=pathKey(path,i);
+        const itemAncestors=item&&typeof item==="object"?[...ancestors,itemPath]:ancestors;
+        visit(item,itemPath,String(i),v,endpoint,meta,itemAncestors);
+      }
       return;
     }
     if(own(v)){
@@ -94,6 +98,13 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
   return {matches,total,truncated:matches.length>=500};
 }
 
+export function explorerLoadErrorMessage(error,phase="request"){
+  const status=Number(error?.status||0);
+  if(status===401)return "Authentification administrateur requise (HTTP 401). Vérifie ta session Cloudflare Access.";
+  if(status===403)return "Accès administrateur refusé (HTTP 403). Le contrôle d’accès a refusé la requête.";
+  if(phase==="render")return "Erreur JavaScript dans l’interface de l’explorateur (ce n’est pas un refus d’authentification) : "+(error?.message||"erreur inconnue");
+  return "Chargement impossible : "+(error?.message||"erreur inconnue")+". Vérifie ta connexion administrateur.";
+}
 export {normalizeNumericInput,searchExplorer,pathKey};
 if(typeof window!=="undefined")window.ScopelyExplorerInternals={normalizeNumericInput,searchExplorer};
 
@@ -168,20 +179,24 @@ function renderRoute(route,container){
   check.setAttribute("aria-label","Sélectionner "+route.label);
   const title=node("strong",route.label,top);title.className="endpoint-label";
   node("code",route.path,card,"route-path");
-  const scope=scopeStatus(route);const status=route.available?scope.label:
+  const routeMode=typeof route?.mode==="string"?route.mode:"";
+  const hasDynamicPath=typeof route?.path==="string"&&route.path.includes("{");
+  const modeMissing=hasDynamicPath&&!routeMode;
+  const scope=scopeStatus(route);const status=modeMissing?"bloqué : mode de route indisponible":
+    route.available?scope.label:
     route.availabilityReason==="route-only-in-manual-not-confirmed-by-current-openapi"?
       "bloqué : route du manuel absente de l’OpenAPI actuel; autorisation à confirmer":
       "bloqué : autorisation du joueur cible ou relation non vérifiable";
-  node("p",status,card,"endpoint-access "+(route.available&&scope.ok?"available":"unavailable"));
+  node("p",status,card,"endpoint-access "+(route.available&&scope.ok&&!modeMissing?"available":"unavailable"));
   if(route.validationEndpoint)node("p","Vérification préalable : GET "+route.validationEndpoint+
     " (1 requête supplémentaire).",card,"small-note");
   if(route.refreshPolicy)node("p",route.refreshPolicy,card,"small-note");
   if(route.source!=="openapi-beta-0.2.1")node("p","Route citée dans le manuel du 5 novembre 2026, mais absente de l’OpenAPI Scopely actuel; aucun appel ne sera émis tant que le chemin et son autorisation ne sont pas confirmés.",card,"small-note");
   if(route.id==="personal-inventory")node("p","Sans itemType = tous les types documentés. Les filtres sont facultatifs.",card,"small-note");
-  if(!route.available||!scope.ok)check.disabled=true;
+  if(!route.available||!scope.ok||modeMissing)check.disabled=true;
   const params=node("div",null,card,"param-grid");
   for(const key of route.params)if(!["page","perPage"].includes(key))inputForParam(route,key,params);
-  if(route.path.includes("{")&&!route.mode.startsWith("history-")&&route.mode!=="current-alliance"){
+  if(hasDynamicPath&&!routeMode.startsWith("history-")&&routeMode!=="current-alliance"){
     const targetName=route.path.match(/\{([^}]+)\}/)?.[1]||"targetId";
     const target=node("label",null,params,"param-field");node("span",targetName+" (identifiant issu d’une réponse autorisée)",target);
     const select=node("select",null,target);select.dataset.target="true";
@@ -263,6 +278,7 @@ function renderPlayerDetails(){
 }
 async function loadPlayers(){
   $("#load-players").disabled=true;$("#player-status").textContent="Chargement du répertoire et des consentements actifs…";
+  let phase="request";
   try{
     const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];
     let cursor=null,pages=0,accounts=[],identifiedPlayers=[],identitiesComplete=true,currentSession=null;
@@ -274,8 +290,8 @@ async function loadPlayers(){
       identitiesComplete=batch.identitiesComplete===true;cursor=batch.nextCursor||null;pages++;
     }while(cursor&&pages<20);
     state.accounts=accounts;state.identifiedPlayers=identifiedPlayers;state.currentSession=currentSession;state.loadedPlayers=true;
-    renderCatalog();renderPlayers();$("#player-status").textContent+=identitiesComplete?"":" Le répertoire public n’a pas pu être vérifié complètement.";
-  }catch(error){$("#player-status").textContent=`Chargement impossible : ${error.message}. Vérifie ta connexion administrateur.`;}
+    phase="render";renderCatalog();renderPlayers();$("#player-status").textContent+=identitiesComplete?"":" Le répertoire public n’a pas pu être vérifié complètement.";
+  }catch(error){$("#player-status").textContent=explorerLoadErrorMessage(error,phase);}
   finally{$("#load-players").disabled=false;}
 }
 function clearResults(){
@@ -532,12 +548,13 @@ function renderGlobal(){
     details.dataset.jsonPath="$["+JSON.stringify(variant)+"]";
     node("summary",`${variant} · ${entry.source==="cache"?"cache":"API"} · ${entry.category}`,details);
     const content=node("div",null,details,"global-endpoint-content");
-    details.addEventListener("toggle",()=>{
-      if(!details.open||details.dataset.loaded)return;details.dataset.loaded="true";
+    details.populate=()=>{
+      if(details.dataset.loaded)return;details.dataset.loaded="true";
       const value=state.view==="original"?originalView(entry):state.view==="normalized"?normalizedView(entry):comparisonView(entry);
       if(state.view==="original"&&entry.source==="live")tableView(value,id,content);
       treeNode("Réponse",value,"$["+JSON.stringify(variant)+"]",content);
-    });
+    };
+    details.addEventListener("toggle",()=>{if(details.open)details.populate();});
   }
 }
 function showSearch(){
@@ -561,8 +578,14 @@ function showSearch(){
 function openSearchPath(match){
   $("[data-view='original']")?.click();const root=$("#global-view");const entry=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===match.ancestors[0]);
   if(!entry){$("#search-status").textContent="L’arborescence doit être développée manuellement pour cette réponse.";return;}
-  for(const path of match.ancestors){const detail=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===path);
-    if(detail){detail.open=true;detail.populate?.();}}
+  for(const path of match.ancestors){
+    // The global response wrapper and the JSON tree root share the same path.
+    // Open both in two passes so the tree root exists before following children.
+    for(let pass=0;pass<2;pass++){
+      const details=[...root.querySelectorAll("details[data-json-path]")].filter(el=>el.dataset.jsonPath===path);
+      for(const detail of details){detail.open=true;detail.populate?.();}
+    }
+  }
   const target=[...root.querySelectorAll("[data-json-path]")].find(el=>el.dataset.jsonPath===match.path);
   target?.scrollIntoView({behavior:"smooth",block:"center"});
 }
@@ -580,8 +603,8 @@ function bind(){
     state.view=button.dataset.view;for(const item of document.querySelectorAll("[data-view]"))item.classList.toggle("active",item===button);renderGlobal();});
 }
 async function init(){
-  bind();try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];renderCatalog();}
-  catch(error){$("#campaign-status").textContent="Le catalogue ne peut pas être chargé : "+error.message;}
+  bind();let phase="request";try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];phase="render";renderCatalog();}
+  catch(error){$("#campaign-status").textContent=explorerLoadErrorMessage(error,phase);}
   window.addEventListener("pagehide",()=>{state.controller?.abort();state.results.clear();clearInterval(state.pollTimer);});
 }
 if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();

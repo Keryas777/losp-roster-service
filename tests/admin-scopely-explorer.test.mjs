@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {SCOPELY_PLAYER_ENDPOINTS,redactScopelySecrets,handleAdminScopelyExplorer,
-  handleScopelyExplorerConsent} from "../src/admin-scopely-explorer.js";
+  handleScopelyExplorerConsent,publicExplorerCatalog,publicRoute} from "../src/admin-scopely-explorer.js";
 import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
 import {listIdentifiedPlayerDirectory} from "../src/player-identity-links.js";
 import {CaptainRefreshCoordinator} from "../src/captain-refresh-coordinator.js";
-import {normalizeNumericInput,searchExplorer} from "../public/admin-scopely-explorer.js";
+import {normalizeNumericInput,searchExplorer,explorerLoadErrorMessage} from "../public/admin-scopely-explorer.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER="owner@example.test";
@@ -69,7 +69,7 @@ async function authFixture(){
   return {env,objects,calls,fetchImpl,request,addConsent,jwk,domain,offerWindows,coordinatorActions};
 }
 
-test("catalogue covers every current OpenAPI player GET route and all inventory types without a required filter",async()=>{
+test("catalogue covers every current OpenAPI player GET route, serializes route modes, and fails closed on missing modes",async()=>{
   const expected=[
     "/player/v1/events","/player/v1/events/{eventId}","/player/v1/card",
     "/player/v1/card/member/{memberId}","/player/v1/card/applicant/{applicantId}",
@@ -86,19 +86,40 @@ test("catalogue covers every current OpenAPI player GET route and all inventory 
   ];
   const official=SCOPELY_PLAYER_ENDPOINTS.filter(route=>route.source!=="manuel-2026-11-05").map(route=>route.path).sort();
   assert.deepEqual(official,[...expected].sort());
+  const serialized=publicExplorerCatalog();
+  assert.equal(serialized.endpoints.length,SCOPELY_PLAYER_ENDPOINTS.length);
+  assert.equal(serialized.endpoints.filter(route=>route.source==="openapi-beta-0.2.1").length,26);
+  assert.ok(serialized.endpoints.filter(route=>route.path.includes("{")).every(route=>route.mode),
+    "the server serializer must transmit authorization modes for every dynamic route");
+  const exposedWithoutMode=publicRoute({id:"unclassified",label:"Unclassified",category:"Test",
+    path:"/player/v1/test/{id}",scope:null,params:[]});
+  assert.equal(exposedWithoutMode.mode,"");
+  assert.equal(exposedWithoutMode.available,false,"unknown modes must remain blocked");
+  assert.equal(exposedWithoutMode.availabilityReason,"route-mode-unavailable");
   assert.ok(SCOPELY_PLAYER_ENDPOINTS.some(route=>route.path==="/player/v1/alliance/history/{allianceHistoryMode}"));
   const inventory=SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="personal-inventory");
   assert.deepEqual(inventory.params.includes("itemType"),true);
   assert.equal(inventory.scope,"m3p.f.pr.inv");
   const fixture=await authFixture();
   const catalog=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/catalog"),fixture.env,fixture.fetchImpl);
-  const exposed=(await catalog.json()).endpoints.find(route=>route.id==="personal-inventory");
+  const catalogBody=await catalog.json();
+  const exposed=catalogBody.endpoints.find(route=>route.id==="personal-inventory");
   assert.deepEqual(exposed.parameterOptions.itemType,[null,"GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]);
+  assert.equal(exposed.mode,"self","the authenticated catalog endpoint must serialize the mode field");
+  const liveDynamic=catalogBody.endpoints.find(route=>route.id==="personal-event");
+  assert.equal(liveDynamic.mode,"event-detail");
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-members").params,[]);
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="alliance-applications").params,[]);
   assert.deepEqual(SCOPELY_PLAYER_ENDPOINTS.find(route=>route.id==="player-card").params,[]);
   assert.equal(SCOPELY_PLAYER_ENDPOINTS.filter(route=>route.source==="manuel-2026-11-05").length>0,true);
   assert.equal(SCOPELY_PLAYER_ENDPOINTS.some(route=>/auth\/consents|promocode|alliance\/action|alliance\/invite/.test(route.path)),false);
+});
+
+test("browser load errors distinguish JavaScript rendering failures from authentication refusals",()=>{
+  assert.match(explorerLoadErrorMessage(new TypeError("cannot render route"),"render"),/Erreur JavaScript/);
+  assert.match(explorerLoadErrorMessage(Object.assign(new Error("owner-only"),{status:403})),
+    /Accès administrateur refusé \(HTTP 403\)/);
+  assert.doesNotMatch(explorerLoadErrorMessage(Object.assign(new Error("owner-only"),{status:403})),/Erreur JavaScript/);
 });
 
 test("manual-only and other-player private routes are visible but blocked from live requests",async()=>{
@@ -137,6 +158,8 @@ test("cross-endpoint search parses French numbers and finds nested exact, approx
   assert.equal(searchExplorer(responses,{mode:"item",value:"SC"}).matches.filter(row=>row.value==="SC").length,2);
   const nested=searchExplorer(responses,{mode:"exact",value:"1 234 567,5"}).matches[0];
   assert.match(nested.path,/pages\[0\].payload.data\[0\].quantity$/);assert.ok(nested.parentContext);
+  assert.ok(nested.ancestors.includes('$["inventory"].pages[0].payload.data[0]'),
+    "the array element path must be opened for direct JSON navigation");
 });
 
 test("direct access without Cloudflare Access is rejected before player resolution",async()=>{
