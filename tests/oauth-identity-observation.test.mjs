@@ -414,3 +414,14 @@ test("only a fresh, valid aggregate refresh observation can be retained",()=>{
   assert.equal(preserveFreshOAuthRefreshObservation({...data,status:"unavailable"},now),null);
   assert.equal(preserveFreshOAuthRefreshObservation({...data,successfulRefreshes:0},now),null);
 });
+
+test("subject evidence is emitted only after full signature and claim verification",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),seen=[];
+  const fetchImpl=oidcFetch([jwk]);
+  await verifyIdToken(signedToken(pair,{now}),"client-test",{fetchImpl,now,
+    onVerified:identity=>seen.push(identity)});
+  assert.equal(seen.length,1);
+  await verifyIdToken(signedToken(pair,{now,claims:{aud:"wrong-client"}}),"client-test",
+    {fetchImpl,now,onVerified:identity=>seen.push(identity)});
+  assert.equal(seen.length,1);
+});
