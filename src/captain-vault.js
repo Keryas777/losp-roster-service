@@ -99,4 +99,8 @@ export async function getCaptainRecord(bucket,secret,key,now=Date.now()) {
 export async function deleteCaptainRecord(bucket,key) {
   if(!validDurableGrantKey(key) || !bucket?.delete)throw Error("Invalid captain storage");
   await bucket.delete(key);
+  // Remove only the evidence belonging to this revoked grant.
+  if(validDurableGrantKey(key))try{
+    await bucket.delete("oauth-account-links/v1/sessions/"+key.slice(CAPTAIN_PREFIX.length)+".json");
+  }catch{}
 }

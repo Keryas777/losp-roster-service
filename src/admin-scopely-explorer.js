@@ -350,6 +350,24 @@ async function boundRosterArchive(env,index,now){
     !Array.isArray(roster.characters))return null;
   return roster;
 }
+async function partialInventorySummary(bucket,hash,now){
+  // Metadata only. The full run is inspected when the owner opens it.
+  try{
+    const prefix=`roster-batches/v1/player-extras/${hash}/personal-inventory/self/`;
+    const list=await bucket.list({prefix,limit:1000});
+    const first=(list.objects||[]).filter(o=>
+      /^[a-f0-9-]{36}\/page-1\.json$/.test(o.key.slice(prefix.length)))
+      .sort((a,b)=>(Date.parse(b.uploaded||"")||0)-(Date.parse(a.uploaded||"")||0))[0];
+    if(!first)return null;
+    const record=await readJsonObject(bucket,first.key);
+    const at=Date.parse(record?.capturedAt||""),expiry=Date.parse(record?.expiresAt||"");
+    if(record?.version!==1||record.resource!=="personal-inventory"||
+      record.scope!=="m3p.f.pr.inv"||!Number.isFinite(at)||at>now||
+      !Number.isFinite(expiry)||expiry<=now||expiry-at>7*86400000+1000)return null;
+    return {capturedAt:record.capturedAt,count:null,complete:false,
+      source:"pages personnelles R2 sans manifeste complet"};
+  }catch{return null;}
+}
 async function archiveSummary(env,key,now){
   const locator=sessionLocator(key);
   if(locator?.type!=="captain")return {lastRetrievedAt:null,playerName:null,allianceName:null};
@@ -373,6 +391,13 @@ async function archiveSummary(env,key,now){
       if(!last||time>Date.parse(last))last=manifest.capturedAt;
     }
   }
+  if(!availability["personal-inventory"]){
+    const partial=await partialInventorySummary(env.CAPTAIN_BUCKET,hash,now);
+    if(partial){
+      availability["personal-inventory"]=partial;
+      if(!last||Date.parse(partial.capturedAt)>Date.parse(last))last=partial.capturedAt;
+    }
+  }
   return {lastRetrievedAt:last,availability,playerName:roster?.playerName||bound?.name||null,
     allianceName:roster?.allianceName||(alliance?.version===1&&typeof alliance.name==="string"&&
       Date.parse(alliance.observedAt)>now-7*86400000?alliance.name:null)};
@@ -386,6 +411,10 @@ async function listPlayers(request,env,now,offset){
     if(!playerRef)continue;
     const locator=sessionLocator(key);
     const record=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,now);
+    const evidence=await readJsonObject(env.CAPTAIN_BUCKET,
+      "oauth-account-links/v1/sessions/"+key.slice(CAPTAIN_PREFIX.length)+".json");
+    const subjectGroup=evidence?.version===1&&evidence.evidence==="validated-oidc-issuer-subject"&&
+      /^[a-f0-9]{64}$/.test(evidence.subjectTag||"")?evidence.subjectTag:null;
     const consent=await resolveConsentOnly(env,playerRef,now);
     const archive=await archiveSummary(env,key,now);
     const revoked=await explorerRevoked(env,key);
@@ -404,7 +433,7 @@ async function listPlayers(request,env,now,offset){
       !!consent||self||!!archiveScope(id)&&hasScope(record.scope,archiveScope(id)))):{};
     const lastVisible=Object.values(visibleArchives).map(x=>x.capturedAt)
       .filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
-    accounts.push({playerRef,name:archive.playerName||consent?.record.playerName||null,
+    accounts.push({playerRef,subjectGroup,msfIdentityStatus:"unverified",name:archive.playerName||consent?.record.playerName||null,
       alliance:archive.allianceName||consent?.record.allianceName||null,
       oauthStatus,explorerConsentStatus:consent?"active":"not-authorized",
       status:!record?"session-unavailable":!consent&&!self?(archiveAccess?"archive-only":"consent-required"):
@@ -724,6 +753,12 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
       const record=JSON.parse(await object.text());
       if(record?.version!==1||record.resource!==archiveResource||record.scope!==archiveScope(archiveResource)||record.capturedAt!==manifest.capturedAt||
         !isObject(record.providerResponse))return null;
+      if(page.sha256){
+        const bytes=new TextEncoder().encode(JSON.stringify(record.providerResponse));
+        const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const hash=[...digest].map(b=>b.toString(16).padStart(2,"0")).join("");
+        if(hash!==page.sha256)return null;
+      }
       const redactedPaths=[],payload=redactScopelySecrets(record.providerResponse,"$",redactedPaths);
       const bytes=new TextEncoder().encode(JSON.stringify(payload)).length;totalBytes+=bytes;
       if(totalBytes>5_000_000)return null;
@@ -734,7 +769,79 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
       endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
       pageCount:manifest.pages.length,totalAnnounced:manifest.total??null,
       bytes:totalBytes,provenance:"private-r2-player-extras",complete:manifest.complete===true,
+      collectionMetrics:manifest.metrics||null,
       nextArchivePage:start+pages.length<=manifest.pages.length?start+pages.length:null,pages};
+  }catch{return null;}
+}
+// Legacy interrupted runs have no latest.json. Inspect only the selected
+// account's prefix, and never combine pages from different run IDs.
+export async function partialArchive(bucket,hash,resource,now,start=1,requestedRun=null){
+  const prefix=`roster-batches/v1/player-extras/${hash}/${resource}/self/`;
+  if(requestedRun&&!/^[-a-f0-9]{36}$/.test(requestedRun))return null;
+  try{
+    let cursor,scanned=0;const runs=new Map();
+    do{
+      const listing=await bucket.list({prefix,limit:1000,...(cursor?{cursor}:{})});
+      for(const item of listing.objects||[]){
+        if(++scanned>20000)return null;
+        const m=/^([a-f0-9-]{36})\/page-([1-9]\d*)\.json$/.exec(item.key.slice(prefix.length));
+        if(!m||requestedRun&&m[1]!==requestedRun)continue;
+        if(!runs.has(m[1]))runs.set(m[1],[]);
+        runs.get(m[1]).push({key:item.key,page:Number(m[2]),uploaded:Date.parse(item.uploaded||"")||0});
+      }
+      if(!listing.truncated)break;
+      if(!listing.cursor||listing.cursor===cursor)return null;
+      cursor=listing.cursor;
+    }while(true);
+    // Inspect the newest candidate runs, using capturedAt as the authority.
+    let chosen=null;
+    for(const [run,items] of [...runs].sort((a,b)=>
+      Math.max(...b[1].map(x=>x.uploaded))-Math.max(...a[1].map(x=>x.uploaded))).slice(0,20)){
+      const first=items.find(x=>x.page===1);if(!first)continue;
+      const obj=await bucket.get(first.key);if(!obj)continue;
+      const rec=JSON.parse(await obj.text());
+      const at=Date.parse(rec?.capturedAt||""),expiry=Date.parse(rec?.expiresAt||"");
+      if(rec?.version!==1||rec.resource!==resource||rec.scope!==archiveScope(resource)||
+        !Number.isFinite(at)||at>now||!Number.isFinite(expiry)||expiry<=now||
+        expiry-at>7*86400000+1000)continue;
+      if(!chosen||at>chosen.at)chosen={run,items,rec,at};
+    }
+    if(!chosen)return null;
+    const entries=chosen.items.sort((a,b)=>a.page-b.page);
+    const valid=[],all=entries.map(x=>x.page);
+    const announced=Number.isSafeInteger(chosen.rec.providerResponse?.meta?.perTotal)&&
+      chosen.rec.providerResponse.meta.perTotal>=0?chosen.rec.providerResponse.meta.perTotal:null;
+    // Legacy runs have no per-page manifest. Read at most two requested
+    // payloads; do not claim an exact row count without inspecting every page.
+    let inspectedRows=0,inspectedPages=0;
+    for(const item of entries.length<=8?entries:entries.filter(x=>x.page>=start).slice(0,2)){
+      const obj=await bucket.get(item.key);if(!obj)continue;
+      const rec=JSON.parse(await obj.text()),meta=rec?.providerResponse?.meta;
+      if(rec?.version!==1||rec.resource!==resource||rec.scope!==archiveScope(resource)||
+        rec.capturedAt!==chosen.rec.capturedAt||rec.expiresAt!==chosen.rec.expiresAt||
+        !Array.isArray(rec.providerResponse?.data)||!meta||
+        meta.page!==undefined&&meta.page!==item.page||
+        chosen.rec.providerResponse?.meta?.asOf&&meta.asOf&&
+          chosen.rec.providerResponse.meta.asOf!==meta.asOf||
+        announced!==null&&meta.perTotal!==undefined&&announced!==meta.perTotal)continue;
+      inspectedRows+=rec.providerResponse.data.length;inspectedPages++;
+      if(item.page>=start&&valid.length<2){
+        const redactedPaths=[],payload=redactScopelySecrets(rec.providerResponse,"$",redactedPaths);
+        valid.push({page:item.page,httpStatus:rec.httpStatus||null,receivedAt:rec.capturedAt,
+          endpoint:rec.endpoint,payload,redactedFields:redactedPaths});
+      }
+    }
+    const total=inspectedPages===all.length?inspectedRows:null;
+    if(!all.length)return null;
+    const next=valid.length?all.find(n=>n>valid[valid.length-1].page):null;
+    return {status:"cached",representation:"original-archive",originalAvailable:true,
+      runId:chosen.run,endpoint:valid[0]?.endpoint||null,retrievedAt:chosen.rec.capturedAt,
+      rowCount:total,pageCount:all.length,totalAnnounced:announced,
+      expectedPages:announced===null?null:Math.ceil(announced/100),
+      percentage:announced>0&&total!==null?Math.min(100,100*total/announced):null,
+      complete:false,completeness:"partial",completenessReason:"legacy-run-without-complete-manifest",
+      provenance:"private-r2-partial-run",bytes:new TextEncoder().encode(JSON.stringify(valid)).length,
+      nextArchivePage:next||null,pages:valid};
   }catch{return null;}
 }
 async function personalRosterArchive(env,key,now){
@@ -768,13 +875,17 @@ async function personalRosterArchive(env,key,now){
     provenance:"private-r2-connected-personal-roster",retrievedAt:roster.capturedAt,
     rowCount:roster.characters.length,complete:true,data:redactScopelySecrets(roster.characters)};
 }
-async function cachedData(env,account,route,now,start=1){
+async function cachedData(env,account,route,now,start=1,run=null){
   const archiveMap={"personal-inventory":"personal-inventory","personal-wishlist":"personal-wishlist",
     "personal-squads":"personal-squads","personal-events":"personal-events"};
   const locator=sessionLocator(account.key),hash=locator?.hash,sources=[];
   if(locator?.type==="captain"&&hash&&archiveMap[route.id]){
     const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start);
-    if(raw)sources.push(raw);
+    if(raw&&!run)sources.push(raw);
+    if(!sources.length&&route.id==="personal-inventory"){
+      const partial=await partialArchive(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,run);
+      if(partial)sources.push(partial);
+    }
   }
   if(account.authorization!=="existing-archive-admin"&&route.id==="personal-roster"&&locator?.type==="captain"){
     const raw=await personalRosterArchive(env,account.key,now);
@@ -968,7 +1079,9 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
       return fail(403,"scope-insufficient",{requiredScope:route.scope});
     const page=url.searchParams.get("archivePage")||"1";
     if(!/^\d{1,5}$/.test(page)||Number(page)<1)return fail(400,"invalid-archive-page");
-    const response=await cachedData(env,{...auth,...grant},route,now,Number(page));
+    const run=url.searchParams.get("archiveRun");
+    if(run&&!/^[-a-f0-9]{36}$/.test(run))return fail(400,"invalid-archive-run");
+    const response=await cachedData(env,{...auth,...grant},route,now,Number(page),run);
     const stillStored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,Date.now());
     if(!await cacheAuthorizationStillValid(request,env,auth,Date.now())||!stillStored||
       route.scope&&!route.scope.split("|").some(scope=>hasScope(stillStored.scope,scope)))

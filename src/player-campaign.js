@@ -24,7 +24,8 @@ const FAMILIES=Object.freeze(["personal-squads","personal-inventory",
 const MAX_SESSIONS=100,MAX_MEMBERS=100;
 // Only the per-execution Free-tier fetch budget is a hard stop.
 // The daily counter is telemetry, not an undocumented Scopely quota.
-const PER_TICK_BUDGET=10;
+// The collector reserves the remaining Free subrequests for R2 and locks.
+const PER_TICK_BUDGET=26;
 
 const AGE=7*86400000,COOLDOWN=10*60000;
 const AUTO_INTERVAL=24*3600000;
@@ -213,7 +214,8 @@ async function collect(req,env,fetchImpl,now){
   }),env,fetchImpl,now,{trigger:"automatic-campaign"});
   let body=null;
   try{body=await r.json();}catch{}
-  return {ok:r.ok,status:body?.status||null,error:body?.error||null,http:r.status};
+  return {ok:r.ok,status:body?.status||null,error:body?.error||null,http:r.status,
+    retryAfterSeconds:body?.retryAfterSeconds??null};
 }
 async function sharedMembers(sid,env,fetchImpl){
   const token=await tokenForKey(env,CAPTAIN_PREFIX+sid);
@@ -430,14 +432,22 @@ export async function runPlayerCampaignTick(env,fetchImpl=fetch,now=Date.now()){
       const archiveStarted=Date.now();
       const result=await collect({session:sid,resource:family},env,limitedFetch,now);
       playerArchivePerf(s,now,Date.now()-archiveStarted);
-      if(result.ok&&["archived","recent-capture"].includes(result.status)){
+      if(result.ok&&result.status==="in-progress"){
+        s.nextAttemptAt=new Date(now+60000).toISOString();
+      }else if(result.ok&&["archived","recent-capture"].includes(result.status)){
         s.saved+=Number(result.status==="archived");
         s.alreadyPresent+=Number(result.status==="recent-capture");
         move(s);
       }else if(["not-authorized","not-found"].includes(result.error)){
         s.skipped++;move(s);
-      }else fail(s,result.error||result.status||"unknown",now,
-        result.http===429||result.error==="rate-limited");
+      }else{
+        fail(s,result.error||result.status||"unknown",now,
+          result.http===429||result.error==="rate-limited");
+        if(result.http===429&&Number.isSafeInteger(result.retryAfterSeconds)&&
+          result.retryAfterSeconds>0&&s.nextAttemptAt)
+          s.nextAttemptAt=new Date(Math.max(Date.parse(s.nextAttemptAt),
+            now+result.retryAfterSeconds*1000)).toISOString();
+      }
       await save(bucket,s,now);return {status:result.status||result.error||"failed"};
     }
     if(s.members===null){

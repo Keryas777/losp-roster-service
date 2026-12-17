@@ -414,3 +414,24 @@ test("only a fresh, valid aggregate refresh observation can be retained",()=>{
   assert.equal(preserveFreshOAuthRefreshObservation({...data,status:"unavailable"},now),null);
   assert.equal(preserveFreshOAuthRefreshObservation({...data,successfulRefreshes:0},now),null);
 });
+
+test("subject evidence is emitted only after full signature and claim verification",async()=>{
+  const {pair,jwk}=oidcPair(),now=Date.now(),seen=[];
+  const fetchImpl=oidcFetch([jwk]);
+  await verifyIdToken(signedToken(pair,{now}),"client-test",{fetchImpl,now,
+    onVerified:identity=>seen.push(identity)});
+  assert.equal(seen.length,1);
+  await verifyIdToken(signedToken(pair,{now,claims:{aud:"wrong-client"}}),"client-test",
+    {fetchImpl,now,onVerified:identity=>seen.push(identity)});
+  assert.equal(seen.length,1);
+});
+
+test("verified subject tags are stable and purpose-separated without exposing the subject",async()=>{
+  const {accountLinkTag}=await import("../src/account-link-provenance.js");
+  const secret="ab".repeat(32),identity=JSON.stringify(["issuer","subject"]);
+  const a=await accountLinkTag(secret,"oauth-subject-v1",identity);
+  assert.match(a,/^[a-f0-9]{64}$/);
+  assert.equal(a,await accountLinkTag(secret,"oauth-subject-v1",identity));
+  assert.notEqual(a,await accountLinkTag(secret,"oauth-subject-v1",JSON.stringify(["issuer","other"])));
+  assert.notEqual(a,await accountLinkTag(secret,"collector-session",identity));
+});

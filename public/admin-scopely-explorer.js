@@ -244,8 +244,10 @@ function setActions(cache=false,live=false){
 }
 function renderPlayers(){
   const select=$("#player-select"),filter=$("#player-filter");select.replaceChildren();
+  const subjectNumbers=new Map();
+  for(const a of state.accounts)if(a.subjectGroup&&!subjectNumbers.has(a.subjectGroup))subjectNumbers.set(a.subjectGroup,subjectNumbers.size+1);
   state.optionRows=state.accounts.map((account,index)=>({kind:"account",value:"account:"+account.playerRef,
-    label:(account.name||"Compte Scopely "+(index+1))+" — "+(account.alliance||"Alliance inconnue"),
+    label:(account.name||"Compte Scopely "+(index+1))+" — "+(account.alliance||"Alliance inconnue")+(account.subjectGroup?" · identité Scopely "+subjectNumbers.get(account.subjectGroup):""),
     search:[account.name,account.alliance].join(" "),account}));
   function fill(){
     const query=filter.value.trim().toLocaleLowerCase("fr"),selected=select.value;select.replaceChildren();
@@ -370,6 +372,7 @@ function renderEndpointMeta(route,data){
       "Archive R2 d’origine consultée; aucun appel Scopely n’a été déclenché.",details);
       node("p",`Source ${source.endpoint||route.path}; récupéré ${source.retrievedAt||source.receivedAt||"date inconnue"}; pages ${source.pageCount??source.pages?.length??"inconnues"}; total annoncé ${source.totalAnnounced??"inconnu"}; complétude ${source.complete===true?"confirmée":"non confirmée"}.`,details);
       node("p",`Provenance ${source.provenance||"cache personnel"} · ${source.rowCount??"—"} lignes · ${source.bytes??"—"} octets chargés.`,details,"small-note");
+      if(source.completeness==="partial")node("p",`Archive partielle · ${source.pageCount} pages disponibles / ${source.expectedPages??"?"} attendues · ${source.percentage?.toFixed(1)??"?"} % · ${source.completenessReason}`,details,"unavailable");
       if(source.nextArchivePage){
         const more=node("button",`Charger les pages R2 suivantes (à partir de ${source.nextArchivePage})`,details,"secondary");
         more.addEventListener("click",()=>runRoutes([route],"cache",true));
@@ -409,6 +412,7 @@ async function runRoutes(routes,source,continueArchive=false){
       }
       const key=routeQueryKey(route,fields.params,fields.targetId,fields.allianceHistoryMode,fields.historyId)+($("#single-page").checked?"|one":"|all");
       const prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
+      const archiveRun=continueArchive?prior?.data?.sources?.find(item=>item.nextArchivePage)?.runId:null;
       const archivePage=continueArchive&&source==="cache"?
         prior?.data?.sources?.find(item=>item.nextArchivePage)?.nextArchivePage||1:1;
       if(source==="live"&&!force&&prior?.data?.complete===true){
@@ -419,7 +423,7 @@ async function runRoutes(routes,source,continueArchive=false){
       try{
         let data;
         if(source==="cache"){
-          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}`,{signal:campaign.controller.signal});
+          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}${archiveRun?"&archiveRun="+encodeURIComponent(archiveRun):""}`,{signal:campaign.controller.signal});
         }else{
           data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
             body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
@@ -439,7 +443,7 @@ async function runRoutes(routes,source,continueArchive=false){
         if(source==="cache"&&continueArchive&&archivePage>1&&prior?.data?.sources&&data.sources){
           const previous=prior.data.sources;
           merged={...data,sources:data.sources.map(current=>{
-            const old=previous.find(item=>item.provenance===current.provenance&&item.representation===current.representation);
+            const old=previous.find(item=>item.provenance===current.provenance&&item.representation===current.representation&&item.runId===current.runId);
             return old&&Array.isArray(old.pages)&&Array.isArray(current.pages)?
               {...current,pages:[...old.pages,...current.pages],bytes:(old.bytes||0)+(current.bytes||0)}:current;
           })};

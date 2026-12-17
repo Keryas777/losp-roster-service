@@ -4,6 +4,13 @@ on:
   pull_request:
     paths:
       - "src/event-planner-*.js"
+      - "src/player-extras-archive.js"
+      - "src/player-campaign.js"
+      - "src/account-link-provenance.js"
+      - "src/oauth-identity-observation.js"
+      - "tests/player-extras-archive.test.mjs"
+      - "tests/player-campaign.test.mjs"
+      - "tests/oauth-identity-observation.test.mjs"
       - "src/admin-auth.js"
       - "src/admin-routes.js"
       - "src/admin-scopely-explorer.js"
@@ -62,3 +69,6 @@ jobs:
           tests/callback.test.mjs
           tests/roster-collector.test.mjs
           tests/admin-scopely-explorer.test.mjs
+          tests/player-extras-archive.test.mjs
+          tests/player-campaign.test.mjs
+          tests/oauth-identity-observation.test.mjs
