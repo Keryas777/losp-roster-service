@@ -275,13 +275,18 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now
   for(const {feeder,analysis} of series){
     if(!analysis?.supported||Number(feeder?.startTime)>now||!(Number(feeder?.endTime)>now))continue;
     const raw=feeder.milestone?.scoring?.cappedScorings||[];
+    const rewardTierCounts=new Map();
+    for(const line of raw)if(finiteNonNegative(line?.rewardTier))
+      rewardTierCounts.set(line.rewardTier,(rewardTierCounts.get(line.rewardTier)||0)+1);
     const indexMap=new Map();
     for(const action of analysis.actions||[]){
       const line=raw[action.index],rewardTier=finiteNonNegative(line?.rewardTier)?line.rewardTier-1:null;
       const reward=rewardTier===null?null:splitCommandCenterRewards(tiersById[feeder.id]?.[String(rewardTier)]);
       const index=actions.length;
       indexMap.set(action.index,index);
-      actions.push({...action,index,phasePoints:reward?.points??null,period:commandCenterPeriod(feeder),
+      // Plusieurs lignes peuvent référencer le même palier. Sans preuve du
+      // seuil commun atteint, aucune ne reçoit seule la totalité du gain.
+      actions.push({...action,index,phasePoints:rewardTierCounts.get(line?.rewardTier)===1?reward?.points??null:null,period:commandCenterPeriod(feeder),
         deadline:feeder.endTime,seriesId:String(feeder.id)});
     }
     for(const group of analysis.groups||[]){

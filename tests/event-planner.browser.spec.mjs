@@ -392,6 +392,7 @@ try{
   await panel.getByText("Événement Bêta",{exact:true}).first().waitFor();
   await panel.getByText("Ressources totales nécessaires",{exact:true}).waitFor();
   assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
+  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources totales nécessaires",{exact:true}).click();
   assert.ok(await panel.getByText(/1 · Composant d’équipement/).count()>0,"the shared cost is charged once");
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));

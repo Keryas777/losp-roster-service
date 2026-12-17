@@ -1185,8 +1185,8 @@ function compactActions(parent,analysis,{phase=false}={}){
   const section=el("section","planner-compact-block");section.append(el("h3","","Actions prioritaires"));
   if(!groups.length)section.append(el("p","muted","Aucune action immédiate confirmée."));
   else{
-    compactActionList(section,groups.slice(0,3),{phase});
-    if(groups.length>3)compactDetails(section,`Autres actions · ${groups.length-3}`,details=>compactActionList(details,groups.slice(3),{phase}));
+    compactActionList(section,groups.slice(0,2),{phase});
+    if(groups.length>2)compactDetails(section,`Autres actions · ${groups.length-2}`,details=>compactActionList(details,groups.slice(2),{phase}));
   }
   parent.append(section);
 }
@@ -1207,7 +1207,12 @@ function compactSummary(parent,analysis,{phase=false}={}){
     const bar=el("div","progress-track");bar.setAttribute("role","progressbar");bar.setAttribute("aria-label","Progression vers le prochain palier");
     bar.setAttribute("aria-valuemin","0");bar.setAttribute("aria-valuemax",String(next.goal));bar.setAttribute("aria-valuenow",String(Math.min(event.points,next.goal)));
     const fill=el("span");fill.style.width=Math.max(0,Math.min(100,event.points/next.goal*100))+"%";bar.append(fill);
-    progress.append(el("span","",`Palier ${next.tier} · ${fmt(event.points)} / ${fmt(next.goal)}`),bar);block.append(progress);
+    const current=analysis.tiers.filter(tier=>tier.goal<=event.points).at(-1);
+    const missing=next.goal-event.points;
+    progress.append(el("span","",`Prochain palier ${next.tier} · ${fmt(event.points)} / ${fmt(next.goal)}`),bar);
+    progress.append(el("span","row-detail",`${fmt(missing)} pt${missing===1?"":"s"} manquant${missing===1?"":"s"}`+
+      (current?` · palier atteint ${current.tier}`:"")));
+    block.append(progress);
   }
   if(reached||gain)block.append(el("p","row-detail",`+${fmt(gain)} pts d’actions identifiées`+
     (reached?` · palier projeté ${reached.tier}`:"")+(event.progressState==="estimated"?" · score estimé":"")));

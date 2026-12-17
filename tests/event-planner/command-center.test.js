@@ -176,3 +176,13 @@ test("phase rewards require completing a feeder line and never use personal poin
   assert.equal(result.strategies[0].events[0].pointsAfter,140);
   assert.equal(result.strategies[0].selected[0].uses,3);
 });
+
+test("a shared reward tier is not attributed independently to each line",()=>{
+  const wrapper={id:"parent",endTime:NOW+3600,milestone:{brackets:[{objective:{progress:{points:134}}}]}};
+  const feeder={id:"daily",startTime:NOW-10,endTime:NOW+3600,milestone:{scoring:{
+    cappedScorings:[{cap:10,soFar:4,rewardTier:1},{cap:10,soFar:2,rewardTier:1}]}}};
+  const actions=[0,1].map(index=>({index,kind:"fight",status:"doable",remaining:6,pointsPerAction:2}));
+  const analysis=buildCommandPlanningAnalysis({wrapper,series:[{feeder,analysis:{supported:true,actions,
+    groups:[{key:"a",actions:[0,1]}]}}],tiersById:{daily:{0:{rewards:[{id:"EVTA_META_PARENT",quantity:6}]}}},now:NOW});
+  assert.deepEqual(analysis.actions.map(action=>action.phasePoints),[null,null]);
+});

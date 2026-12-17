@@ -410,3 +410,9 @@ footer a{color:var(--muted)}
 .planner-focused .section-heading{margin:0 0 5px}
 .planner-focused .tab-panel{padding:0}
 @media(min-width:600px){.planner-compact-block,.planner-summary,.planner-global{padding:14px 16px}.planner-mini-portrait{width:40px;height:40px;flex-basis:40px}}
+@media(max-width:360px){
+  .planner-detail-content,.planner-command,.planner-global{gap:6px}
+  .planner-detail-content{padding:8px}
+  .planner-compact-block,.planner-summary,.planner-global{padding:7px 9px}
+  .planner-compact-row{padding:5px 0}
+}
