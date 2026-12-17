@@ -24,7 +24,8 @@ const FAMILIES=Object.freeze(["personal-squads","personal-inventory",
 const MAX_SESSIONS=100,MAX_MEMBERS=100;
 // Only the per-execution Free-tier fetch budget is a hard stop.
 // The daily counter is telemetry, not an undocumented Scopely quota.
-const PER_TICK_BUDGET=10;
+// The collector reserves the remaining Free subrequests for R2 and locks.
+const PER_TICK_BUDGET=26;
 
 const AGE=7*86400000,COOLDOWN=10*60000;
 const AUTO_INTERVAL=24*3600000;
