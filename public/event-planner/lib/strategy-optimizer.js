@@ -17,7 +17,7 @@ function sanitizeEvents(events,now) {
       endTime:event.endTime,
       tiers:event.tiers.filter(tier=>Number.isSafeInteger(tier?.tier)&&Number.isSafeInteger(tier?.goal)&&tier.goal>event.currentPoints)
         .sort((a,b)=>a.goal-b.goal||a.tier-b.tier)
-    })).filter(event=>event.tiers.length);
+    })).filter(event=>event.tiers.length).sort((a,b)=>a.endTime-b.endTime||a.id.localeCompare(b.id));
 }
 
 function sanitizeOption(option, eventIds, now) {
@@ -150,7 +150,7 @@ function rankState(a,b,{criterion,priorityEventId},events,targets,resourceMeta){
       cmp(bp?.tiers||0,ap?.tiers||0)||
       cmp(sb.targetsReached,sa.targetsReached)||cmp(sb.tiers,sa.tiers);
   }else{
-    order=cmp(sb.targetsReached,sa.targetsReached);
+    order=criterion==="balanced" ? cmp(sb.eventsWithTiers,sa.eventsWithTiers)||cmp(sb.tiers,sa.tiers)||cmp(sb.targetsReached,sa.targetsReached) : cmp(sb.targetsReached,sa.targetsReached);
     if(!order&&criterion==="events")order=cmp(sb.eventsWithTiers,sa.eventsWithTiers)||cmp(sb.tiers,sa.tiers);
     else if(!order)order=cmp(sb.tiers,sa.tiers)||cmp(sb.eventsWithTiers,sa.eventsWithTiers);
   }

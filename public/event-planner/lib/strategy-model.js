@@ -124,6 +124,7 @@ function costOptions(candidate,candidates){
     if(!dependency.available)return {id:variant.id,label:variantLabel,available:false,reason:dependency.reason};
     const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
     return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
+      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability},
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
       enables:[...candidate.unlocks,...dependentOptions]};
   });
@@ -316,4 +317,22 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   result.options=options;
   result.unknown={cost:unknownCost,stock:unknownStock,prerequisite:unknownPrerequisite,insufficientStock,upperBoundShortfall};
   return result;
+}
+
+// Résumé local des actions sans amélioration, selon les mêmes groupes que le plan global.
+export function summarizePlayableActions(analysis){
+  const eventId=String(analysis?.event?.id||"");
+  const rows=(analysis?.actions||[]).filter(action=>action.status==="doable"&&(!Object.hasOwn(action,"phasePoints")||Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0)&&
+    Number.isSafeInteger(action.remaining)&&action.remaining>0&&Number.isSafeInteger(action.pointsPerAction)&&action.pointsPerAction>0)
+    .map(action=>({eventId,action,requiresAny:[],available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
+      action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction))}))
+    .filter(row=>row.available>0);
+  return sharedCombatGroups(rows).map(group=>{
+    const uses=Math.max(...group.rows.map(row=>row.available));
+    const points=group.rows.reduce((sum,row)=>sum+(Number.isSafeInteger(row.action.phasePoints)
+      ? (uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
+      : Math.min(row.action.remaining,uses*row.action.pointsPerAction)),0);
+    return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
+      trait:group.trait,login:group.login,rows:group.rows.map(row=>row.action)};
+  }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
 }

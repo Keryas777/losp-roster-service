@@ -26,3 +26,11 @@ Le modèle regroupe les combats dont les modes ont une intersection et dont les 
 Les récompenses de phase des séries sont projetées uniquement après achèvement de leur ligne, à partir de la récompense du poste parent. Les points personnels des séries ne sont jamais ajoutés au score de phase. Les séries sans récompense de phase identifiable restent hors projection.
 
 Tests ciblés du modèle, de l’optimiseur et des postes réussis. Suite immédiate : refonte de la vue synthétique et qualification mobile.
+
+## Vue synthétique et plan unique
+
+La fiche sert de plan individuel. Elle présente le score, la projection conditionnelle, le prochain palier, les actions prioritaires et les améliorations. Les détails, récompenses et objectifs terminés sont repliés. Le plan global sélectionne par défaut les paliers disponibles, conserve les exclusions et affiche une seule feuille de route. Les variantes internes de coûts restent disponibles au moteur.
+
+Le classement privilégie le nombre d’événements atteignant un nouveau palier, puis le nombre de paliers et de cibles atteints. Les égalités sont départagées par les progrès propres à chaque événement dans l’ordre des échéances, puis les dépenses par identifiant de ressource et le nombre d’actions. Aucun total de points inter-événements ni conversion des ressources n’est utilisé. La recherche bornée reste conditionnelle.
+
+Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualification navigateur et mesures de hauteur à poursuivre. La production Cloudflare observée est la version 318, déploiement `86ba3e05-20f3-4892-aff6-c2b73b051f11`, version `6cb16cfa-ac76-4160-99a6-8cd0aad80a20` à 100 %.
