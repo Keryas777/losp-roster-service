@@ -19,7 +19,7 @@ assert.ok(routes.filter(route=>route.path.includes("{")).every(route=>typeof rou
 assert.ok(documentaryRoutes.length>0&&documentaryRoutes.every(route=>route.available===false),
   "manual-only routes remain visible and blocked");
 const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,status:"consent-required",
-  oauthStatus:"active",canReadCache:false,canExploreLive:false,
+  oauthStatus:"active",canReadCache:true,canExploreLive:true,
   explorerConsentStatus:"not-authorized",consentExpiresAt:null,
   accessExpiresAt:new Date(Date.now()+3600000).toISOString(),scopes:{profile:true,roster:true,inventory:true,
     activity:true,allianceProfile:true,sharedRoster:true,allianceHistory:false},lastRetrievedAt:null,isCurrentBrowserAccount:true};
@@ -47,11 +47,11 @@ const server=createServer(async(req,res)=>{
     return send(playersStatus,"application/json",JSON.stringify({reason:playersStatus===403?"owner-only":"authentication-required"}));
   if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[
     {...account,status:consentActive?"authorized":"consent-required",
-      canReadCache:consentActive,canExploreLive:consentActive,
+      canReadCache:true,canExploreLive:true,
       explorerConsentStatus:consentActive?"active":"not-authorized",
       consentExpiresAt:consentActive?new Date(Date.now()+86400000).toISOString():null},otherAccount],
     counts:{connected:2,usable:2,refreshRequired:0,unavailable:0,consented:consentActive?2:1},accountsComplete:true}));
-  if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized"}));
+  if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized",canExploreLive:true}));
   if(pathname==="/admin/api/scopely-explorer/read"){
     readCalls++;let body={};try{body=JSON.parse(await new Promise(resolve=>{let data="";req.on("data",c=>data+=c);req.on("end",()=>resolve(data));}));}catch{}
     assert.equal(body.confirmed,true);assert.equal(body.endpoint,"personal-inventory");
@@ -112,9 +112,9 @@ try{
   await page.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
   assert.match(await page.locator("#player-status").textContent(),/2 sessions OAuth/);
-  assert.equal(await page.locator("#collect-all").isDisabled(),true);
-  assert.equal(await page.locator("#load-cache").isDisabled(),true);
-  assert.match(await page.locator("#player-details").textContent(),/autoriser la consultation/);
+  assert.equal(await page.locator("#collect-all").isDisabled(),false);
+  assert.equal(await page.locator("#load-cache").isDisabled(),false);
+  assert.match(await page.locator("#player-details").textContent(),/Aucun consentement supplémentaire/);
   let consentPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await consentPage.goto(base+"/scopely-explorer-consent.html");
   await consentPage.getByRole("button",{name:"Autoriser l’exploration de mes données"}).click();

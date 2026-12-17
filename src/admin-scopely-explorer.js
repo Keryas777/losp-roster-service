@@ -232,14 +232,63 @@ async function resolveConsentOnly(env,playerRef,now=Date.now()){
     (record.sessionType&&record.sessionType!==type))return null;
   return {hash,type,key,record,playerRef};
 }
-async function resolvePlayer(env,playerRef,now=Date.now()){
-  const consent=await resolveConsentOnly(env,playerRef,now);if(!consent)return null;
-  const {key}=consent;
-  const grant=await coordinatorGrant(env,key);
-  return grant?{...consent,...grant}:null;
+// Resolve only opaque references derived from actual vault keys. Never accept
+// a browser-supplied key or match an account by name.
+async function registryAccount(env,playerRef){
+  if(typeof playerRef!=="string"||!/^[-_A-Za-z0-9]{43}$/.test(playerRef))return null;
+  let cursor,seen=0;
+  do{
+    const page=await env.CAPTAIN_BUCKET.list({prefix:CAPTAIN_PREFIX,limit:1000,...(cursor?{cursor}:{})});
+    for(const entry of page.objects||[]){
+      if(!validDurableGrantKey(entry.key))continue;
+      if(++seen>REGISTRY_LIMIT)return null;
+      if(await hashRef(env,entry.key)===playerRef){
+        if(await explorerRevoked(env,entry.key))return null;
+        return {key:entry.key,playerRef,authorization:"existing-archive-admin"};
+      }
+    }
+    if(!page.truncated)return null;
+    if(!page.cursor||page.cursor===cursor)return null;
+    cursor=page.cursor;
+  }while(seen<REGISTRY_LIMIT);
+  return null;
 }
-async function revalidateAccount(env,grant,now=Date.now()){
-  const consent=await resolveConsentOnly(env,grant?.playerRef,now);
+async function explorerRevoked(env,key){
+  const locator=sessionLocator(key);
+  if(!locator)return true;
+  const object=await env.CAPTAIN_BUCKET.get(consentKey(locator.hash,locator.type));
+  if(!object)return false;
+  try{return !!JSON.parse(await object.text()).revokedAt;}catch{return true;}
+}
+async function ownerSession(request,env,playerRef){
+  if(typeof playerRef!=="string"||!/^[-_A-Za-z0-9]{43}$/.test(playerRef))return null;
+  const identity=await requestSessionIdentity(request,env);
+  if(!identity.sessionKey||await hashRef(env,identity.sessionKey)!==playerRef||
+    await explorerRevoked(env,identity.sessionKey))return null;
+  return {key:identity.sessionKey,playerRef,authorization:"owner-session"};
+}
+async function liveAuthorization(request,env,playerRef,now){
+  return await resolveConsentOnly(env,playerRef,now)||await ownerSession(request,env,playerRef);
+}
+async function cacheAuthorization(request,env,playerRef,now){
+  return await liveAuthorization(request,env,playerRef,now)||await registryAccount(env,playerRef);
+}
+async function cacheAuthorizationStillValid(request,env,auth,now){
+  if(auth.authorization==="existing-archive-admin")
+    return !await explorerRevoked(env,auth.key)&&
+      !!await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,now);
+  const current=await liveAuthorization(request,env,auth.playerRef,now);
+  return !!current&&current.key===auth.key&&
+    (auth.authorization==="owner-session"?current.authorization==="owner-session":!current.authorization);
+}
+async function resolvePlayer(request,env,playerRef,now=Date.now()){
+  const auth=await liveAuthorization(request,env,playerRef,now);if(!auth)return null;
+  const grant=await coordinatorGrant(env,auth.key);
+  return grant?{...auth,...grant}:null;
+}
+async function revalidateAccount(request,env,grant,now=Date.now()){
+  const consent=grant?.authorization==="owner-session"?
+    await ownerSession(request,env,grant.playerRef):await resolveConsentOnly(env,grant?.playerRef,now);
   if(!consent||consent.key!==grant.key)return {error:"player-consent-revoked-or-expired"};
   const current=await coordinatorGrant(env,consent.key,"cache-access");
   if(!current)return {error:"session-unavailable"};
@@ -339,6 +388,11 @@ async function listPlayers(request,env,now,offset){
     const record=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,now);
     const consent=await resolveConsentOnly(env,playerRef,now);
     const archive=await archiveSummary(env,key,now);
+    const revoked=await explorerRevoked(env,key);
+    const self=current.sessionKey===key&&!revoked;
+    const archiveAccess=!revoked&&locator?.type==="captain"&&record&&Object.entries(archive.availability||{}).some(([id])=>
+      archiveScope(id)&&hasScope(record.scope,archiveScope(id)));
+    const readable=!!record&&(!!consent||self||!!archiveAccess);
     const oauthStatus=!record?"reconnect-or-unavailable":
       record.accessExpiresAt>now?"active":"refresh-required";
     counts.connected++;
@@ -346,21 +400,30 @@ async function listPlayers(request,env,now,offset){
     else if(oauthStatus==="refresh-required")counts.refreshRequired++;
     else counts.unavailable++;
     if(consent)counts.consented++;
+    const visibleArchives=readable?Object.fromEntries(Object.entries(archive.availability||{}).filter(([id])=>
+      !!consent||self||!!archiveScope(id)&&hasScope(record.scope,archiveScope(id)))):{};
+    const lastVisible=Object.values(visibleArchives).map(x=>x.capturedAt)
+      .filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
     accounts.push({playerRef,name:archive.playerName||consent?.record.playerName||null,
       alliance:archive.allianceName||consent?.record.allianceName||null,
       oauthStatus,explorerConsentStatus:consent?"active":"not-authorized",
-      status:!record?"session-unavailable":!consent?"consent-required":
+      status:!record?"session-unavailable":!consent&&!self?(archiveAccess?"archive-only":"consent-required"):
         oauthStatus==="active"?"authorized":"refresh-required",
       consentExpiresAt:consent?new Date(consent.record.expiresAt).toISOString():null,
       accessExpiresAt:record?new Date(record.accessExpiresAt).toISOString():null,
-      scopes:record?scopesSummary(record.scope):null,lastRetrievedAt:consent?archive.lastRetrievedAt:null,
-      archiveAvailability:consent?(archive.availability||{}):{},
-      canReadCache:!!record&&!!consent,canExploreLive:!!record&&!!consent,
-      isCurrentBrowserAccount:current.sessionKey===key});
+      scopes:record?scopesSummary(record.scope):null,lastRetrievedAt:lastVisible,
+      archiveAvailability:visibleArchives,
+      canReadCache:readable,canExploreLive:!!record&&(!!consent||self),
+      isCurrentBrowserAccount:self});
   }
   return {accounts,counts,accountsComplete:!batch.more&&!batch.limited,
     registryLimited:batch.limited,nextCursor:batch.more?String(offset+batch.keys.length):null,
     countUnit:"oauth-session-records"};
+}
+function archiveScope(id){
+  const scopes={"personal-inventory":"m3p.f.pr.inv","personal-wishlist":"m3p.f.pr.inv",
+    "personal-squads":"m3p.f.pr.ros","personal-events":"m3p.f.pr.act"};
+  return Object.hasOwn(scopes,id)?scopes[id]:null;
 }
 export function publicRoute(route){
   const mode=typeof route?.mode==="string"?route.mode:"";
@@ -508,8 +571,8 @@ function duplicateIds(data,seen){
   }
   return duplicates;
 }
-async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
-  let active=await revalidateAccount(env,grant,now);
+async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal){
+  let active=await revalidateAccount(request,env,grant,now);
   if(active.error)return fail(403,active.error);
   if(route.scope&&!route.scope.includes("|")&&!hasScope(active.scope,route.scope))
     return fail(403,"scope-insufficient",{requiredScope:route.scope});
@@ -539,7 +602,7 @@ async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
     if(!params)return fail(400,"unsupported-or-invalid-parameters");
     if(requestSignal?.aborted)return json({status:"cancelled",endpoint:route.id,
       pagesReceived:envelopes.length,totalRows,complete:false,nextPage:page},499);
-    active=await revalidateAccount(env,grant,Date.now());
+    active=await revalidateAccount(request,env,grant,Date.now());
     if(active.error){
       if(envelopes.length){technicalReason=active.error;incompleteReason=active.error;nextPage=page;break;}
       return fail(403,active.error);
@@ -592,7 +655,7 @@ async function collect(route,body,grant,env,fetchImpl,now,requestSignal){
       nextPage=body.pages==="one"?page+1:page+1;break;
     }
   }
-  const finalAuthorization=await revalidateAccount(env,grant,Date.now());
+  const finalAuthorization=await revalidateAccount(request,env,grant,Date.now());
   if(finalAuthorization.error)return fail(403,finalAuthorization.error);
   if(route.scope&&!route.scope.split("|").some(scope=>hasScope(finalAuthorization.scope,scope)))
     return fail(403,"scope-insufficient",{requiredScope:route.scope});
@@ -651,6 +714,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
     const manifest=JSON.parse(await latest.text());
     const captured=Date.parse(manifest?.capturedAt||""),expires=Date.parse(manifest?.expiresAt||"");
     if(manifest?.version!==1||manifest.complete!==true||manifest.resource!==archiveResource||
+      manifest.scope!==archiveScope(archiveResource)||
       manifest.mode!=="oauth-personal"||!Array.isArray(manifest.pages)||!manifest.pages.length||
       !Number.isFinite(captured)||!Number.isFinite(expires)||expires<=now||expires-captured>7*86400000+1000)return null;
     const pages=[];let totalBytes=0;
@@ -658,7 +722,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
       if(typeof page?.key!=="string"||!page.key.startsWith(prefix)||!page.key.endsWith(".json"))return null;
       const object=await bucket.get(page.key);if(!object)return null;
       const record=JSON.parse(await object.text());
-      if(record?.version!==1||record.resource!==archiveResource||record.capturedAt!==manifest.capturedAt||
+      if(record?.version!==1||record.resource!==archiveResource||record.scope!==archiveScope(archiveResource)||record.capturedAt!==manifest.capturedAt||
         !isObject(record.providerResponse))return null;
       const redactedPaths=[],payload=redactScopelySecrets(record.providerResponse,"$",redactedPaths);
       const bytes=new TextEncoder().encode(JSON.stringify(payload)).length;totalBytes+=bytes;
@@ -712,7 +776,7 @@ async function cachedData(env,account,route,now,start=1){
     const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start);
     if(raw)sources.push(raw);
   }
-  if(route.id==="personal-roster"&&locator?.type==="captain"){
+  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-roster"&&locator?.type==="captain"){
     const raw=await personalRosterArchive(env,account.key,now);
     if(raw)sources.push(raw);
     if(!raw){
@@ -723,15 +787,15 @@ async function cachedData(env,account,route,now,start=1){
         rowCount:bound.characters.length,complete:true,data:redactScopelySecrets(bound.characters)});
     }
   }
-  if(route.id==="personal-roster"&&account.accessToken&&!sources.length){
+  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-roster"&&account.accessToken&&!sources.length){
     const cached=await plannerCache(env,account,"roster",null,now);
     if(cached.status==="cached")sources.push(cached);
   }
-  if(route.id==="personal-events"&&account.accessToken&&!sources.length){
+  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-events"&&account.accessToken&&!sources.length){
     const cached=await plannerCache(env,account,"events",null,now);
     if(cached.status==="cached")sources.push(cached);
   }
-  if(route.id==="personal-inventory"&&account.accessToken&&!sources.length){
+  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-inventory"&&account.accessToken&&!sources.length){
     for(const itemType of ["CONSUMABLE","ISOITEM","SHARD"]){
       const cached=await plannerCache(env,account,"inventory",itemType,now);
       if(cached.status==="cached")sources.push({...cached,itemType});
@@ -783,7 +847,7 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<header><a href="/admin#scopely">← Administration LoSP</a><h1>Explorateur des données Scopely</h1>'+ 
     '<p>Consultation et recherche dans les données API des joueurs</p></header><main>'+ 
     '<section class="notice"><h2>Confidentialité et autorisations</h2>'+ 
-    '<p>Seuls les comptes directement connectés à Scopely figurent dans la liste. La consultation par le propriétaire nécessite le consentement spécifique du titulaire. Le partage de roster ne donne pas accès à l’inventaire.</p>'+ 
+    '<p>Seules les sessions OAuth enregistrées figurent dans la liste. Les archives personnelles déjà accessibles dans l’administration restent consultables. La collecte directe d’un autre compte exige son consentement explorateur. Le partage de roster ne donne pas accès à l’inventaire.</p>'+ 
     '<p>Aucune réponse Scopely n’est enregistrée par cet outil. Les réponses affichées restent en mémoire de cette page et sont effacées au changement de compte, à la révocation ou à la fermeture.</p>'+ 
     '<a class="button secondary" href="/scopely-explorer-consent.html" target="_blank" rel="noopener">Gérer le consentement de mon compte</a></section>'+ 
     '<section><h2>Sélection du compte</h2><button id="load-players" type="button">Charger les comptes connectés à Scopely</button><label for="player-filter">Rechercher un nom</label><input id="player-filter" type="search" autocomplete="off" placeholder="Nom MSF ou alliance">'+
@@ -832,7 +896,10 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
   if(!hash||!type)return fail(403,"session-type-not-supported");
   const key=consentKey(hash,type);
   if(body.accept===false){
-    await env.CAPTAIN_BUCKET.delete(key);
+    // Keep only the refusal so archive access cannot silently replace a
+    // withdrawn explorer permission. A later explicit grant replaces it.
+    await env.CAPTAIN_BUCKET.put(key,JSON.stringify({version:1,revokedAt:now}),
+      {httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
     const oldRef=await hashRef(env,grant.sessionKey);
     if(oldRef)await env.CAPTAIN_BUCKET.delete(CONSENT_INDEX_PREFIX+oldRef+".json");
     return json({status:"revoked"});
@@ -874,30 +941,37 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
     catch{return fail(503,"oauth-registry-unavailable");}
   }
   if(path==="/admin/api/scopely-explorer/access"&&request.method==="GET"){
-    const consent=await resolveConsentOnly(env,url.searchParams.get("playerRef"),now);
-    if(!consent)return fail(403,"player-consent-revoked-or-expired");
-    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,now);
-    return json({status:!grant?"session-unavailable":grant.accessExpiresAt>now?"authorized":"refresh-required",
-      consentExpiresAt:new Date(consent.record.expiresAt).toISOString(),
+    const auth=await cacheAuthorization(request,env,url.searchParams.get("playerRef"),now);
+    if(!auth)return fail(403,"player-consent-revoked-or-expired");
+    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,now);
+    return json({status:!grant?"session-unavailable":auth.authorization==="existing-archive-admin"?"archive-only":
+      grant.accessExpiresAt>now?"authorized":"refresh-required",
+      canExploreLive:!!grant&&auth.authorization!=="existing-archive-admin",
+      consentExpiresAt:auth.record?new Date(auth.record.expiresAt).toISOString():null,
       accessExpiresAt:grant?.accessExpiresAt?new Date(grant.accessExpiresAt).toISOString():null,
       scopes:grant?scopesSummary(grant.scope):null});
   }
   if(path==="/admin/api/scopely-explorer/cache"&&request.method==="GET"){
     const route=routeById(url.searchParams.get("endpoint"));
     if(!route)return fail(400,"unknown-endpoint");
-    const consent=await resolveConsentOnly(env,url.searchParams.get("playerRef"),now);
-    if(!consent)return fail(403,"player-consent-revoked-or-expired");
+    const auth=await cacheAuthorization(request,env,url.searchParams.get("playerRef"),now);
+    if(!auth)return fail(403,"player-consent-revoked-or-expired");
+    // This is the same owner-visible private R2 family already exposed by
+    // the existing admin archive viewer. It grants no live provider access.
+    if(auth.authorization==="existing-archive-admin"&&
+      (sessionLocator(auth.key)?.type!=="captain"||!archiveScope(route.id)))
+      return fail(403,"player-consent-revoked-or-expired");
     // Cache-only reads must never trigger token refresh or any Scopely request.
-    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,now);
+    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,now);
     if(!grant)return fail(403,"session-unavailable");
     if(route.scope&&!route.scope.split("|").some(scope=>hasScope(grant.scope,scope)))
       return fail(403,"scope-insufficient",{requiredScope:route.scope});
     const page=url.searchParams.get("archivePage")||"1";
     if(!/^\d{1,5}$/.test(page)||Number(page)<1)return fail(400,"invalid-archive-page");
-    const response=await cachedData(env,{...consent,...grant},route,now,Number(page));
-    const stillConsented=await resolveConsentOnly(env,consent.playerRef,Date.now());
-    const stillStored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,Date.now());
-    if(!stillConsented||stillConsented.key!==consent.key||!stillStored)
+    const response=await cachedData(env,{...auth,...grant},route,now,Number(page));
+    const stillStored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,Date.now());
+    if(!await cacheAuthorizationStillValid(request,env,auth,Date.now())||!stillStored||
+      route.scope&&!route.scope.split("|").some(scope=>hasScope(stillStored.scope,scope)))
       return fail(403,"player-consent-revoked-or-expired");
     return response;
   }
@@ -913,11 +987,11 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
       body.batchPages!==undefined&&(!Number.isSafeInteger(body.batchPages)||body.batchPages<1||body.batchPages>MAX_PAGES))return fail(400,"invalid-request");
     const route=routeById(body.endpoint);if(!route)return fail(400,"unknown-endpoint");
     if(route.source||route.requiresManualValidation)return fail(403,"manual-only-route-not-currently-confirmed-by-openapi");
-    const account=await resolvePlayer(env,body.playerRef,now);
+    const account=await resolvePlayer(request,env,body.playerRef,now);
     if(!account)return fail(403,"player-consent-or-session-unavailable");
     if(["relationship-blocked","unvalidated-scope"].includes(route.mode))
       return fail(403,route.mode==="unvalidated-scope"?"scope-not-currently-requested":"other-player-consent-required");
-    return collect(route,body,account,env,fetchImpl,now,request.signal);
+    return collect(request,route,body,account,env,fetchImpl,now,request.signal);
   }
   return fail(404,"not-found");
 }

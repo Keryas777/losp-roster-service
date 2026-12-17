@@ -274,7 +274,12 @@ function renderPlayerDetails(){
       allianceProfile:"profil d’alliance",sharedRoster:"roster partagé",allianceInventory:"inventaire d’alliance",
       allianceActivity:"activité d’alliance",allianceHistoryRaid:"raid et Battleworld",allianceHistoryWar:"guerre"})[name]||name;
     node("li",`${label}: ${ok?"accordé":"absent"}`,list);}}
-  if(account.explorerConsentStatus!=="active"){
+  if(account.isCurrentBrowserAccount&&account.canExploreLive){
+    node("p","Ton compte OAuth est lié à cette session propriétaire. Aucun consentement supplémentaire n’est nécessaire.",root,"small-note");
+  }else if(account.canReadCache&&!account.canExploreLive){
+    node("p","Les archives R2 déjà accessibles dans l’administration restent consultables. Pour une collecte directe, le titulaire doit autoriser l’explorateur depuis sa session.",root,"small-note");
+    const link=node("a","Ouvrir la gestion du consentement de mon compte",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
+  }else if(account.explorerConsentStatus!=="active"){
     node("p","Le titulaire doit autoriser la consultation de son compte dans l’explorateur depuis son propre navigateur. Le consentement au partage du roster ne couvre pas cet usage.",root,"unavailable");
     const link=node("a","Ouvrir la gestion du consentement de mon compte",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
   }else if(!account.canReadCache){
@@ -324,8 +329,8 @@ async function checkAccess(){
   try{
     const result=await api("/admin/api/scopely-explorer/access?playerRef="+encodeURIComponent(ref));
     if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
-    if(["authorized","refresh-required"].includes(result.status)){
-      state.liveAccess=true;return;
+    if(["authorized","refresh-required","archive-only"].includes(result.status)){
+      state.liveAccess=result.canExploreLive===true;setActions(true,state.liveAccess);return;
     }
     clearResults();state.liveAccess=false;state.playerRef=null;setActions();
     $("#player-status").textContent="Session indisponible. Les réponses en mémoire ont été effacées. Recharge la liste.";

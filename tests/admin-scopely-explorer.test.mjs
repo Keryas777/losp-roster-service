@@ -377,7 +377,8 @@ test("player consent is separately saved and can be revoked from that player ses
   assert.equal(consent.playerName,null);assert.equal(consent.permission,"player-v1-get");
   const revoked=await handleScopelyExplorerConsent(makeRequest(false),fixture.env,fixture.fetchImpl);
   assert.equal((await revoked.json()).status,"revoked");
-  assert.equal([...fixture.objects.keys()].some(key=>key.startsWith("scopely-explorer-consents/v1/")),false);
+  const refusal=JSON.parse([...fixture.objects.entries()].find(([key])=>key.startsWith("scopely-explorer-consents/v1/"))[1]);
+  assert.ok(refusal.revokedAt);
   const denied=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/access?playerRef="+consent.playerRef),fixture.env,fixture.fetchImpl);
   assert.equal(denied.status,403);
 });
@@ -448,11 +449,11 @@ test("R2 personal inventory returns original pages progressively without OAuth o
   const pages=[];
   for(let page=1;page<=3;page++){
     const key=prefix+"run/page-"+page+".json";pages.push({key,page,count:1});
-    fixture.objects.set(key,JSON.stringify({version:1,resource:"personal-inventory",capturedAt,
+    fixture.objects.set(key,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt,
       endpoint:"/player/v1/inventory",httpStatus:200,providerResponse:{
         data:[{id:"SC",quantity:1234567,unknown:null,accessToken:"secret"}],meta:{page}}}));
   }
-  fixture.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",
+  fixture.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
     mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:3,pages}));
   const read=async page=>handleAdminScopelyExplorer(fixture.request(
     "/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+account.playerRef+"&archivePage="+page),
@@ -481,4 +482,38 @@ test("R2 access requires both the selected account consent and its own granted s
     "/admin/api/scopely-explorer/cache?endpoint=personal-roster&playerRef="+account.playerRef),
     fixture.env,fixture.fetchImpl);
   assert.equal(denied.status,403);
+});
+
+test("owner session can explore without redundant consent; other accounts remain archive-only",async()=>{
+  const f=await authFixture(),sessionId="O".repeat(43),key=await captainSessionKey(sessionId);
+  const hash=key.slice(CAPTAIN_PREFIX.length);
+  const ref=createHmac("sha256",Buffer.from(f.env.CAPTAIN_ENCRYPTION_KEY_HEX,"hex"))
+    .update("losp-scopely-explorer-v1|"+key).digest("base64url");
+  await f.addVault(key);
+  const cookie="__Host-losp_captain_session="+sessionId;
+  const players=await (await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/players",null,"GET",cookie),f.env,f.fetchImpl)).json();
+  assert.equal(players.accounts[0].canExploreLive,true);
+  assert.equal(players.counts.consented,0);
+  const read={playerRef:ref,endpoint:"personal-inventory",confirmed:true};
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST"),f.env,f.fetchImpl)).status,403);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST",cookie),f.env,f.fetchImpl)).status,200);
+  const capturedAt=new Date(Date.now()-1000).toISOString(),expiresAt=new Date(Date.now()+86400000).toISOString();
+  const prefix="roster-batches/v1/player-extras/"+hash+"/personal-inventory/self/";
+  const page=prefix+"run/page-1.json";
+  f.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:1,pages:[{key:page,page:1,count:1}]}));
+  f.objects.set(page,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    capturedAt,providerResponse:{data:[{id:"SC",quantity:123}],unknown:null}}));
+  const before=f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length;
+  const cache=await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+ref),f.env,f.fetchImpl);
+  const data=await cache.json();
+  assert.equal(data.sources[0].representation,"original-archive");
+  assert.equal(data.sources[0].pages[0].payload.unknown,null);
+  assert.equal(f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,before);
+  const access=await (await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/access?playerRef="+ref),f.env,f.fetchImpl)).json();
+  assert.equal(access.status,"archive-only");assert.equal(access.canExploreLive,false);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-roster&playerRef="+ref),f.env,f.fetchImpl)).status,403);
+  await handleScopelyExplorerConsent(f.request("/scopely-explorer/api/consent",{accept:false},"POST",cookie),f.env,f.fetchImpl);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+ref),f.env,f.fetchImpl)).status,403);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST",cookie),f.env,f.fetchImpl)).status,403);
 });
