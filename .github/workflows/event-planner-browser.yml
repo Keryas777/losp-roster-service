@@ -38,23 +38,18 @@ jobs:
         run: node tests/event-planner.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
+          CAPTURE_SCREENSHOTS: "1"
+          LIVE_LOSP_STYLES: "1"
       - name: Test Scopely explorer on a mobile viewport
         if: always()
         run: node tests/admin-scopely-explorer.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
-      - name: Capture the four mobile tabs with LoSP styles
-        if: always() && matrix.browser == 'chromium'
-        run: node tests/event-planner.browser.spec.mjs
-        env:
-          BROWSER: chromium
-          CAPTURE_SCREENSHOTS: "1"
-          LIVE_LOSP_STYLES: "1"
       - name: Upload mobile tab captures
-        if: always() && matrix.browser == 'chromium'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: maddoxx-planner-mobile-tabs
-          path: artifacts/planner-tabs/*.png
+          name: maddoxx-planner-mobile-${{ matrix.browser }}
+          path: artifacts/planner-tabs/*
           if-no-files-found: warn
           retention-days: 14

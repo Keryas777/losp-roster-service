@@ -45,8 +45,8 @@ function candidateLevers(analyses){
     for(const lever of analysis.strategyLevers||analysis.levers||[]){
       const id=leverId(lever);
       if(!candidates.has(id))candidates.set(id,{id,lever:{...lever},characterId:String(lever.character?.id||""),
-        conflictKey:conflictId(lever),gains:{},unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
-      const candidate=candidates.get(id);
+        conflictKey:conflictId(lever),gains:{},eventIds:new Set(),unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
+      const candidate=candidates.get(id);candidate.eventIds.add(eventId);
       const direct=finiteInt(lever.uncappedPoints)||0;
       if(direct)candidate.gains[eventId]=(candidate.gains[eventId]||0)+direct;
       for(const action of lever.unlockedActions||[])candidate.unlocks.push(`${eventId}:${action.index}`);
@@ -75,6 +75,7 @@ function addPrerequisiteLevers(candidates,getCost){
       byId.set(id,synthetic);candidates.push(synthetic);
     }
     const prerequisite=byId.get(id);
+    prerequisite.eventIds ||= new Set();for(const eventId of candidate.eventIds||[])prerequisite.eventIds.add(eventId);
     if(!prerequisite.enables.includes(candidate.id))prerequisite.enables.push(candidate.id);
   }
   return candidates;
@@ -124,7 +125,7 @@ function costOptions(candidate,candidates){
     if(!dependency.available)return {id:variant.id,label:variantLabel,available:false,reason:dependency.reason};
     const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
     return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
-      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability},
+      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,events:[...(candidate.eventIds||[])]},
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
       enables:[...candidate.unlocks,...dependentOptions]};
   });

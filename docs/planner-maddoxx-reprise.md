@@ -34,3 +34,13 @@ La fiche sert de plan individuel. Elle présente le score, la projection conditi
 Le classement privilégie le nombre d’événements atteignant un nouveau palier, puis le nombre de paliers et de cibles atteints. Les égalités sont départagées par les progrès propres à chaque événement dans l’ordre des échéances, puis les dépenses par identifiant de ressource et le nombre d’actions. Aucun total de points inter-événements ni conversion des ressources n’est utilisé. La recherche bornée reste conditionnelle.
 
 Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualification navigateur et mesures de hauteur à poursuivre. La production Cloudflare observée est la version 318, déploiement `86ba3e05-20f3-4892-aff6-c2b73b051f11`, version `6cb16cfa-ac76-4160-99a6-8cd0aad80a20` à 100 %.
+
+## Qualification mobile et consolidation
+
+- L’archive du 25 novembre (SHA-256 `39664f61c9cb22fe19786da96287c1e530267eb25229c24a94c78f7f8f423e84`) contient les services de combat et de postes, le moteur de planification et les composants de présentation. Le modèle intégré conserve leurs fonctions utiles dans les modules vanilla existants. L’archive originale et les données personnelles ne sont pas publiées.
+- Le plan individuel est accessible directement depuis la fiche. Les objectifs terminés, les récompenses et les coûts détaillés restent repliés. Le plan global conserve les exclusions et les cibles, sans sélecteur de préservation.
+- Les prérequis de niveau sont inclus dans la recherche des coûts. Une amélioration commune apparaît une fois et indique les événements concernés. Les inconnues restent distinctes des stocks nuls.
+- Les 291 tests ciblés du Worker et des adaptateurs passent localement. La qualification Chromium sur les styles LoSP vérifie quatre dimensions mobiles, les actions prioritaires, les sections repliées et le partage des coûts.
+- À 390 × 844, sur données synthétiques, Décret de Fatalis passe de 4 494 à 943 px et Briseur de volontés de 2 442 à 740 px. La hauteur utile après navigation est de 790 px. Sur 320 × 700, 360 × 800, 390 × 844 et 430 × 932, les vues mesurées tiennent dans deux hauteurs utiles au maximum, sans débordement horizontal. Ces mesures concernent les scénarios représentatifs et la vue par défaut.
+- Le workflow navigateur produit les captures et mesures pour Chromium et WebKit. WebKit local ne démarre pas faute de bibliothèques système, sa qualification reste à vérifier sur le runner GitHub.
+- Suite immédiate : vérifier les workflows du dernier SHA publié, puis contrôler la configuration et la procédure de déploiement avant toute publication autorisée. Aucune validation sur iPhone physique n’a encore été réalisée pour cette version.
