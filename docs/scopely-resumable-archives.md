@@ -1,0 +1,53 @@
+# Archives personnelles reprises par lots
+
+Le collecteur existant écrit au plus quatre pages par invocation. Le fichier
+`progress.json` appartient à un compte, une famille et une exécution. Le verrou
+existant protège chaque lot. Les pages sources restent dans leur répertoire
+d'exécution. Un manifeste n'est publié qu'après vérification du total annoncé,
+des pages et du consentement local. Le pointeur `latest.json` précédent reste
+disponible jusqu'à cette publication. Les pages d'une autre exécution ne sont
+jamais ajoutées à celle-ci.
+
+Les marqueurs `asOf` et les empreintes fournis par Scopely sont comparés lorsqu'ils
+sont disponibles. Un marqueur égal ne garantit pas à lui seul un instantané
+transactionnel. Une reprise sans marqueur commun ne publie pas de manifeste
+complet. Une pagination sans total vérifiable ne produit pas de manifeste
+complet. Une réponse 472 réduit la taille de page dans une nouvelle exécution
+pour éviter de mélanger des décalages. Une réponse 429 conserve le point de
+reprise et la campagne applique son délai, augmenté de Retry-After si fourni.
+Les erreurs de cohérence abandonnent le point de reprise. Les pages restent
+soumises à la conservation existante de sept jours.
+
+L'explorateur lit les anciens lots partiels sous contrôle des autorisations,
+sans appel Scopely ni duplication. Les pages sont sélectionnées dans une seule
+exécution et les secrets sont expurgés avant transmission. Le balayage est
+borné à 20 000 objets par préfixe. Si les compteurs d'une grande exécution ne
+peuvent pas être vérifiés dans le budget de lecture, ils restent inconnus.
+
+## Stratégie d'inventaire
+
+L'OpenAPI beta 0.2.1 expose `itemType` facultatif, `page`, `perPage`, `since`,
+`quantityFormat` et les formats d'expansion. Le collecteur conserve la lecture
+sans filtre. Les sept catégories documentées sont GEAR, ISOITEM, SHARD, RS,
+COSTUME, CONSUMABLE et ABILITY_MATERIAL. Une interrogation par catégorie peut
+servir à une investigation ciblée, avec sept premières pages au minimum et
+les pages supplémentaires de chaque catégorie. À 1 473 lignes et 100 par page,
+une lecture globale demande au moins 15 GET si le total reste stable. Les
+opérations R2 comprennent une écriture source et une écriture de checkpoint
+par page inachevée, puis le manifeste et le pointeur. Les reprises et erreurs
+peuvent augmenter ce coût.
+
+Le paramètre `since` n'est pas utilisé pour reconstruire l'inventaire. La
+sémantique des suppressions, quantités nulles et changements de catégorie
+n'a pas été démontrée. Un 344 ne remplace pas un instantané complet.
+
+## Identité
+
+Un sujet OIDC est enregistré sous forme d'empreinte HMAC uniquement après
+validation de signature, émetteur, audience et dates. La preuve est liée à la
+session durable existante et supprimée lors de la suppression du grant.
+Aucun jeton d'identité ni sujet brut n'est conservé. Les sessions anciennes
+restent indéterminées jusqu'à une authentification normale ultérieure.
+Un sujet Scopely commun ne prouve pas nécessairement un compte MSF unique.
+Les sessions ne sont donc pas fusionnées sur cette seule preuve. Aucun
+rapprochement par pseudonyme et aucun scope supplémentaire ne sont ajoutés.
