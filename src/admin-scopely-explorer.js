@@ -2,8 +2,10 @@
 // Every upstream call is GET and uses the selected account's own OAuth grant.
 // Raw responses live only in request memory; this module never archives them.
 import { verifiedAdminEmail } from "./admin-auth.js";
-import { listIdentifiedPlayerDirectory } from "./player-identity-links.js";
-import { CAPTAIN_PREFIX, PLANNER_PREFIX, captainConfigReady, captainSessionKey, plannerSessionKey, validDurableGrantKey } from "./captain-vault.js";
+import { CAPTAIN_PREFIX, PLANNER_PREFIX, captainConfigReady, captainSessionKey, plannerSessionKey, validDurableGrantKey, getCaptainRecord } from "./captain-vault.js";
+import { readConnectedPersonalRoster } from "./connected-personal-rosters.js";
+import { CONNECTED_ALLIANCE_PREFIX } from "./connected-alliance-index.js";
+import { validAccountLinkTag, validMembershipVersion } from "./account-link-provenance.js";
 import { API_KEY } from "./player-card.js";
 import { normalizePlannerRoster } from "./personal-roster-normalization.js";
 
@@ -214,23 +216,6 @@ async function providerGet(path,token,params={},fetchImpl=fetch,requestSignal=nu
   }catch(error){return {error:requestSignal?.aborted?"cancelled":error?.name==="TimeoutError"?"provider-timeout":"provider-unavailable"};}
 }
 
-async function activeConsents(env,now=Date.now(),cursor=undefined){
-  const page=await env.CAPTAIN_BUCKET.list({prefix:CONSENT_PREFIX,limit:100,...(cursor?{cursor}:{})});
-  const entries=[];
-  for(const item of page.objects||[]){
-    const match=item.key.match(/^scopely-explorer-consents\/v1\/(planner\/)?([a-f0-9]{64})\.json$/);
-    if(!match)continue;
-    const type=match[1]?"planner":"captain",hash=match[2];
-    let record;try{const object=await env.CAPTAIN_BUCKET.get(item.key);record=object?JSON.parse(await object.text()):null;}catch{continue;}
-    if(validConsent(record,now)&&(!record.sessionType||record.sessionType===type))
-      entries.push({hash,type,key:sessionKeyFor(type,hash),record});
-    else if(record&&record.expiresAt<=now){
-      try{await env.CAPTAIN_BUCKET.delete(item.key);
-        if(typeof record.playerRef==="string")await env.CAPTAIN_BUCKET.delete(CONSENT_INDEX_PREFIX+record.playerRef+".json");}catch{}
-    }
-  }
-  return {entries,hasMore:page.truncated===true,cursor:page.truncated?page.cursor:null};
-}
 async function resolveConsentOnly(env,playerRef,now=Date.now()){
   if(typeof playerRef!=="string"||!/^[-_A-Za-z0-9]{43}$/.test(playerRef))return null;
   let index;try{const object=await env.CAPTAIN_BUCKET.get(CONSENT_INDEX_PREFIX+playerRef+".json");
@@ -240,6 +225,7 @@ async function resolveConsentOnly(env,playerRef,now=Date.now()){
   const key=sessionKeyFor(type,index.sessionHash);
   if(!key)return null;
   const hash=index.sessionHash;
+  if(await hashRef(env,key)!==playerRef)return null;
   let record;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash,type));
     record=object?JSON.parse(await object.text()):null;}catch{return null;}
   if(!validConsent(record,now)||record.playerRef!==playerRef||
@@ -268,63 +254,114 @@ function scopesSummary(scope){
     allianceInventory:granted.has("m3p.f.ar.inv"),allianceActivity:granted.has("m3p.f.ar.act"),
     allianceHistoryRaid:granted.has("m3p.f.ar.raid"),allianceHistoryWar:granted.has("m3p.f.ar.war")};
 }
-async function listPlayers(request,env,fetchImpl,now,cursor){
-  const batch=await activeConsents(env,now,cursor),accounts=[];
-  const identities=await listIdentifiedPlayerDirectory(env,fetchImpl,now);
-  const current=await requestPlayerGrant(request,env,"cache-access");
-  const currentLocator=sessionLocator(current.sessionKey),currentHash=currentLocator?.hash||null;
-  const currentType=currentLocator?.type||null;
-  const currentPlayerRef=current.sessionKey?await hashRef(env,current.sessionKey):null;
-  for(const row of batch.entries){
-    const playerRef=await hashRef(env,row.key),grant=await coordinatorGrant(env,row.key,"cache-access");
-    if(!grant){accounts.push({playerRef,name:row.record.playerName||null,
-      alliance:row.record.allianceName||null,status:"session-unavailable",
-      identityStatus:"account-consent-verified",scopeStatus:"unavailable",
-      explorerConsentStatus:"active-but-session-unavailable",
-      consentExpiresAt:new Date(row.record.expiresAt).toISOString(),scopes:null,lastRetrievedAt:null,
-      isCurrentBrowserAccount:row.hash===currentHash&&row.type===currentType});continue;}
-    const lastRetrievedAt=row.type==="captain"?await latestArchiveAt(env.CAPTAIN_BUCKET,row.hash):null;
-    accounts.push({playerRef,name:row.record.playerName||null,
-      alliance:row.record.allianceName||null,status:"authorized",
-      identityStatus:"account-consent-verified",scopeStatus:"available",
-      explorerConsentStatus:"active",
-      consentedAt:new Date(row.record.grantedAt).toISOString(),
-      consentExpiresAt:new Date(row.record.expiresAt).toISOString(),
-      accessExpiresAt:grant.accessExpiresAt?new Date(grant.accessExpiresAt).toISOString():null,
-      scopes:scopesSummary(grant.scope),lastRetrievedAt,isCurrentBrowserAccount:row.hash===currentHash&&row.type===currentType});
-  }
-  let currentSession=null;
-  if(currentPlayerRef&&!accounts.some(row=>row.isCurrentBrowserAccount)){
-    const playerRef=currentPlayerRef;
-    if(playerRef)currentSession={playerRef,name:null,alliance:null,status:"consent-required",
-      identityStatus:"current-oauth-session-not-player-directory-matched",scopeStatus:"available",
-      explorerConsentStatus:"not-authorized",consentedAt:null,consentExpiresAt:null,
-      accessExpiresAt:current.accessExpiresAt?new Date(current.accessExpiresAt).toISOString():null,
-      scopes:scopesSummary(current.scope),lastRetrievedAt:null,isCurrentBrowserAccount:true};
-  }
-  return {accounts,identifiedPlayers:identities.players,identitiesComplete:identities.complete,
-    identitiesReason:identities.reason,
-    accountsComplete:!batch.hasMore,nextCursor:batch.cursor,
-    currentSession,
-    currentAccountConsentStatus:currentPlayerRef&&accounts.some(row=>row.isCurrentBrowserAccount)?"authorized":
-      currentPlayerRef?"not-authorized":current.error||"not-connected"};
-}
-async function latestArchiveAt(bucket,sessionHash){
-  const prefix=`roster-batches/v1/player-extras/${sessionHash}/`;
-  let latest=null;
-  try{
-    const list=await bucket.list({prefix,limit:100});
-    for(const item of list.objects||[]){
-      if(!item.key.endsWith("/latest.json"))continue;
-      const object=await bucket.get(item.key);if(!object)continue;
-      const data=JSON.parse(await object.text());
-      const time=Date.parse(data?.capturedAt||"");
-      if(Number.isFinite(time)&&(!latest||time>Date.parse(latest)))latest=data.capturedAt;
+// The encrypted OAuth vault is the connection registry. Consent is a separate
+// permission, and the public player directory is never used to establish identity.
+const REGISTRY_BATCH=4, REGISTRY_LIMIT=10000;
+async function registryKeys(bucket,offset){
+  let cursor,seen=0;const keys=[];
+  do{
+    const page=await bucket.list({prefix:CAPTAIN_PREFIX,limit:1000,...(cursor?{cursor}:{})});
+    for(const entry of page.objects||[]){
+      if(!validDurableGrantKey(entry.key))continue;
+      if(seen>=offset&&keys.length<REGISTRY_BATCH+1)keys.push(entry.key);
+      seen++;
+      if(keys.length>REGISTRY_BATCH||seen>=REGISTRY_LIMIT)break;
     }
-  }catch{}
-  return latest;
+    if(keys.length>REGISTRY_BATCH||seen>=REGISTRY_LIMIT||!page.truncated)break;
+    if(!page.cursor||page.cursor===cursor)throw Error("registry-pagination-unavailable");
+    cursor=page.cursor;
+  }while(cursor);
+  return {keys:keys.slice(0,REGISTRY_BATCH),more:keys.length>REGISTRY_BATCH,
+    limited:seen>=REGISTRY_LIMIT&&keys.length<=REGISTRY_BATCH};
 }
-
+async function readJsonObject(bucket,key){
+  try{const item=await bucket.get(key);return item?JSON.parse(await item.text()):null;}catch{return null;}
+}
+// A membership tag binds this OAuth session to a specific archived member.
+// Names and volatile member IDs alone are never used as identity evidence.
+async function boundRosterArchive(env,index,now){
+  if(index?.version!==1||!/^[a-f0-9]{64}$/.test(index.fingerprint||"")||
+    index.memberBindingVersion!==2||!validAccountLinkTag(index.memberTag)||
+    !validMembershipVersion(index.membershipVersion)||
+    !(Date.parse(index.memberObservedAt)<=now&&Date.parse(index.memberObservedAt)>now-7*86400000))return null;
+  const base="roster-batches/v1/"+index.fingerprint+"/";
+  const manifest=await readJsonObject(env.CAPTAIN_BUCKET,base+"latest-complete.json");
+  if(manifest?.version!==1||manifest.fingerprint!==index.fingerprint||
+    manifest.memberBindingVersion!==2||manifest.membershipVersion!==index.membershipVersion||
+    !validAccountLinkTag(manifest.membershipContextTag)||
+    !/^[-a-f0-9]{36}$/.test(manifest.runId||"")||!(Date.parse(manifest.expiresAt)>now)||
+    !Array.isArray(manifest.memberBindings))return null;
+  const matches=manifest.memberBindings.filter(row=>row?.tag===index.memberTag);
+  if(matches.length!==1)return null;
+  const role=String(matches[0].index);
+  if(role!=="self"&&(!/^(0|[1-9]\d{0,2})$/.test(role)||Number(role)>=manifest.coMembers))return null;
+  const roster=await readJsonObject(env.CAPTAIN_BUCKET,base+manifest.runId+"/member-"+role+".json");
+  if(roster?.version!==1||roster.runId!==manifest.runId||roster.allianceFingerprint!==index.fingerprint||
+    String(roster.memberIndex)!==role||roster.expiresAt!==manifest.expiresAt||
+    !Array.isArray(roster.characters))return null;
+  return roster;
+}
+async function archiveSummary(env,key,now){
+  const locator=sessionLocator(key);
+  if(locator?.type!=="captain")return {lastRetrievedAt:null,playerName:null,allianceName:null};
+  const hash=locator.hash;
+  const [roster,alliance,...manifests]=await Promise.all([
+    readConnectedPersonalRoster(env,key,now).catch(()=>null),
+    readJsonObject(env.CAPTAIN_BUCKET,CONNECTED_ALLIANCE_PREFIX+hash),
+    ...["personal-inventory","personal-wishlist","personal-squads","personal-events"].map(resource=>
+      readJsonObject(env.CAPTAIN_BUCKET,`roster-batches/v1/player-extras/${hash}/${resource}/self/latest.json`))
+  ]);
+  const bound=roster?null:await boundRosterArchive(env,alliance,now);
+  const availability={};
+  if(roster||bound)availability["personal-roster"]={capturedAt:(roster||bound).capturedAt,
+    count:(roster?.characters||bound?.characters)?.length??null,complete:true,source:roster?"roster personnel R2":"roster d’alliance lié et vérifié"};
+  let last=roster?.capturedAt||bound?.capturedAt||null;
+  for(const manifest of manifests){
+    const time=Date.parse(manifest?.capturedAt||"");
+    if(manifest?.version===1&&manifest.mode==="oauth-personal"&&Date.parse(manifest.expiresAt)>now&&Number.isFinite(time)){
+      availability[manifest.resource]={capturedAt:manifest.capturedAt,count:manifest.total??null,
+        complete:manifest.complete===true,source:"archive personnelle R2"};
+      if(!last||time>Date.parse(last))last=manifest.capturedAt;
+    }
+  }
+  return {lastRetrievedAt:last,availability,playerName:roster?.playerName||bound?.name||null,
+    allianceName:roster?.allianceName||(alliance?.version===1&&typeof alliance.name==="string"&&
+      Date.parse(alliance.observedAt)>now-7*86400000?alliance.name:null)};
+}
+async function listPlayers(request,env,now,offset){
+  const batch=await registryKeys(env.CAPTAIN_BUCKET,offset),accounts=[];
+  const current=await requestSessionIdentity(request,env);
+  const counts={connected:0,usable:0,refreshRequired:0,unavailable:0,consented:0};
+  for(const key of batch.keys){
+    const playerRef=await hashRef(env,key);
+    if(!playerRef)continue;
+    const locator=sessionLocator(key);
+    const record=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,now);
+    const consent=await resolveConsentOnly(env,playerRef,now);
+    const archive=await archiveSummary(env,key,now);
+    const oauthStatus=!record?"reconnect-or-unavailable":
+      record.accessExpiresAt>now?"active":"refresh-required";
+    counts.connected++;
+    if(oauthStatus==="active")counts.usable++;
+    else if(oauthStatus==="refresh-required")counts.refreshRequired++;
+    else counts.unavailable++;
+    if(consent)counts.consented++;
+    accounts.push({playerRef,name:archive.playerName||consent?.record.playerName||null,
+      alliance:archive.allianceName||consent?.record.allianceName||null,
+      oauthStatus,explorerConsentStatus:consent?"active":"not-authorized",
+      status:!record?"session-unavailable":!consent?"consent-required":
+        oauthStatus==="active"?"authorized":"refresh-required",
+      consentExpiresAt:consent?new Date(consent.record.expiresAt).toISOString():null,
+      accessExpiresAt:record?new Date(record.accessExpiresAt).toISOString():null,
+      scopes:record?scopesSummary(record.scope):null,lastRetrievedAt:consent?archive.lastRetrievedAt:null,
+      archiveAvailability:consent?(archive.availability||{}):{},
+      canReadCache:!!record&&!!consent,canExploreLive:!!record&&!!consent,
+      isCurrentBrowserAccount:current.sessionKey===key});
+  }
+  return {accounts,counts,accountsComplete:!batch.more&&!batch.limited,
+    registryLimited:batch.limited,nextCursor:batch.more?String(offset+batch.keys.length):null,
+    countUnit:"oauth-session-records"};
+}
 export function publicRoute(route){
   const mode=typeof route?.mode==="string"?route.mode:"";
   const knownModes=["self","event-detail","current-alliance","recruit-detail","shared-member",
@@ -606,7 +643,7 @@ async function plannerCache(env,account,resource,itemType,now){
       redactedFields:redactedPaths};
   }catch{return {status:"unavailable",reason:"cache-read-failed"};}
 }
-async function archivedRaw(bucket,sessionHash,archiveResource,now){
+async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
   if(!archiveResource)return null;
   const prefix=`roster-batches/v1/player-extras/${sessionHash}/${archiveResource}/self/`;
   try{
@@ -617,7 +654,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now){
       manifest.mode!=="oauth-personal"||!Array.isArray(manifest.pages)||!manifest.pages.length||
       !Number.isFinite(captured)||!Number.isFinite(expires)||expires<=now||expires-captured>7*86400000+1000)return null;
     const pages=[];let totalBytes=0;
-    for(const page of manifest.pages){
+    for(const page of manifest.pages.slice(start-1,start+1)){
       if(typeof page?.key!=="string"||!page.key.startsWith(prefix)||!page.key.endsWith(".json"))return null;
       const object=await bucket.get(page.key);if(!object)return null;
       const record=JSON.parse(await object.text());
@@ -631,26 +668,70 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now){
     }
     return {status:"cached",representation:"original-archive",originalAvailable:true,
       endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
-      pageCount:pages.length,totalAnnounced:manifest.total??null,complete:true,pages};
+      pageCount:manifest.pages.length,totalAnnounced:manifest.total??null,
+      bytes:totalBytes,provenance:"private-r2-player-extras",complete:manifest.complete===true,
+      nextArchivePage:start+pages.length<=manifest.pages.length?start+pages.length:null,pages};
   }catch{return null;}
 }
-async function cachedData(env,account,route,now){
+async function personalRosterArchive(env,key,now){
+  const roster=await readConnectedPersonalRoster(env,key,now).catch(()=>null);
+  if(!roster)return null;
+  const prefix="roster-batches/v1/connected-personal-rosters/"+sessionLocator(key).hash+"/";
+  let cursor,scanned=0;
+  do{
+    const listing=await env.CAPTAIN_BUCKET.list({prefix,limit:100,...(cursor?{cursor}:{})});
+    for(const item of listing.objects||[]){
+      if(++scanned>500)break;
+      if(!/^[-a-f0-9]{36}\/source\.json$/.test(item.key.slice(prefix.length)))continue;
+      if(Number.isFinite(item.size)&&item.size>5_000_000)continue;
+      const source=await readJsonObject(env.CAPTAIN_BUCKET,item.key);
+      if(source?.version!==1||source.kind!=="private-provider-source"||
+        source.session!==sessionLocator(key).hash||source.capturedAt!==roster.capturedAt||
+        source.allianceFingerprint!==roster.allianceFingerprint||!Array.isArray(source.pages))continue;
+      const redactedFields=[];
+      const pages=source.pages.filter(p=>isObject(p?.payload)).map(p=>({
+        endpoint:p.path,httpStatus:p.httpStatus,receivedAt:source.capturedAt,
+        payload:redactScopelySecrets(p.payload,"$",redactedFields)}));
+      if(pages.length)return {status:"cached",representation:"original-archive",originalAvailable:true,
+        provenance:"private-r2-connected-personal-roster",retrievedAt:roster.capturedAt,
+        endpoint:"/player/v1/roster",rowCount:roster.characters.length,pageCount:pages.length,
+        complete:true,bytes:new TextEncoder().encode(JSON.stringify(pages)).length,pages};
+    }
+    if(scanned>500||!listing.truncated||!listing.cursor||listing.cursor===cursor)break;
+    cursor=listing.cursor;
+  }while(cursor);
+  return {status:"cached",representation:"normalized-cache",originalAvailable:false,
+    provenance:"private-r2-connected-personal-roster",retrievedAt:roster.capturedAt,
+    rowCount:roster.characters.length,complete:true,data:redactScopelySecrets(roster.characters)};
+}
+async function cachedData(env,account,route,now,start=1){
   const archiveMap={"personal-inventory":"personal-inventory","personal-wishlist":"personal-wishlist",
     "personal-squads":"personal-squads","personal-events":"personal-events"};
   const locator=sessionLocator(account.key),hash=locator?.hash,sources=[];
   if(locator?.type==="captain"&&hash&&archiveMap[route.id]){
-    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now);
+    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start);
     if(raw)sources.push(raw);
   }
-  if(route.id==="personal-roster"&&account.accessToken){
+  if(route.id==="personal-roster"&&locator?.type==="captain"){
+    const raw=await personalRosterArchive(env,account.key,now);
+    if(raw)sources.push(raw);
+    if(!raw){
+      const index=await readJsonObject(env.CAPTAIN_BUCKET,CONNECTED_ALLIANCE_PREFIX+hash);
+      const bound=await boundRosterArchive(env,index,now);
+      if(bound)sources.push({status:"cached",representation:"normalized-cache",originalAvailable:false,
+        provenance:"private-r2-verified-alliance-roster",receivedAt:bound.capturedAt,
+        rowCount:bound.characters.length,complete:true,data:redactScopelySecrets(bound.characters)});
+    }
+  }
+  if(route.id==="personal-roster"&&account.accessToken&&!sources.length){
     const cached=await plannerCache(env,account,"roster",null,now);
     if(cached.status==="cached")sources.push(cached);
   }
-  if(route.id==="personal-events"&&account.accessToken){
+  if(route.id==="personal-events"&&account.accessToken&&!sources.length){
     const cached=await plannerCache(env,account,"events",null,now);
     if(cached.status==="cached")sources.push(cached);
   }
-  if(route.id==="personal-inventory"&&account.accessToken){
+  if(route.id==="personal-inventory"&&account.accessToken&&!sources.length){
     for(const itemType of ["CONSUMABLE","ISOITEM","SHARD"]){
       const cached=await plannerCache(env,account,"inventory",itemType,now);
       if(cached.status==="cached")sources.push({...cached,itemType});
@@ -676,7 +757,7 @@ function sessionCookie(request,name){
   const id=values[0].slice(name.length+1);
   return SESSION_ID.test(id)?id:null;
 }
-async function requestPlayerGrant(request,env,action="cache-access"){
+async function requestSessionIdentity(request,env){
   if(!captainConfigReady(env))return {error:"not-configured",status:503};
   const plannerId=sessionCookie(request,PLANNER_COOKIE);
   const captainId=plannerId?null:sessionCookie(request,CAPTAIN_COOKIE);
@@ -684,10 +765,7 @@ async function requestPlayerGrant(request,env,action="cache-access"){
   const sessionType=plannerId?"planner":"captain",sessionId=plannerId||captainId;
   let key;try{key=sessionType==="planner"?await plannerSessionKey(sessionId):await captainSessionKey(sessionId);}
   catch{return {error:"invalid-session",status:401};}
-  const identity={sessionKey:key,sessionId,sessionType};
-  const grant=await coordinatorGrant(env,key,action);
-  if(!grant)return {error:"authorization-unavailable",status:503,...identity};
-  return {...grant,...identity};
+  return {sessionKey:key,sessionId,sessionType};
 }
 function sameOrigin(request){return request.headers.get("Origin")===ORIGIN;}
 function jsonBody(request,max=1500){return request.text().then(raw=>{
@@ -705,15 +783,15 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<header><a href="/admin#scopely">← Administration LoSP</a><h1>Explorateur des données Scopely</h1>'+ 
     '<p>Consultation et recherche dans les données API des joueurs</p></header><main>'+ 
     '<section class="notice"><h2>Confidentialité et autorisations</h2>'+ 
-    '<p>Les joueurs connus du service restent des identités non liées tant qu’aucune association de compte vérifiée n’existe. Seuls les comptes qui ont accordé séparément l’accès à cet explorateur sont consultables. Un partage de roster n’autorise pas l’accès à l’inventaire.</p>'+ 
+    '<p>Seuls les comptes directement connectés à Scopely figurent dans la liste. La consultation par le propriétaire nécessite le consentement spécifique du titulaire. Le partage de roster ne donne pas accès à l’inventaire.</p>'+ 
     '<p>Aucune réponse Scopely n’est enregistrée par cet outil. Les réponses affichées restent en mémoire de cette page et sont effacées au changement de compte, à la révocation ou à la fermeture.</p>'+ 
     '<a class="button secondary" href="/scopely-explorer-consent.html" target="_blank" rel="noopener">Gérer le consentement de mon compte</a></section>'+ 
-    '<section><h2>Sélection du joueur</h2><button id="load-players" type="button">Charger les joueurs identifiés et comptes autorisés</button><label for="player-filter">Rechercher un nom</label><input id="player-filter" type="search" autocomplete="off" placeholder="Nom MSF ou alliance">'+
-    '<label for="player-select">Joueurs et comptes connus</label><select id="player-select"><option value="">Clique sur « Charger les joueurs »</option></select>'+ 
+    '<section><h2>Sélection du compte</h2><button id="load-players" type="button">Charger les comptes connectés à Scopely</button><label for="player-filter">Rechercher un nom</label><input id="player-filter" type="search" autocomplete="off" placeholder="Nom MSF ou alliance">'+
+    '<label for="player-select">Comptes connectés</label><select id="player-select"><option value="">Charger les comptes connectés</option></select>'+ 
     '<p id="player-status" role="status">Aucune donnée Scopely n’est demandée au chargement.</p><div id="player-details"></div></section>'+ 
     '<section><h2>Endpoints GET disponibles</h2><p>Le catalogue inclut les endpoints /player/v1 officiellement documentés. Les routes exigeant une autre identité ou un consentement non vérifiable restent bloquées.</p>'+ 
     '<div class="toolbar"><label for="category-select">Catégorie à explorer</label><select id="category-select"><option value="">Choisir une catégorie</option></select><button id="load-cache" class="secondary" type="button">Consulter les données disponibles</button><button id="collect-selected" type="button">Explorer les endpoints sélectionnés</button><button id="collect-category" class="secondary" type="button">Explorer cette catégorie</button><button id="collect-all" class="secondary" type="button">Explorer toutes les routes accessibles</button><label class="inline"><input id="single-page" type="checkbox">Première page seulement (résultat partiel)</label><label class="inline"><input id="force-refresh" type="checkbox">Forcer une nouvelle récupération</label><button id="cancel-collect" class="danger" type="button" disabled>Annuler la campagne</button></div>'+ 
-    '<p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
+    '<button id="clear-results" class="secondary" type="button">Effacer les résultats en mémoire</button><p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
     '<section><h2>Recherche transversale</h2><p>La recherche parcourt les réponses chargées dans cette page. Une correspondance numérique reste une piste à vérifier.</p>'+ 
     '<div class="search-grid"><label>Mode<select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur numérique approximative</option><option value="range">Intervalle numérique</option></select></label>'+ 
     '<label>Valeur<input id="search-value" type="search" inputmode="decimal" placeholder="ex. 1 234 567"></label>'+ 
@@ -732,21 +810,23 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
   if(url.origin!==ORIGIN)return fail(403,"origin-not-allowed");
   if(url.pathname!=="/scopely-explorer/api/consent")return fail(404,"not-found");
   if(request.method==="GET"){
-    const grant=await requestPlayerGrant(request,env);
+    const grant=await requestSessionIdentity(request,env);
     if(grant.error)return json({status:"not-connected",reason:grant.error});
+    const stored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,grant.sessionKey,now);
+    if(!stored)return json({status:"not-connected",reason:"session-unavailable"});
     const locator=sessionLocator(grant.sessionKey),hash=locator?.hash,type=locator?.type;
     if(!hash||!type)return json({status:"not-connected",reason:"session-type-not-supported"});
     let record=null;try{const object=await env.CAPTAIN_BUCKET.get(consentKey(hash,type));record=object?JSON.parse(await object.text()):null;}catch{}
     return json({status:validConsent(record,now)?"authorized":"not-authorized",
       consentExpiresAt:validConsent(record,now)?new Date(record.expiresAt).toISOString():null,
-      scopeAvailable:scopesSummary(grant.scope)});
+      oauthStatus:stored.accessExpiresAt>now?"active":"refresh-required",scopeAvailable:scopesSummary(stored.scope)});
   }
   if(request.method!=="POST")return fail(405,"method-not-allowed");
   if(!sameOrigin(request)||!(request.headers.get("Content-Type")||"").toLowerCase().startsWith("application/json"))
     return fail(403,"origin-or-content-type-not-allowed");
   let body;try{body=await jsonBody(request);}catch{return fail(400,"invalid-request");}
   if(Object.keys(body).some(key=>key!=="accept")||typeof body.accept!=="boolean")return fail(400,"invalid-request");
-  const grant=await requestPlayerGrant(request,env,"access");
+  const grant=await requestSessionIdentity(request,env);
   if(grant.error)return fail(grant.status||401,grant.error);
   const locator=sessionLocator(grant.sessionKey),hash=locator?.hash,type=locator?.type;
   if(!hash||!type)return fail(403,"session-type-not-supported");
@@ -757,14 +837,16 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
     if(oldRef)await env.CAPTAIN_BUCKET.delete(CONSENT_INDEX_PREFIX+oldRef+".json");
     return json({status:"revoked"});
   }
-  if(!hasScope(grant.scope,"m3p.f.pr.pro"))return fail(403,"scope-insufficient",{requiredScope:"m3p.f.pr.pro"});
-  // This identity confirmation uses only the player's own current OAuth grant.
-  const profile=await providerGet("/player/v1/card",grant.accessToken,{},fetchImpl);
-  if(profile.error||typeof profile.payload?.data?.name!=="string")return fail(502,"profile-unavailable");
+  // The authenticated browser session binds consent to its own encrypted grant.
+  // A profile scope is not required to consent to other already granted scopes.
+  const stored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,grant.sessionKey,now);
+  if(!stored)return fail(401,"session-unavailable");
+  const archive=await archiveSummary(env,grant.sessionKey,now);
   const playerRef=await hashRef(env,grant.sessionKey);
   if(!playerRef)return fail(503,"account-reference-unavailable");
   const grantedAt=now,record={version:1,permission:"player-v1-get",playerRef,sessionType:type,
-    playerName:profile.payload.data.name,grantedAt,expiresAt:grantedAt+CONSENT_MS,policyVersion:1};
+    playerName:archive.playerName||null,allianceName:archive.allianceName||null,
+    grantedAt,expiresAt:grantedAt+CONSENT_MS,policyVersion:1};
   try{
     await env.CAPTAIN_BUCKET.put(key,JSON.stringify(record),{httpMetadata:{contentType:"application/json",
       cacheControl:"private, no-store"}});
@@ -772,9 +854,9 @@ export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,n
       JSON.stringify({version:2,sessionHash:hash,sessionType:type}),{httpMetadata:{contentType:"application/json",
         cacheControl:"private, no-store"}});
   }catch{return fail(503,"consent-storage-unavailable");}
-  return json({status:"authorized",player:{name:profile.payload.data.name},
+  return json({status:"authorized",player:{name:record.playerName},
     grantedAt:new Date(grantedAt).toISOString(),expiresAt:new Date(record.expiresAt).toISOString(),
-    scopes:scopesSummary(grant.scope)});
+    scopes:scopesSummary(stored.scope)});
 }
 
 export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now=Date.now()){
@@ -786,16 +868,16 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
   if(path==="/admin/api/scopely-explorer/catalog"&&request.method==="GET")
     return json(publicExplorerCatalog());
   if(path==="/admin/api/scopely-explorer/players"&&request.method==="GET"){
-    const cursor=url.searchParams.get("cursor")||undefined;
-    if(cursor&&(cursor.length>1024||!/^[A-Za-z0-9_=-]+$/.test(cursor)))return fail(400,"invalid-cursor");
-    return json(await listPlayers(request,env,fetchImpl,now,cursor));
+    const cursor=url.searchParams.get("cursor")||"0";
+    if(!/^\d{1,5}$/.test(cursor)||Number(cursor)>=REGISTRY_LIMIT)return fail(400,"invalid-cursor");
+    try{return json(await listPlayers(request,env,now,Number(cursor)));}
+    catch{return fail(503,"oauth-registry-unavailable");}
   }
   if(path==="/admin/api/scopely-explorer/access"&&request.method==="GET"){
     const consent=await resolveConsentOnly(env,url.searchParams.get("playerRef"),now);
     if(!consent)return fail(403,"player-consent-revoked-or-expired");
-    // Status checks never renew credentials; only an explicit live read may do so.
-    const grant=await coordinatorGrant(env,consent.key,"cache-access");
-    return json({status:grant?"authorized":"session-unavailable",
+    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,now);
+    return json({status:!grant?"session-unavailable":grant.accessExpiresAt>now?"authorized":"refresh-required",
       consentExpiresAt:new Date(consent.record.expiresAt).toISOString(),
       accessExpiresAt:grant?.accessExpiresAt?new Date(grant.accessExpiresAt).toISOString():null,
       scopes:grant?scopesSummary(grant.scope):null});
@@ -806,8 +888,18 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
     const consent=await resolveConsentOnly(env,url.searchParams.get("playerRef"),now);
     if(!consent)return fail(403,"player-consent-revoked-or-expired");
     // Cache-only reads must never trigger token refresh or any Scopely request.
-    const grant=await coordinatorGrant(env,consent.key,"cache-access");
-    return cachedData(env,grant?{...consent,...grant}:consent,route,now);
+    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,now);
+    if(!grant)return fail(403,"session-unavailable");
+    if(route.scope&&!route.scope.split("|").some(scope=>hasScope(grant.scope,scope)))
+      return fail(403,"scope-insufficient",{requiredScope:route.scope});
+    const page=url.searchParams.get("archivePage")||"1";
+    if(!/^\d{1,5}$/.test(page)||Number(page)<1)return fail(400,"invalid-archive-page");
+    const response=await cachedData(env,{...consent,...grant},route,now,Number(page));
+    const stillConsented=await resolveConsentOnly(env,consent.playerRef,Date.now());
+    const stillStored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,consent.key,Date.now());
+    if(!stillConsented||stillConsented.key!==consent.key||!stillStored)
+      return fail(403,"player-consent-revoked-or-expired");
+    return response;
   }
   if(path==="/admin/api/scopely-explorer/read"&&request.method==="POST"){
     if(!sameOrigin(request)||!(request.headers.get("Content-Type")||"").toLowerCase().startsWith("application/json"))

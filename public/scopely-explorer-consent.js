@@ -24,7 +24,7 @@ async function refresh(){
       revoke.disabled=false;
     }else{
       status.textContent="Votre compte est connecté. Votre autorisation spécifique à l’explorateur n’est pas encore active.";
-      grant.disabled=!data.scopeAvailable?.profile;
+      grant.disabled=false;
     }
   }catch(error){status.textContent=`Statut indisponible: ${error.message}. Vous pouvez actualiser la page ou vous reconnecter.`;}
 }
