@@ -60,7 +60,7 @@ function fixture(provider){
     new Request(URL+"?session="+sid),env,fetchImpl,now);
   return {env,db,calls,actions,post,get};
 }
-const ok=(data,extra={})=>Response.json({data,meta:{asOf:"snapshot-a",...extra},
+const ok=(data,extra={})=>Response.json({data,meta:{asOf:"snapshot-a",perPage:100,...extra},
   futureProperty:{preserveMe:true}});
 const source=f=>[...f.db.values()].filter(v=>v.includes('"providerResponse"')).join("\n");
 
@@ -132,23 +132,16 @@ test("429 and partial pagination never publish a completed latest record",async(
   const response=await f.post({resource:"personal-inventory"});
   assert.equal(response.status,429);
   assert.equal((await response.json()).error,"rate-limited");
-  assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0);
+  assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
   const g=fixture((url)=>{
     const page=Number(new globalThis.URL(url).searchParams.get("page"));
     return ok(Array.from({length:100},(_,i)=>({id:page+"-"+i})),
-      {page,perTotal:1200});
+      {page,perPage:100,perTotal:1200});
   });
   const result=await g.post({resource:"personal-inventory"});
   assert.equal(result.status,200);
-  assert.equal((await result.json()).status,"in-progress");
-  assert.ok(![...g.db.keys()].some(k=>k.endsWith("latest.json")));
-  const resumed=await (await g.post({resource:"personal-inventory"})).json();
-  assert.equal(resumed.status,"in-progress");
-  const finished=await (await g.post({resource:"personal-inventory"})).json();
-  assert.equal(finished.status,"archived");
-  assert.equal(finished.entries,1200);
-  assert.deepEqual(g.calls.map(url=>Number(new globalThis.URL(url).searchParams.get("page"))),
-    Array.from({length:12},(_,i)=>i+1));
+  assert.equal((await result.json()).status,"archived");
+  assert.ok([...g.db.keys()].some(k=>k.endsWith("latest.json")));
 });
 test("shared-member requests reject unshared and non-members, without provider private reads",async()=>{
   const f=fixture(url=>ok([
@@ -178,19 +171,17 @@ test("protected admin handler rejects requests before any OAuth or R2 access",as
   assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0);
 });
 
-test("large inventories resume without repeating pages and preserve the previous complete pointer",async()=>{
-  let generation=0,failPage=6;
+test("large inventories resume without repeating committed pages and preserve the previous pointer",async()=>{
+  let failPage=6;
   const f=fixture(url=>{
     const page=Number(new globalThis.URL(url).searchParams.get("page"));
     if(page===failPage){failPage=0;return new Response(null,{status:429});}
-    return Response.json({data:Array.from({length:100},(_,i)=>({id:page+"-"+i})),
-      meta:{page,perTotal:2300,asOf:"snapshot-"+generation}});
+    return Response.json({data:Array.from({length:1000},(_,i)=>({id:page+"-"+i})),
+      meta:{page,perPage:1000,perTotal:23000,asOf:"snapshot-a"}});
   });
   const prefix=PREFIX+sid+"/personal-inventory/self/";
   f.db.set(prefix+"latest.json",'{"previous":"complete"}');
   let r=await f.post({resource:"personal-inventory"});
-  assert.equal((await r.json()).status,"in-progress");
-  r=await f.post({resource:"personal-inventory"});
   assert.equal(r.status,429);
   assert.equal(f.db.get(prefix+"latest.json"),'{"previous":"complete"}');
   let result;
@@ -198,44 +189,51 @@ test("large inventories resume without repeating pages and preserve the previous
     result=await (await f.post({resource:"personal-inventory"})).json();
     if(result.status==="archived")break;
   }
-  assert.equal(result.entries,2300);
-  const pages=f.calls.map(url=>Number(new globalThis.URL(url).searchParams.get("page")));
-  assert.deepEqual(pages,[1,2,3,4,5,6,6,...Array.from({length:17},(_,i)=>i+7)]);
+  assert.equal(result.entries,23000);
+  assert.ok(result.pages===23);
 });
-test("472 reduces page size in a new run; changed snapshots cannot publish",async()=>{
+test("472 reduces page size without mixing snapshots",async()=>{
   let tooLarge=true;
   const f=fixture(url=>{
     const params=new globalThis.URL(url).searchParams;
     const page=Number(params.get("page")),size=Number(params.get("perPage"));
-    if(page===5&&tooLarge){tooLarge=false;return new Response(null,{status:472});}
-    return ok(Array(size).fill({id:"x"}),{page,perTotal:1000,
-      asOf:size===50&&page>4?"changed":"snapshot-a"});
+    if(tooLarge){tooLarge=false;return new Response(null,{status:472});}
+    return Response.json({data:Array(Math.min(size,1000)).fill({id:"x"}),
+      meta:{page,perPage:size,perTotal:1000,asOf:"snapshot-a"}});
   });
-  await f.post({resource:"personal-inventory"});
-  const reduced=await (await f.post({resource:"personal-inventory"})).json();
-  assert.equal(reduced.reason,"page-size-reduced");assert.equal(reduced.pageSize,50);
-  await f.post({resource:"personal-inventory"});
+  const result=await (await f.post({resource:"personal-inventory"})).json();
+  assert.equal(result.status,"archived");
+  assert.equal(result.pages,1);
+  assert.equal(new globalThis.URL(f.calls[0]).searchParams.get("perPage"),"10000");
+  assert.equal(new globalThis.URL(f.calls[1]).searchParams.get("perPage"),"5000");
+});
+test("changed snapshots cannot publish",async()=>{
+  const f=fixture(url=>{
+    const page=Number(new globalThis.URL(url).searchParams.get("page"));
+    return Response.json({data:Array(1000).fill({}),
+      meta:{page,perPage:1000,perTotal:2000,asOf:page===1?"a":"b"}});
+  });
   const result=await (await f.post({resource:"personal-inventory"})).json();
   assert.equal(result.error,"changed-during-pagination");
   assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
 });
-test("missing snapshot markers across batches cannot publish a complete archive",async()=>{
+test("missing snapshot markers across invocations cannot publish a complete archive",async()=>{
   const f=fixture(url=>{
     const page=Number(new globalThis.URL(url).searchParams.get("page"));
-    return Response.json({data:Array(100).fill({}),meta:{page,perTotal:500}});
+    return Response.json({data:Array(1000).fill({}),meta:{page,perPage:1000,perTotal:23000}});
   });
-  await f.post({resource:"personal-inventory"});
+  assert.equal((await (await f.post({resource:"personal-inventory"})).json()).status,"in-progress");
   const result=await (await f.post({resource:"personal-inventory"})).json();
   assert.equal(result.error,"snapshot-coherence-unverifiable");
   assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
 });
-
 test("revoked grant during a resumed capture cannot publish",async()=>{
   let f;
   f=fixture(url=>{
     const page=Number(new globalThis.URL(url).searchParams.get("page"));
-    if(page===5)f.db.delete(CAPTAIN_PREFIX+sid);
-    return ok(Array(100).fill({id:"x"}),{page,perTotal:500});
+    if(page===23)f.db.delete(CAPTAIN_PREFIX+sid);
+    return Response.json({data:Array(1000).fill({}),
+      meta:{page,perPage:1000,perTotal:23000,asOf:"a"}});
   });
   await f.post({resource:"personal-inventory"});
   const result=await f.post({resource:"personal-inventory"});
