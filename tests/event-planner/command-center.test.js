@@ -157,3 +157,22 @@ test("mission plan groups feasible actions, blocked unlocks, unknown progress, a
   assert.equal(plan.verdict.unknown,2);
   assert.equal(plan.verdict.open,4);
 });
+
+import {buildCommandPlanningAnalysis} from "../../public/event-planner/lib/command-center.js";
+import {buildStrategicOptimization} from "../../public/event-planner/lib/strategy-model.js";
+test("phase rewards require completing a feeder line and never use personal points",()=>{
+  const wrapper={id:"parent",name:"Poste",endTime:NOW+3600,milestone:{brackets:[{objective:{
+    progress:{points:134,completedTier:18},tiers:{18:{goal:130},19:{goal:140}}}}]}};
+  const feeder={id:"daily",startTime:NOW-10,endTime:NOW+3600,milestone:{scoring:{
+    cappedScorings:[{cap:10,soFar:4,rewardTier:1}]}}};
+  const action={index:0,kind:"fight",mode:"blitz",character:{id:"A",name:"A"},
+    subject:{type:"character"},status:"doable",remaining:6,pointsPerAction:2,fightsLeft:3};
+  const analysis=buildCommandPlanningAnalysis({wrapper,series:[{feeder,analysis:{supported:true,
+    actions:[action],groups:[{key:"a",actions:[0]}]}}],tiersById:{
+    daily:{0:{rewards:[{id:"EVTA_META_PARENT",quantity:6}]}},
+    parent:{18:{goal:130,rewards:[]},19:{goal:140,rewards:[]}}},now:NOW});
+  assert.equal(analysis.event.points,134);
+  const result=buildStrategicOptimization({analyses:[analysis],targets:{parent:19},now:NOW});
+  assert.equal(result.strategies[0].events[0].pointsAfter,140);
+  assert.equal(result.strategies[0].selected[0].uses,3);
+});

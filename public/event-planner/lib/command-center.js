@@ -259,3 +259,44 @@ export function buildCommandCenter(wrapper, feeders, tiersById = {}, nowSeconds 
     completed: claimableCount === 0 && rewardsDone && openLines.length === 0 && allLineProgressKnown,
   };
 }
+
+// Les points du poste sont attribués à la fin d’une ligne de série. Les points
+// personnels de cette série ne représentent jamais des points de phase.
+export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now=Date.now()/1000}) {
+  const parentProgress=progressOf(wrapper);
+  const points=finiteNonNegative(parentProgress?.points)?parentProgress.points:null;
+  const offset=finiteNonNegative(parentProgress?.completionOffset)?parentProgress.completionOffset:0;
+  const parentTiers=tiersById[wrapper?.id]||commandCenterTiersFromDetail(wrapper)||{};
+  const tiers=Object.entries(parentTiers).filter(([,tier])=>finiteNonNegative(tier.goal))
+    .map(([id,tier])=>({tier:Number(id)+offset,goal:tier.goal,
+      rewards:(splitCommandCenterRewards(tier).items||[]).filter(item=>!item.id.startsWith("EVTA_META_"))}))
+    .filter(tier=>Number.isFinite(tier.tier)).sort((a,b)=>a.tier-b.tier);
+  const actions=[],groups=[],strategyLevers=[],unparsed=[];
+  for(const {feeder,analysis} of series){
+    if(!analysis?.supported||Number(feeder?.startTime)>now||!(Number(feeder?.endTime)>now))continue;
+    const raw=feeder.milestone?.scoring?.cappedScorings||[];
+    const indexMap=new Map();
+    for(const action of analysis.actions||[]){
+      const line=raw[action.index],rewardTier=finiteNonNegative(line?.rewardTier)?line.rewardTier-1:null;
+      const reward=rewardTier===null?null:splitCommandCenterRewards(tiersById[feeder.id]?.[String(rewardTier)]);
+      const index=actions.length;
+      indexMap.set(action.index,index);
+      actions.push({...action,index,phasePoints:reward?.points??null,period:commandCenterPeriod(feeder),
+        deadline:feeder.endTime,seriesId:String(feeder.id)});
+    }
+    for(const group of analysis.groups||[]){
+      const indexes=group.actions.map(index=>indexMap.get(index)).filter(index=>index!==undefined);
+      if(indexes.length)groups.push({...group,key:`${feeder.id}:${group.key}`,actions:indexes});
+    }
+    for(const lever of analysis.strategyLevers||analysis.levers||[]){
+      const unlockedActions=(lever.unlockedActions||[]).filter(item=>indexMap.has(item.index))
+        .map(item=>({...item,index:indexMap.get(item.index)}));
+      if(unlockedActions.length)strategyLevers.push({...lever,uncappedPoints:0,unlockedActions});
+    }
+    unparsed.push(...(analysis.unparsed||[]));
+  }
+  return {supported:true,event:{id:String(wrapper.id),name:wrapper.name,points,
+    progressState:points===null?"unknown":"available",endTime:Number(wrapper.endTime),
+    currentTier:finiteNonNegative(parentProgress?.completedTier)?parentProgress.completedTier+offset:null},
+    tiers,actions,groups,strategyLevers,levers:strategyLevers,uncappedResources:[],unparsed};
+}

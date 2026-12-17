@@ -18,3 +18,11 @@ Une seule planification visible. Les événements gardent leurs points propres. 
 ## Suite
 
 Auditer la mutualisation et les affichages actuels, puis corriger le moteur et la vue synthétique. Qualifier avec des fixtures synthétiques sur mobile et publier seulement après contrôle des accès et de la procédure de déploiement. Actualiser ce journal après chaque étape.
+
+## Mutualisation et postes de commandement
+
+Le modèle regroupe les combats dont les modes ont une intersection et dont les personnages peuvent partager une équipe de cinq. Les lignes de trait restent séparées des équipes nommées sans preuve de composition. Les prérequis bloqués restent liés aux améliorations nécessaires. Une ligne ne participe qu’à un groupe.
+
+Les récompenses de phase des séries sont projetées uniquement après achèvement de leur ligne, à partir de la récompense du poste parent. Les points personnels des séries ne sont jamais ajoutés au score de phase. Les séries sans récompense de phase identifiable restent hors projection.
+
+Tests ciblés du modèle, de l’optimiseur et des postes réussis. Suite immédiate : refonte de la vue synthétique et qualification mobile.

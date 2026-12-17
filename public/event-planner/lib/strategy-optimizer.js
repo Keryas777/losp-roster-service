@@ -29,7 +29,8 @@ function sanitizeOption(option, eventIds, now) {
   const gainRows=(Array.isArray(option.gainRows)?option.gainRows:[]).filter(row=>eventIds.has(row?.eventId)&&
     Number.isSafeInteger(row?.pointsPerUse)&&row.pointsPerUse>0&&Number.isSafeInteger(row?.capPoints)&&row.capPoints>0)
     .map(row=>({eventId:row.eventId,pointsPerUse:row.pointsPerUse,capPoints:row.capPoints,
-      requiresAny:Array.isArray(row.requiresAny)?row.requiresAny.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==="string")):[]}));
+      requiresAny:Array.isArray(row.requiresAny)?row.requiresAny.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==="string")):[],
+      requiredUses:safeQty(row.requiredUses),completionPoints:safeQty(row.completionPoints)}));
   if(!Object.keys(gains).length&&!gainRows.length&&!(option.kind==="upgrade"&&Array.isArray(option.enables)&&option.enables.length))return null;
   const costs=(Array.isArray(option.costs)?option.costs:[]).map(item=>({resource:String(item?.resource||""),quantity:safeQty(item?.quantity)}));
   const costsPerUse=(Array.isArray(option.costsPerUse)?option.costsPerUse:[]).map(item=>({resource:String(item?.resource||""),quantity:safeQty(item?.quantity)}));
@@ -54,7 +55,9 @@ function optionGains(option,uses,selected){
   const result={...option.gains};
   for(const row of option.gainRows){
     if(!rowRequirementsMet(selected,row.requiresAny))continue;
-    result[row.eventId]=(result[row.eventId]||0)+Math.min(row.capPoints,uses*row.pointsPerUse);
+    const gain=row.requiredUses!==null&&row.completionPoints!==null
+      ? (uses>=row.requiredUses?row.completionPoints:0) : Math.min(row.capPoints,uses*row.pointsPerUse);
+    result[row.eventId]=(result[row.eventId]||0)+gain;
   }
   return result;
 }

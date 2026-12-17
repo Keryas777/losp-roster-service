@@ -129,24 +129,76 @@ function costOptions(candidate,candidates){
   });
 }
 
-function sharedActionKey(action,eventId,group){
-  if(action.kind==="login")return "login:daily";
-  if(action.character?.id)return `fight:${action.character.id}:${action.mode||action.kind}`;
-  if(action.subject?.type==="trait")return `fight:trait:${action.subject.traitId}:${action.mode||action.kind}`;
-  if(action.subject?.type==="any")return `fight:any:${action.mode||action.kind}`;
-  return `event:${eventId}:${group.key}`;
+const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel"};
+const modeLabel=mode=>modeNames[mode]||"Combat";
+function actionModes(action){
+  const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
+    .filter(mode=>typeof mode==="string"&&mode!=="multi"&&mode!=="any");
+  return [...new Set(modes)].sort();
 }
-function sharedActionLabel(action,group){
-  if(action.kind==="login")return "Connexion quotidienne";
-  const modes={blitz:"Blitz",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Conquête"};
-  const subject=action.character?.name||group.character?.name||
-    (action.subject?.type==="trait"?"Combat de trait":action.subject?.type==="any"?"Combat avec un personnage admissible":"Action de combat");
-  const mode=modes[group.mode]||modes[action.mode]||"Combat";
-  return `${mode} · ${subject}`;
+function requirementsEmpty(action){return !Object.values(action.requirements||{}).some(value=>Number.isFinite(value)&&value>0);}
+
+// Chaque ligne est affectée à une seule équipe. Les modes doivent avoir une
+// intersection explicite. Les traits exigent une équipe complète dans le modèle
+// source et restent séparés des personnages nommés.
+function sharedCombatGroups(rows){
+  const groups=[];
+  const ordered=[...rows].sort((a,b)=>{
+    const rank=row=>row.action.kind==="login"?0:row.action.character?.id?1:row.action.subject?.type==="trait"?2:3;
+    return rank(a)-rank(b)||a.eventId.localeCompare(b.eventId)||a.action.index-b.action.index;
+  });
+  for(const row of ordered){
+    const action=row.action,modes=actionModes(action),character=action.character?.id||null;
+    const trait=action.subject?.type==="trait"?action.subject.traitId:null;
+    const login=action.kind==="login";
+    const fight=["fight","mode"].includes(action.kind);
+    const any=fight&&!character&&!trait&&(action.subject?.type==="any"||action.kind==="mode")&&requirementsEmpty(action);
+    const canJoin=group=>{
+      if(login||group.login)return login&&group.login;
+      if(!fight||!group.fight)return false;
+      if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
+      if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
+        Boolean(action.subject?.team)===group.team&&
+        JSON.stringify(action.requirements||{})===group.requirements);
+      if(any)return true;
+      if(!character)return false;
+      if(group.characters.has(character))return true;
+      // Un combat à plusieurs personnages est possible avec cinq places.
+      // Les prérequis encore bloqués restent séparés entre personnages.
+      return group.characters.size<5&&!row.requiresAny.length&&!group.blocked;
+    };
+    let group=groups.find(canJoin);
+    if(!group){
+      group={login,fight,modes,trait,team:Boolean(action.subject?.team),
+        requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
+      groups.push(group);
+    }else if(modes.length){
+      group.modes=group.modes.length?group.modes.filter(mode=>modes.includes(mode)):modes;
+    }
+    if(character)group.characters.set(character,action.character);
+    group.blocked ||= row.requiresAny.length>0;
+    group.rows.push(row);
+  }
+  return groups;
+}
+function combatOption(group,index){
+  const characters=[...group.characters.values()];
+  const mode=group.modes[0]||null;
+  const subject=characters.map(character=>character.name||character.id).join(" + ")||
+    (group.trait?"Équipe de trait":"Personnage admissible");
+  const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
+  return {id:`action:${group.login?"login":index}`,label,kind:"action",
+    maxUses:Math.max(...group.rows.map(row=>row.available)),
+    presentation:{mode,characters,trait:group.trait,login:group.login,
+      events:[...new Set(group.rows.map(row=>row.eventId))]},
+    gainRows:group.rows.map(row=>({eventId:row.eventId,pointsPerUse:row.action.pointsPerAction,
+      capPoints:row.action.phasePoints??Math.min(row.action.remaining,row.available*row.action.pointsPerAction),
+      ...(Number.isSafeInteger(row.action.phasePoints)?{requiredUses:Math.ceil(row.action.remaining/row.action.pointsPerAction),completionPoints:row.action.phasePoints}:{}),
+      requiresAny:row.requiresAny}))};
 }
 
 function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps){
-  const actionsByKey=new Map(),spends=new Map(),unlocks=new Map();
+  const combatRows=[],spends=new Map(),unlocks=new Map();
   for(const candidate of candidates)for(const key of candidate.unlocks){
     if(!unlocks.has(key))unlocks.set(key,[]);
     unlocks.get(key).push(...(candidate.availableOptionIds||[]));
@@ -157,7 +209,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       for(const action of (group.actions||[]).map(index=>actions.get(index)).filter(Boolean)){
         if(!["doable","blocked"].includes(action.status)||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
         const remaining=finiteInt(action.remaining);
-        if(remaining===null||remaining<=0)continue;
+        if(remaining===null||remaining<=0||action.phasePoints===null||action.phasePoints===0)continue;
         let requiresAny=[];
         if(action.status==="blocked"){
           const optionsForAction=unlocks.get(`${eventId}:${action.index}`)||[];
@@ -168,14 +220,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
           finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
         if(available<=0)continue;
         available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
-        const key=sharedActionKey(action,eventId,group);
-        if(!actionsByKey.has(key))actionsByKey.set(key,{id:`action:${key}`,label:sharedActionLabel(action,group),
-          kind:"action",maxUses:0,gainRows:[],lineKeys:new Set()});
-        const option=actionsByKey.get(key),lineKey=`${eventId}:${action.index}`;
-        if(option.lineKeys.has(lineKey))continue;
-        option.lineKeys.add(lineKey);option.maxUses=Math.max(option.maxUses,available);
-        option.gainRows.push({eventId,pointsPerUse:action.pointsPerAction,
-          capPoints:Math.min(remaining,available*action.pointsPerAction),requiresAny});
+        combatRows.push({eventId,action,available,requiresAny});
       }
     }
     for(const action of analysis.actions||[]){
@@ -204,7 +249,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
         capPoints:targetGaps[eventId]*source.pointsPerUnit,requiresAny:[]});
     }
   }
-  const options=[...actionsByKey.values()].filter(option=>option.maxUses>0).map(({lineKeys,...option})=>option);
+  const options=sharedCombatGroups(combatRows).map(combatOption);
   for(const [itemId,bucket] of spends){
     const stock=stockFor(itemId);
     if(!stock||!Number.isSafeInteger(stock.quantity)||stock.quantity<0){options.push({id:`spend:${itemId}`,
