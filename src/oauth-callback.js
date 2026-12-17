@@ -10,6 +10,7 @@ import { renderLiveRosterViewer } from "./roster-viewer.js";
 import { auditCaptainScopes } from "./captain-scopes.js";
 import { saveCaptainConsent,savePlannerConsent } from "./captain-session-routes.js";
 import { captainConfigReady } from "./captain-vault.js";
+import {accountLinkTag} from "./account-link-provenance.js";
 import {hasPlannerDurableScopes} from "./event-planner-scopes.js";
 import { discoverAlliance } from "./alliance-coverage.js";
 import { readApproval } from "./roster-sync-preflight.js";
@@ -318,6 +319,19 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
         auditAllianceScopeProbe(scopeProbe, result.scope));
     }
 
+    // Optional additive identity evidence. Never trust unverified JWT claims,
+    // and never require a new scope or fail an otherwise valid login.
+    let verifiedSubjectTag=null;
+    if((personalPlannerMode||captainMode)&&result.id_token){
+      try{
+        await verifyIdToken(result.id_token,clientId,{fetchImpl,
+          accessToken:result.access_token,code,onVerified:async identity=>{
+            verifiedSubjectTag=await accountLinkTag(env.CAPTAIN_ENCRYPTION_KEY_HEX,
+              "oauth-subject-v1",JSON.stringify([identity.issuer,identity.subject]));
+          }});
+      }catch{}
+    }
+
     if(personalPlannerMode){
       if(!personalPlannerReturn)return backToStatus("planner-state-invalid");
       if(!captainConfigReady(env))return backToStatus("planner-session-unavailable",503);
@@ -327,7 +341,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       try{
         const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner",
           "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
-        const saved=await savePlannerConsent(redirect,result,env,request);
+        const saved=await savePlannerConsent(redirect,result,env,request,verifiedSubjectTag);
         const headers=new Headers(saved.headers);
         clearOAuthCookies(headers,false,false,false,true);
         return new Response(null,{status:saved.status,headers});
@@ -361,7 +375,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
     try{
       const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/scopely-explorer-consent.html",
         "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
-      const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl);
+      const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl,verifiedSubjectTag);
       const headers=new Headers(saved.headers);
       clearOAuthCookies(headers,false,false,false,false,true);
       return new Response(null,{status:saved.status,headers});
@@ -371,7 +385,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
         try{
           const redirect=new Response(null,{status:303,headers:{Location:APP_ORIGIN+"/admin/events-planner",
             "Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex"}});
-          const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl);
+          const saved=await saveCaptainConsent(redirect,result,env,request,fetchImpl,verifiedSubjectTag);
           const headers=new Headers(saved.headers);
           clearOAuthCookies(headers,true);
           return new Response(null,{status:saved.status,headers});
@@ -408,7 +422,7 @@ export async function handleCallback(request, env, fetchImpl = fetch) {
       });
       if (saveToken) {
         try {
-          rendered = await saveCaptainConsent(rendered, result, env, request, fetchImpl);
+          rendered = await saveCaptainConsent(rendered, result, env, request, fetchImpl,verifiedSubjectTag);
         } catch {
           rendered = renderLiveRosterViewer({
             ...report, captainScopeAudit: scopeAudit,
