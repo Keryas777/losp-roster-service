@@ -753,6 +753,12 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
       const record=JSON.parse(await object.text());
       if(record?.version!==1||record.resource!==archiveResource||record.scope!==archiveScope(archiveResource)||record.capturedAt!==manifest.capturedAt||
         !isObject(record.providerResponse))return null;
+      if(page.sha256){
+        const bytes=new TextEncoder().encode(JSON.stringify(record.providerResponse));
+        const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+        const hash=[...digest].map(b=>b.toString(16).padStart(2,"0")).join("");
+        if(hash!==page.sha256)return null;
+      }
       const redactedPaths=[],payload=redactScopelySecrets(record.providerResponse,"$",redactedPaths);
       const bytes=new TextEncoder().encode(JSON.stringify(payload)).length;totalBytes+=bytes;
       if(totalBytes>5_000_000)return null;
@@ -763,6 +769,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
       endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
       pageCount:manifest.pages.length,totalAnnounced:manifest.total??null,
       bytes:totalBytes,provenance:"private-r2-player-extras",complete:manifest.complete===true,
+      collectionMetrics:manifest.metrics||null,
       nextArchivePage:start+pages.length<=manifest.pages.length?start+pages.length:null,pages};
   }catch{return null;}
 }
