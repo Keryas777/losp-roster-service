@@ -425,3 +425,13 @@ test("subject evidence is emitted only after full signature and claim verificati
     {fetchImpl,now,onVerified:identity=>seen.push(identity)});
   assert.equal(seen.length,1);
 });
+
+test("verified subject tags are stable and purpose-separated without exposing the subject",async()=>{
+  const {accountLinkTag}=await import("../src/account-link-provenance.js");
+  const secret="ab".repeat(32),identity=JSON.stringify(["issuer","subject"]);
+  const a=await accountLinkTag(secret,"oauth-subject-v1",identity);
+  assert.match(a,/^[a-f0-9]{64}$/);
+  assert.equal(a,await accountLinkTag(secret,"oauth-subject-v1",identity));
+  assert.notEqual(a,await accountLinkTag(secret,"oauth-subject-v1",JSON.stringify(["issuer","other"])));
+  assert.notEqual(a,await accountLinkTag(secret,"collector-session",identity));
+});
