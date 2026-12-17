@@ -354,6 +354,7 @@ export async function verifyIdToken(token,clientId,options={}){
     }
     if(claimError)return safeVerification(base,{status:"invalid",reason:claimError,
       signingKeys:"available",signatureValid});
+    if(typeof options.onVerified==="function")await options.onVerified({issuer:claims.iss,subject:claims.sub});
     return safeVerification(base,{status:"verified",reason:"verified",
       signingKeys:"available",signatureValid:true,claimsValid:true});
   }catch{
