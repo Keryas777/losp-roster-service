@@ -263,7 +263,7 @@ function renderPlayers(){
 function renderPlayerDetails(){
   const root=$("#player-details");root.replaceChildren();setActions();
   if(!state.selected)return;
-  const account=state.selected.record;state.playerRef=account.playerRef;
+  const account=state.selected.record;state.playerRef=account.canReadCache?account.playerRef:null;
   state.liveAccess=account.canExploreLive===true;
   const status=({"active":"accès local actif","refresh-required":"renouvellement à vérifier",
     "reconnect-or-unavailable":"reconnexion ou vérification nécessaire"})[account.oauthStatus]||account.oauthStatus;

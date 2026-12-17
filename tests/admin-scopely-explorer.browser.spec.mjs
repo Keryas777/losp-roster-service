@@ -28,7 +28,7 @@ const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autor
 let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
 let nextCatalogMutation=null,playersStatus=200;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
-<section><button id="load-players">Charger les joueurs</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
+<section><button id="load-players">Charger les comptes connectés à Scopely</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
 <section><select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur approximative</option><option value="range">Intervalle numérique</option></select><input id="search-value"><input id="search-tolerance" value="1"><input id="search-min"><input id="search-max"><button id="search-run">Rechercher</button><p id="search-status"></p><ol id="search-results"></ol></section>
 <section><button data-view="original">Vue originale</button><button data-view="normalized">Vue normalisée</button><button data-view="comparison">Comparaison</button><div id="global-view"></div></section></main><script type="module" src="/admin-scopely-explorer.js"></script></body></html>`;
@@ -109,7 +109,7 @@ try{
   const manualCard=page.locator(".endpoint-card").filter({hasText:"/player/v1/alliance/applications"});
   assert.equal(await manualCard.locator(".route-check").isDisabled(),true,
     "manual-only routes must remain blocked");
-  await page.getByRole("button",{name:"Charger les joueurs"}).click();
+  await page.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
   assert.match(await page.locator("#player-status").textContent(),/2 sessions OAuth/);
   assert.equal(await page.locator("#collect-all").isDisabled(),true);
@@ -120,7 +120,7 @@ try{
   await consentPage.getByRole("button",{name:"Autoriser l’exploration de mes données"}).click();
   await consentPage.waitForFunction(()=>document.querySelector("#status")?.textContent.includes("consentement est actif"));
   assert.ok(consentWrites.includes(true));
-  await page.getByRole("button",{name:"Charger les joueurs"}).click();
+  await page.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-details")?.textContent.includes("consentement explorateur : accordé"));
   assert.equal(await page.locator("#player-select").inputValue(),"account:"+account.playerRef,
     "the authorized personal account must remain selected after granting consent");
@@ -187,7 +187,7 @@ try{
   playersStatus=403;
   const authPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await authPage.goto(base+"/admin/scopely-explorer");
-  await authPage.getByRole("button",{name:"Charger les joueurs"}).click();
+  await authPage.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await authPage.waitForFunction(()=>document.querySelector("#player-status")?.textContent.includes("Accès administrateur refusé"));
   assert.doesNotMatch(await authPage.locator("#player-status").textContent(),/Erreur JavaScript/);
   playersStatus=200;
