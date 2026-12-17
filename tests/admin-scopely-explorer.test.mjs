@@ -517,3 +517,30 @@ test("owner session can explore without redundant consent; other accounts remain
   assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+ref),f.env,f.fetchImpl)).status,403);
   assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST",cookie),f.env,f.fetchImpl)).status,403);
 });
+
+test("legacy partial inventory stays within one run and redacts secrets",async()=>{
+  const {partialArchive}=await import("../src/admin-scopely-explorer.js");
+  const now=Date.now(),hash="a".repeat(64),run="11111111-1111-4111-8111-111111111111",
+    other="22222222-2222-4222-8222-222222222222";
+  const prefix="roster-batches/v1/player-extras/"+hash+"/personal-inventory/self/";
+  const db=new Map();
+  for(const [id,pages,offset] of [[run,3,0],[other,2,-10000]]){
+    for(let page=1;page<=pages;page++){
+      const at=now+offset-1000;
+      db.set(prefix+id+"/page-"+page+".json",JSON.stringify({version:1,
+        resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt:new Date(at).toISOString(),
+        expiresAt:new Date(at+7*86400000).toISOString(),
+        providerResponse:{data:[{id:"item",accessToken:"secret"}],meta:{page,perTotal:10,asOf:"a"}}}));
+    }
+  }
+  const bucket={list:async()=>({objects:[...db.keys()].map(key=>({key})),truncated:false}),
+    get:async key=>db.has(key)?{text:async()=>db.get(key)}:null};
+  const result=await partialArchive(bucket,hash,"personal-inventory",now);
+  assert.equal(result.runId,run);assert.equal(result.complete,false);
+  assert.equal(result.pageCount,3);assert.equal(result.rowCount,3);
+  assert.equal(result.pages.length,2);assert.equal(result.nextArchivePage,3);
+  assert.ok(!JSON.stringify(result).includes('"secret"'));
+  const next=await partialArchive(bucket,hash,"personal-inventory",now,3,run);
+  assert.equal(next.pages[0].page,3);assert.equal(next.nextArchivePage,null);
+  assert.equal(await partialArchive(bucket,hash,"personal-inventory",now+8*86400000),null);
+});
