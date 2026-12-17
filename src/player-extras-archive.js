@@ -17,7 +17,10 @@ const ROOT="https://api.marvelstrikeforce.com";
 const PREFIX="roster-batches/v1/player-extras/";
 const SESSION=/^[a-f0-9]{64}$/;
 const MEMBER=/^[A-Za-z0-9:_-]{1,256}$/;
-const PAGES_PER_TICK=4,MAX_CAPTURE_PAGES=1000,PER_PAGE=100,MAX_BYTES=2_000_000;
+// Start with a large documented page request, then honor the provider's
+// effective size or reduce it on rejection. Response memory remains bounded.
+const MAX_CAPTURE_PAGES=1000,PER_PAGE=10000,LEGACY_PAGE_SIZE=100,MAX_BYTES=2_000_000;
+const WORKER_FREE_SUBREQUESTS=50,MAX_PROVIDER_CONCURRENCY=3;
 const AGE_MS=7*86_400_000, COOLDOWN_MS=10*60_000;
 const HEADERS={"Cache-Control":"private, no-store","X-Robots-Tag":"noindex",
   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
@@ -43,8 +46,20 @@ async function providerGet(path,token,fetchImpl){
         Number(response.headers.get("retry-after")):null};
     if(Number(response.headers.get("content-length")||0)>MAX_BYTES)
       return {error:"too-large",httpStatus:response.status};
-    const raw=await response.text();
-    if(raw.length>MAX_BYTES)return {error:"too-large",httpStatus:response.status};
+    let raw="";
+    if(response.body?.getReader){
+      const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0;
+      for(;;){
+        const part=await reader.read();if(part.done)break;
+        bytes+=part.value.byteLength;
+        if(bytes>MAX_BYTES){await reader.cancel();return {error:"too-large",httpStatus:response.status};}
+        raw+=decoder.decode(part.value,{stream:true});
+      }
+      raw+=decoder.decode();
+    }else{
+      raw=await response.text();
+      if(raw.length>MAX_BYTES)return {error:"too-large",httpStatus:response.status};
+    }
     const payload=JSON.parse(raw);
     return object(payload)&&Object.hasOwn(payload,"data")&&object(payload.meta)?
       {payload,httpStatus:response.status}:{error:"invalid-provider-response"};
@@ -206,36 +221,73 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
     if(!progress)progress={version:1,resource:body.resource,
       runId:crypto.randomUUID(),capturedAt:new Date(now).toISOString(),
       pages:[],total:0,expected:null,asOf:null,allPagesHaveAsOf:true,pageSize:PER_PAGE};
+    // Reserve room for the enclosing campaign, lease, grant checks, checkpoint
+    // and publication. Each page costs one provider GET and one R2 put.
+    let remaining=WORKER_FREE_SUBREQUESTS-(internal?.trigger==="automatic-campaign"?20:8)-4;
+    let resumed=progress.pages.length>0;
+    progress.metrics=progress.metrics||{providerRequests:0,invocations:0};
+    progress.metrics.invocations++;
+    const pending=new Map();
+    const checkpoint=()=>env.CAPTAIN_BUCKET.put(checkpointKey,JSON.stringify(progress),options);
+    if(!saved)await checkpoint();
     const abandon=async reason=>{
       // Old raw pages remain subject to the existing retention policy.
       await env.CAPTAIN_BUCKET.delete(checkpointKey);
       return json({status:"incomplete",error:reason,resource:body.resource,
         pagesSaved:progress.pages.length,complete:false},409);
     };
-    for(let n=0;n<PAGES_PER_TICK;n++){
+    while(remaining>=2){
       const page=progress.pages.length+1;
       if(page>MAX_CAPTURE_PAGES)return await abandon("capture-safety-limit");
-      const path=pathFor(def,member,page,progress.pageSize||PER_PAGE);
-      const response=await providerGet(path,token,fetchImpl);
-      if(response.httpStatus===472&&def.kind==="array"&&!def.single&&(progress.pageSize||PER_PAGE)>1){
+      const size=progress.pageSize||LEGACY_PAGE_SIZE;
+      if(!pending.has(page)){
+        const needed=progress.expected===null?1:Math.max(1,Math.ceil((progress.expected-progress.total)/size));
+        const count=Math.min(MAX_PROVIDER_CONCURRENCY,needed,Math.floor(remaining/2));
+        for(let i=0;i<count;i++){
+          const path=pathFor(def,member,page+i,size);
+          pending.set(page+i,providerGet(path,token,fetchImpl));
+          progress.metrics.providerRequests++;
+          remaining--;
+        }
+      }
+      const path=pathFor(def,member,page,size);
+      const response=await pending.get(page);
+      pending.delete(page);
+      if((response.httpStatus===472||response.error==="too-large"||
+        response.httpStatus===422&&page===1)&&def.kind==="array"&&!def.single&&size>1){
         // Changing page size changes offsets. Start a new run, never mix pages.
-        const pageSize=Math.max(1,Math.floor((progress.pageSize||PER_PAGE)/2));
+        const pageSize=Math.max(1,Math.floor(size/2));
         const retry={version:1,resource:body.resource,runId:crypto.randomUUID(),
           capturedAt:new Date(now).toISOString(),pages:[],total:0,expected:null,
-          asOf:null,allPagesHaveAsOf:true,pageSize};
+          asOf:null,allPagesHaveAsOf:true,pageSize,metrics:progress.metrics};
         await env.CAPTAIN_BUCKET.put(checkpointKey,JSON.stringify(retry),options);
-        return json({status:"in-progress",resource:body.resource,complete:false,
-          resumable:true,reason:"page-size-reduced",pageSize,pagesSaved:0});
+        remaining--;
+        progress=retry;resumed=false;pending.clear();
+        // Retry immediately while this invocation still has room.
+        continue;
       }
-      if(response.error)return json({status:"incomplete",error:response.error,
-        retryAfterSeconds:response.retryAfterSeconds??null,
-        upstreamStatus:response.httpStatus||null,resource:body.resource,
-        pagesSaved:progress.pages.length,complete:false,resumable:true},
-        response.error==="rate-limited"?429:502);
+      if(response.error){
+        await checkpoint();
+        return json({status:"incomplete",error:response.error,
+          retryAfterSeconds:response.retryAfterSeconds??null,
+          upstreamStatus:response.httpStatus||null,resource:body.resource,
+          pagesSaved:progress.pages.length,complete:false,resumable:true},
+          response.error==="rate-limited"?429:502);
+      }
       const payload=response.payload;
-      if(!validResponse(def,payload))
+      if(!validResponse(def,payload)){
+        await checkpoint();
         return json({error:"unexpected-response-shape",pagesSaved:progress.pages.length},502);
+      }
       const meta=payload.meta;
+      // Some providers clamp perPage without returning an error. The first
+      // response establishes the effective offset size for the whole run.
+      if(page===1&&def.kind==="array"&&!def.single&&
+        Number.isSafeInteger(meta.perPage)&&meta.perPage>0&&meta.perPage<=size)
+        progress.pageSize=meta.perPage;
+      else if(page>1&&meta.perPage!==undefined&&meta.perPage!==size)
+        return await abandon("inconsistent-page-size");
+      const effectiveSize=progress.pageSize||LEGACY_PAGE_SIZE;
       const asOf=typeof meta.asOf==="string"&&meta.asOf?meta.asOf:null;
       const hashes=meta.hashes&&typeof meta.hashes==="object"&&!Array.isArray(meta.hashes)?
         JSON.stringify(Object.fromEntries(Object.entries(meta.hashes).sort(([a],[b])=>a.localeCompare(b)))):null;
@@ -258,15 +310,14 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
         return await abandon("inconsistent-pagination");
       const complete=def.kind==="object"||def.single||
         progress.expected!==null&&total===progress.expected;
-      if(def.kind==="array"&&!def.single&&count>(progress.pageSize||PER_PAGE))
+      if(def.kind==="array"&&!def.single&&count>effectiveSize)
         return await abandon("inconsistent-pagination");
-      if(!complete&&count<(progress.pageSize||PER_PAGE))
+      if(!complete&&count<effectiveSize)
         return await abandon(progress.expected===null?"pagination-completeness-unverified":
           "inconsistent-pagination");
       // Without a shared snapshot marker, multiple invocations cannot prove
       // temporal coherence. Keep the pages but never publish a complete pointer.
-      if(complete&&page>1&&progress.pages.length>=PAGES_PER_TICK&&
-        !progress.allPagesHaveAsOf)
+      if(complete&&page>1&&resumed&&!progress.allPagesHaveAsOf)
         return await abandon("snapshot-coherence-unverifiable");
       const key=prefix+progress.runId+"/page-"+page+".json";
       const capturedAt=progress.capturedAt;
@@ -276,7 +327,9 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
       if(source.length>MAX_BYTES*1.2)
         return json({error:"snapshot-too-large",pagesSaved:progress.pages.length},502);
       await env.CAPTAIN_BUCKET.put(key,source,options);
-      progress.pages.push({key,page,count});
+      remaining--;
+      const sha256=await hex(JSON.stringify(payload));
+      progress.pages.push({key,page,count,sha256});
       progress.total=total;
       if(complete){
         const current=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,
@@ -295,7 +348,8 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
           trigger:internal?.trigger==="automatic-campaign"?"automatic-campaign":"admin-manual",
           capturedAt,expiresAt:new Date(Date.parse(capturedAt)+AGE_MS).toISOString(),
           total,pages:progress.pages,asOf:progress.asOf,
-          temporalConsistency:progress.allPagesHaveAsOf?"matching-asOf":"unverified"};
+          temporalConsistency:progress.allPagesHaveAsOf?"matching-asOf":"unverified",
+          metrics:{...progress.metrics,elapsedMs:Math.max(0,Date.now()-Date.parse(capturedAt))}};
         await env.CAPTAIN_BUCKET.put(prefix+progress.runId+"/manifest.json",
           JSON.stringify(summary),options);
         await env.CAPTAIN_BUCKET.put(prefix+"latest.json",JSON.stringify(summary),options);
@@ -303,8 +357,8 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
         return json({status:"archived",resource:body.resource,complete:true,
           pages:progress.pages.length,entries:total,retention:"existing-7-days"});
       }
-      await env.CAPTAIN_BUCKET.put(checkpointKey,JSON.stringify(progress),options);
     }
+    await checkpoint();
     return json({status:"in-progress",resource:body.resource,complete:false,
       resumable:true,pagesSaved:progress.pages.length,entries:progress.total,
       totalAnnounced:progress.expected});
