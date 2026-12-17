@@ -1,6 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {handlePlayerExtraArchive,PLAYER_EXTRA_FAMILIES} from "../src/player-extras-archive.js";
+import {putCaptainRecord,CAPTAIN_PREFIX} from "../src/captain-vault.js";
 import {handleAdmin} from "../src/admin-routes.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
@@ -14,7 +15,7 @@ function fixture(provider){
     get:async key=>db.has(key)?{text:async()=>db.get(key)}:null,
     head:async key=>db.has(key)?{size:db.get(key).length}:null,
     put:async(key,value)=>{
-      assert.ok(key.startsWith(PREFIX),"Only existing 7-day R2 lifecycle");
+      assert.ok(key.startsWith(PREFIX)||key.startsWith(CAPTAIN_PREFIX),"Only existing R2 namespaces");
       assert.ok(!key.includes("abc:1"),"No member ID in object path");
       actions.push(["put",key]);db.set(key,String(value));
     },
@@ -40,6 +41,11 @@ function fixture(provider){
       }
     })}
   };
+  const now=Date.now();
+  const ready=putCaptainRecord(bucket,env.CAPTAIN_ENCRYPTION_KEY_HEX,CAPTAIN_PREFIX+sid,{
+    version:2,createdAt:now,expiresAt:now+86400000,accessExpiresAt:now+3600000,
+    accessToken:"TEST_TOKEN",refreshToken:"TEST_REFRESH",
+    scope:"offline m3p.f.ar.ros m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act"});
   const fetchImpl=async(url,options)=>{
     calls.push(url);
     assert.equal(options.method,"GET");
@@ -48,8 +54,8 @@ function fixture(provider){
   };
   const post=(data,now=Date.now(),headers={
     Origin:ORIGIN,"Content-Type":"application/json"})=>
-    handlePlayerExtraArchive(new Request(URL,{method:"POST",headers,
-      body:JSON.stringify({session:sid,...data})}),env,fetchImpl,now);
+    ready.then(()=>handlePlayerExtraArchive(new Request(URL,{method:"POST",headers,
+      body:JSON.stringify({session:sid,...data})}),env,fetchImpl,now));
   const get=(now=Date.now())=>handlePlayerExtraArchive(
     new Request(URL+"?session="+sid),env,fetchImpl,now);
   return {env,db,calls,actions,post,get};
@@ -118,7 +124,7 @@ test("member squads require current rosterShare before and after; no OAuth for t
     Date.now()+11*60_000);
   assert.equal(result.status,403);
   assert.equal((await result.json()).purged,true);
-  assert.equal(f.db.size,0,"immediate purge on observed revocation");
+  assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0,"immediate purge on observed revocation");
   assert.equal(f.calls.filter(x=>x.includes("/squads/member/")).length,1);
 });
 test("429 and partial pagination never publish a completed latest record",async()=>{
@@ -126,16 +132,23 @@ test("429 and partial pagination never publish a completed latest record",async(
   const response=await f.post({resource:"personal-inventory"});
   assert.equal(response.status,429);
   assert.equal((await response.json()).error,"rate-limited");
-  assert.equal(f.db.size,0);
+  assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0);
   const g=fixture((url)=>{
     const page=Number(new globalThis.URL(url).searchParams.get("page"));
     return ok(Array.from({length:100},(_,i)=>({id:page+"-"+i})),
       {page,perTotal:1200});
   });
   const result=await g.post({resource:"personal-inventory"});
-  assert.equal(result.status,409,JSON.stringify(await result.clone().json()));
-  assert.equal((await result.json()).error,"page-budget");
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).status,"in-progress");
   assert.ok(![...g.db.keys()].some(k=>k.endsWith("latest.json")));
+  const resumed=await (await g.post({resource:"personal-inventory"})).json();
+  assert.equal(resumed.status,"in-progress");
+  const finished=await (await g.post({resource:"personal-inventory"})).json();
+  assert.equal(finished.status,"archived");
+  assert.equal(finished.entries,1200);
+  assert.deepEqual(g.calls.map(url=>Number(new globalThis.URL(url).searchParams.get("page"))),
+    Array.from({length:12},(_,i)=>i+1));
 });
 test("shared-member requests reject unshared and non-members, without provider private reads",async()=>{
   const f=fixture(url=>ok([
@@ -145,7 +158,7 @@ test("shared-member requests reject unshared and non-members, without provider p
   const result=await f.post({resource:"shared-member-squads",member});
   assert.equal(result.status,403);
   assert.equal(f.calls.length,1);
-  assert.equal(f.db.size,0);
+  assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0);
 });
 test("wrong origin and invalid families fail before access to the provider",async()=>{
   const f=fixture(()=>{throw Error("provider should not be called")});
@@ -162,5 +175,57 @@ test("protected admin handler rejects requests before any OAuth or R2 access",as
     CF_ACCESS_AUD:"a".repeat(64),MSF_ADMIN_EMAILS:"admin@example.test"};
   const res=await handleAdmin(new Request(URL+"?session="+sid),env);
   assert.equal(res.status,403);
-  assert.equal(f.db.size,0);
+  assert.equal([...f.db.keys()].filter(k=>k.startsWith(PREFIX)).length,0);
+});
+
+test("large inventories resume without repeating pages and preserve the previous complete pointer",async()=>{
+  let generation=0,failPage=6;
+  const f=fixture(url=>{
+    const page=Number(new globalThis.URL(url).searchParams.get("page"));
+    if(page===failPage){failPage=0;return new Response(null,{status:429});}
+    return Response.json({data:Array.from({length:100},(_,i)=>({id:page+"-"+i})),
+      meta:{page,perTotal:2300,asOf:"snapshot-"+generation}});
+  });
+  const prefix=PREFIX+sid+"/personal-inventory/self/";
+  f.db.set(prefix+"latest.json",'{"previous":"complete"}');
+  let r=await f.post({resource:"personal-inventory"});
+  assert.equal((await r.json()).status,"in-progress");
+  r=await f.post({resource:"personal-inventory"});
+  assert.equal(r.status,429);
+  assert.equal(f.db.get(prefix+"latest.json"),'{"previous":"complete"}');
+  let result;
+  for(let i=0;i<8;i++){
+    result=await (await f.post({resource:"personal-inventory"})).json();
+    if(result.status==="archived")break;
+  }
+  assert.equal(result.entries,2300);
+  const pages=f.calls.map(url=>Number(new globalThis.URL(url).searchParams.get("page")));
+  assert.deepEqual(pages,[1,2,3,4,5,6,6,...Array.from({length:17},(_,i)=>i+7)]);
+});
+test("472 reduces page size in a new run; changed snapshots cannot publish",async()=>{
+  let tooLarge=true;
+  const f=fixture(url=>{
+    const params=new globalThis.URL(url).searchParams;
+    const page=Number(params.get("page")),size=Number(params.get("perPage"));
+    if(page===5&&tooLarge){tooLarge=false;return new Response(null,{status:472});}
+    return ok(Array(size).fill({id:"x"}),{page,perTotal:1000,
+      asOf:size===50&&page>4?"changed":"snapshot-a"});
+  });
+  await f.post({resource:"personal-inventory"});
+  const reduced=await (await f.post({resource:"personal-inventory"})).json();
+  assert.equal(reduced.reason,"page-size-reduced");assert.equal(reduced.pageSize,50);
+  await f.post({resource:"personal-inventory"});
+  const result=await (await f.post({resource:"personal-inventory"})).json();
+  assert.equal(result.error,"changed-during-pagination");
+  assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
+});
+test("missing snapshot markers across batches cannot publish a complete archive",async()=>{
+  const f=fixture(url=>{
+    const page=Number(new globalThis.URL(url).searchParams.get("page"));
+    return Response.json({data:Array(100).fill({}),meta:{page,perTotal:500}});
+  });
+  await f.post({resource:"personal-inventory"});
+  const result=await (await f.post({resource:"personal-inventory"})).json();
+  assert.equal(result.error,"snapshot-coherence-unverifiable");
+  assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
 });
