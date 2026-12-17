@@ -350,6 +350,24 @@ async function boundRosterArchive(env,index,now){
     !Array.isArray(roster.characters))return null;
   return roster;
 }
+async function partialInventorySummary(bucket,hash,now){
+  // Metadata only. The full run is inspected when the owner opens it.
+  try{
+    const prefix=`roster-batches/v1/player-extras/${hash}/personal-inventory/self/`;
+    const list=await bucket.list({prefix,limit:1000});
+    const first=(list.objects||[]).filter(o=>
+      /^[a-f0-9-]{36}\/page-1\.json$/.test(o.key.slice(prefix.length)))
+      .sort((a,b)=>(Date.parse(b.uploaded||"")||0)-(Date.parse(a.uploaded||"")||0))[0];
+    if(!first)return null;
+    const record=await readJsonObject(bucket,first.key);
+    const at=Date.parse(record?.capturedAt||""),expiry=Date.parse(record?.expiresAt||"");
+    if(record?.version!==1||record.resource!=="personal-inventory"||
+      record.scope!=="m3p.f.pr.inv"||!Number.isFinite(at)||at>now||
+      !Number.isFinite(expiry)||expiry<=now||expiry-at>7*86400000+1000)return null;
+    return {capturedAt:record.capturedAt,count:null,complete:false,
+      source:"pages personnelles R2 sans manifeste complet"};
+  }catch{return null;}
+}
 async function archiveSummary(env,key,now){
   const locator=sessionLocator(key);
   if(locator?.type!=="captain")return {lastRetrievedAt:null,playerName:null,allianceName:null};
@@ -371,6 +389,13 @@ async function archiveSummary(env,key,now){
       availability[manifest.resource]={capturedAt:manifest.capturedAt,count:manifest.total??null,
         complete:manifest.complete===true,source:"archive personnelle R2"};
       if(!last||time>Date.parse(last))last=manifest.capturedAt;
+    }
+  }
+  if(!availability["personal-inventory"]){
+    const partial=await partialInventorySummary(env.CAPTAIN_BUCKET,hash,now);
+    if(partial){
+      availability["personal-inventory"]=partial;
+      if(!last||Date.parse(partial.capturedAt)>Date.parse(last))last=partial.capturedAt;
     }
   }
   return {lastRetrievedAt:last,availability,playerName:roster?.playerName||bound?.name||null,
