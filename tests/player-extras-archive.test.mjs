@@ -229,3 +229,16 @@ test("missing snapshot markers across batches cannot publish a complete archive"
   assert.equal(result.error,"snapshot-coherence-unverifiable");
   assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
 });
+
+test("revoked grant during a resumed capture cannot publish",async()=>{
+  let f;
+  f=fixture(url=>{
+    const page=Number(new globalThis.URL(url).searchParams.get("page"));
+    if(page===5)f.db.delete(CAPTAIN_PREFIX+sid);
+    return ok(Array(100).fill({id:"x"}),{page,perTotal:500});
+  });
+  await f.post({resource:"personal-inventory"});
+  const result=await f.post({resource:"personal-inventory"});
+  assert.equal(result.status,403);
+  assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
+});
