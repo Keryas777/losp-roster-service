@@ -55,7 +55,18 @@ async function coordinate(env,key,action,record){
   if(!result.ok)throw Error("Captain coordinator not available");
   return result.json();
 }
-export async function savePlannerConsent(res,token,env,request){
+// Evidence is additive and session-scoped. A verified OIDC subject identifies
+// a provider identity; it does not by itself prove a unique MSF player.
+async function saveSubjectEvidence(env,key,tag){
+  if(!/^[a-f0-9]{64}$/.test(tag||"")||!validDurableGrantKey(key))return;
+  try{
+    await env.CAPTAIN_BUCKET.put("oauth-account-links/v1/sessions/"+key.slice(CAPTAIN_PREFIX.length)+".json",
+      JSON.stringify({version:1,subjectTag:tag,verifiedAt:new Date().toISOString(),
+        evidence:"validated-oidc-issuer-subject",msfIdentity:"unverified"}),
+      {httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}});
+  }catch{/* Identity evidence must not invalidate an OAuth grant. */}
+}
+export async function savePlannerConsent(res,token,env,request,verifiedSubjectTag=null){
   if(!captainConfigReady(env))throw Error("Planner session storage not available");
   if(typeof token?.scope!=="string"||!hasPlannerDurableScopes(token.scope))
     throw Error("Personal planner scopes were not granted");
@@ -72,11 +83,12 @@ export async function savePlannerConsent(res,token,env,request){
     expiresIn:token.expires_in,scope:token.scope
   });
   if(stored.status!=="stored")throw Error("Planner grant was not persisted");
+  await saveSubjectEvidence(env,key,verifiedSubjectTag);
   const headers=new Headers(res.headers);
   headers.append("Set-Cookie",PLANNER_COOKIE+"="+id+"; Max-Age="+CAPTAIN_COOKIE_AGE+attributes);
   return new Response(res.body,{status:res.status,headers});
 }
-export async function saveCaptainConsent(res,token,env,request,fetchImpl=null){
+export async function saveCaptainConsent(res,token,env,request,fetchImpl=null,verifiedSubjectTag=null){
   if(!captainConfigReady(env))throw Error("Captain storage not available");
   // Explicit new consent supersedes the old browser's grant. Revoke before
   // minting the replacement so old credentials cannot keep auto-renewing.
@@ -92,6 +104,7 @@ export async function saveCaptainConsent(res,token,env,request,fetchImpl=null){
     expiresIn:token.expires_in,scope:token.scope
   });
   if(stored.status!=="stored")throw Error("Captain grant was not persisted");
+  await saveSubjectEvidence(env,key,verifiedSubjectTag);
   // A provider error must not revoke a successfully stored consent.
   // Older sessions are backfilled by the private admin index.
   if(fetchImpl){
