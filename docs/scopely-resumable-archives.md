@@ -1,6 +1,15 @@
 # Archives personnelles reprises par lots
 
-Le collecteur existant écrit au plus quatre pages par invocation. Le fichier
+Le collecteur demande d'abord une grande page (10 000 éléments à titre de
+sonde, sans supposer que Scopely l'accepte). Il utilise ensuite la taille
+effective annoncée. Les réponses 422 sur la première page, 472 ou trop grandes
+déclenchent une réduction et une nouvelle exécution cohérente, immédiatement
+si le budget le permet. Les pages indépendantes sont demandées par groupes
+d'au plus trois après connaissance du total. Le budget est calculé à partir
+des 50 sous-requêtes Workers Free et d'une réserve pour le contexte, les
+verrous, les vérifications et les écritures. Une reprise intervient si ce
+budget est épuisé. Les empreintes SHA-256 des réponses sont conservées dans le
+manifeste. Les métriques indiquent les GET et invocations de collecte. Le fichier
 `progress.json` appartient à un compte, une famille et une exécution. Le verrou
 existant protège chaque lot. Les pages sources restent dans leur répertoire
 d'exécution. Un manifeste n'est publié qu'après vérification du total annoncé,
