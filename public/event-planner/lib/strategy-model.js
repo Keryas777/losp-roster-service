@@ -192,7 +192,7 @@ function combatOption(group,index){
   const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
   return {id:`action:${group.login?"login":index}`,label,kind:"action",
     maxUses:Math.max(...group.rows.map(row=>row.available)),
-    presentation:{mode,characters,trait:group.trait,login:group.login,
+    presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))]},
     gainRows:group.rows.map(row=>({eventId:row.eventId,pointsPerUse:row.action.pointsPerAction,
       capPoints:row.action.phasePoints??Math.min(row.action.remaining,row.available*row.action.pointsPerAction),
@@ -351,14 +351,21 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
       if(action.kind==="login"&&!(action.loginResetWindows>0))return action;
       unknownProgress=true;
       const uses=Math.ceil(action.cap/action.pointsPerAction);
-      return {...action,status:"doable",remaining:action.cap,progress:null,
+      return {...action,status:"doable",remaining:action.cap,progress:null,assumedUnknownProgress:true,
         fightsLeft:uses,remainingActions:uses,doablePoints:action.cap};
     })}));
     if(unknownProgress){
       const possible=buildStrategicOptimization({analyses:conditionalAnalyses,targets,now,getCost,
         stockFor:originalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets,includeConditional:false});
+      const conditionalIds=new Set((possible.options||[]).filter(option=>option.presentation?.conditionalProgress).map(option=>option.id));
+      const confirmed=result.strategies?.[0];
+      const improves=strategy=>strategy.events.some(event=>{
+        const previous=confirmed?.events.find(row=>row.id===event.id);
+        const goal=events.find(row=>row.id===event.id)?.tiers.find(tier=>tier.tier===Number(targets[event.id]))?.goal;
+        return Number.isSafeInteger(goal)&&Math.min(event.pointsAfter,goal)>Math.min(previous?.pointsAfter??event.currentPoints,goal);
+      });
       result.unknownProgressStrategies=(possible.strategies||[]).filter(strategy=>
-        strategy.selected.some(choice=>choice.kind==="action")).slice(0,3);
+        strategy.selected.some(choice=>conditionalIds.has(choice.id))&&improves(strategy)).slice(0,3);
       result.unknownProgressOptions=possible.options||[];
     }
   }
@@ -381,6 +388,6 @@ export function summarizePlayableActions(analysis){
       ? (uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
       : Math.min(row.action.remaining,uses*row.action.pointsPerAction)),0);
     return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
-      trait:group.trait,login:group.login,rows:group.rows.map(row=>row.action)};
+      trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
 }

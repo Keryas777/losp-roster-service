@@ -67,3 +67,20 @@ test("a completed reliable counter remains done even when the objective is not r
   assert.equal(result.actions[0].remaining,0);
   assert.equal(result.unparsed.length,0);
 });
+
+test("conditional phase projections only include strategies using a counter with unknown progress",()=>{
+  const row=analysis("command",137,[[19,140]]);
+  const character={id:"A",name:"Alpha"};
+  const fight={kind:"fight",mode:"blitz",modes:["blitz"],character,subject:{type:"character"},
+    pointsPerAction:1,cap:5,phasePoints:3,reason:null};
+  row.actions=[{...fight,index:0,status:"unknown",remaining:null}];
+  row.groups=[{actions:[0]}];
+  const result=buildStrategicOptimization({analyses:[row],targets:{command:19},now});
+  assert.equal(result.strategies.length,0);
+  assert.equal(result.unknownProgressStrategies[0].events[0].pointsAfter,140);
+  assert.equal(result.unknownProgressOptions.find(o=>o.id===result.unknownProgressStrategies[0].selected[0].id).presentation.conditionalProgress,true);
+  row.actions.push({...fight,index:1,status:"doable",remaining:5,fightsLeft:5});
+  row.groups[0].actions.push(1);
+  const known=buildStrategicOptimization({analyses:[row],targets:{command:19},now});
+  assert.equal(known.unknownProgressStrategies.length,0);
+});

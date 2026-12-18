@@ -67,3 +67,11 @@ Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualificat
 - Fichiers principaux : `public/event-planner/app.js`, `index.html`, `styles.css`, `lib/candidate-selection.js`, `lib/event-analysis.js`, `lib/subjects.js`, `lib/strategy-model.js`, `lib/strategy-optimizer.js`, et adaptateurs `src/event-planner-*.js`.
 - Qualification locale en cours. Les tests ciblés passent, et Chromium mobile passe sur 320, 360, 390 et 430 px avec les styles LoSP. WebKit local nécessite encore une bibliothèque système. Qualification WebKit sur le workflow GitHub prévue. Les captures sont produites par le workflow navigateur.
 - Prochaine action : vérifier les workflows du SHA publié, examiner les captures et mesures WebKit, corriger tout échec, puis vérifier les conditions de publication contrôlée et la version réellement active. Aucun changement OAuth ou collecte R2 historique.
+
+## Première publication et ajustement de qualification
+
+- SHA `ee3a6f95aca0800b940983a4386a0a4ff9a8f02d`, arbre distant identique à l’arbre testé. [Tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50408004168) et [Chromium/WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50408003902) réussis. Les 11 échecs du workflow général sont les mêmes que sur main `532b74d` en comparaison locale.
+- [Publication contrôlée #46](https://github.com/Keryas777/losp-roster-service/actions/runs/50408410964) réussie. Wrangler et Cloudflare confirment la version 334 `a29883d4-a6f6-49ff-8b2a-fba1da1ec8d3`, déploiement `5bc12953-bf34-47bf-bbf3-e0ababb8f61b` à 100 %.
+- Sur 390 × 844, consultation synthétique de Décret de Fatalis 626 px Chromium et 623 px WebKit, plan solo 727 et 721 px, poste de commandement 479 et 476 px. Hauteurs utiles respectives 782 et 783 px. Les mesures comparent des vues séparées, sur données synthétiques.
+- Une vérification supplémentaire a isolé les projections de phase réellement dépendantes d’un compteur inconnu. La présélection compare désormais aussi les quantités connues et la part des stocks. La mention redondante d’un écart nul est supprimée. Qualification du correctif en cours.
+- Prochaine action : vérifier les deux navigateurs et les tests du nouveau SHA, publier ce SHA par le workflow contrôlé, vérifier sa version active et compléter ce journal.

@@ -1713,7 +1713,10 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
     const analysis=selectedRows[0].analysis,event=analysis.event;
     const free=summarizePlayableActions(analysis).reduce((sum,g)=>sum+g.points,0);
     const tier=analysis.tiers.find(t=>t.tier===targets[String(event.id)]);
-    if(tier)panel.prepend(el("p","row-detail",`${fmt(Math.max(0,tier.goal-event.points-free))} pts restant après projection sans dépense pour le palier ${tier.tier}.`));
+    if(tier){
+      const gap=Math.max(0,tier.goal-event.points-free);
+      if(gap)panel.prepend(el("p","row-detail",`${fmt(gap)} pt${gap===1?"":"s"} restant${gap===1?"":"s"} pour le palier ${tier.tier} après projection sans dépense.`));
+    }
   }
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
   const stockFor=(id,kind)=>upgradeStockValue(id,kind);
