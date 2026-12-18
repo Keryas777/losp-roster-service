@@ -349,7 +349,7 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   await measure("decret-fatalis");
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  await page.locator("#solo-view .planner-summary").waitFor();
+  await page.locator("#solo-view .planner-solo-context").waitFor();
   await measure("decret-plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.ok(await page.locator("#selected-event").getByText(/398.?000/).count()>0);

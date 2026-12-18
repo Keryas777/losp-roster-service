@@ -1796,7 +1796,10 @@ function renderSolo(){
   if(!state.selectedId){target.append(el("p","muted","Choisis un événement dans la liste."));return;}
   const event=getEvent(state.selectedId,"fr")||getEvent(state.selectedId,"en");
   target.append(el("h2","",displayName(event)));
-  if(state.analysis?.supported)compactSummary(target,state.analysis,{phase:isCommandCenterWrapper(getEvent(state.selectedId,"en")||event)});
+  if(state.analysis?.supported&&Number.isSafeInteger(state.analysis.event.points)){
+    const phase=isCommandCenterWrapper(getEvent(state.selectedId,"en")||event);
+    target.append(el("p","row-detail planner-solo-context",`${fmt(state.analysis.event.points)} ${phase?"points de phase":"points actuels"}`));
+  }
   renderStrategicOptimizer(target,{individual:true});
 }
 function renderPlan(){
