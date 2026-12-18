@@ -14,6 +14,10 @@ on:
       - "src/admin-auth.js"
       - "src/admin-routes.js"
       - "src/admin-scopely-explorer.js"
+      - "src/game-catalog-archive.js"
+      - "public/scopely-resource-types.js"
+      - "tests/scopely-resource-types.test.mjs"
+      - "tests/scopely-game-reference.test.mjs"
       - "src/captain-refresh-coordinator.js"
       - "src/personal-event-progress.js"
       - "src/personal-roster-normalization.js"
@@ -69,6 +73,8 @@ jobs:
           tests/callback.test.mjs
           tests/roster-collector.test.mjs
           tests/admin-scopely-explorer.test.mjs
+          tests/scopely-resource-types.test.mjs
+          tests/scopely-game-reference.test.mjs
           tests/player-extras-archive.test.mjs
           tests/player-campaign.test.mjs
           tests/oauth-identity-observation.test.mjs

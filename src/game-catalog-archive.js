@@ -729,6 +729,34 @@ export async function handleGameArchiveAdmin(request,env,fetchImpl=fetch,now=Dat
     await runGameArchiveTick(env,fetchImpl,now));
 }
 
+// Public game-item responses only. This index shares the game archive bucket;
+// it never records account references or inventory quantities. Expired entries
+// are removed on access. Bucket lifecycle must also enforce the 30-day limit.
+const ITEM_REFERENCE_TTL=30*24*60*60*1000;
+const referenceKey=(id,lang)=>GAME_ARCHIVE_ROOT+"item-references/"+lang+"/"+id+".json";
+export async function cachedGameItemReference(bucket,id,lang,now=Date.now()){
+  if(!bucket?.get||!bucket?.delete||typeof id!=="string"||
+    !/^[A-Za-z0-9_-]{1,180}$/.test(id)||!["fr","en"].includes(lang))return null;
+  const key=referenceKey(id,lang),obj=await bucket.get(key);
+  if(!obj)return null;
+  try{
+    if(Number.isFinite(obj.size)&&obj.size>760000)throw Error("large");
+    const entry=JSON.parse(await obj.text());
+    const time=Date.parse(entry.checkedAt);
+    if(entry.version!==1||entry.id!==id||entry.language!==lang||
+      !Number.isFinite(time)||time>now+300000||now-time>=ITEM_REFERENCE_TTL||
+      entry.response?.data?.id!==id)throw Error("invalid");
+    return referenceSummary(entry.response.data,id,lang,entry.checkedAt);
+  }catch{await bucket.delete(key);return null;}
+}
+function referenceSummary(item,id,lang,checkedAt){
+  return {id,status:"found",name:typeof item.name==="string"?item.name:null,
+    characterId:typeof item.characterId==="string"?item.characterId:null,
+    noInv:typeof item.noInv==="boolean"?item.noInv:null,
+    noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
+    tier:Number.isSafeInteger(item.tier)?item.tier:null,
+    source:"scopely-game-api",language:lang,checkedAt};
+}
 // Explicit, read-only game reference lookup. Shares the existing archive
 // lock and daily request budget, and never stores player data or OAuth tokens.
 export async function lookupGameItemReferences(env,ids,lang,fetchImpl=fetch,now=Date.now()){
@@ -737,6 +765,12 @@ export async function lookupGameItemReferences(env,ids,lang,fetchImpl=fetch,now=
     !["fr","en"].includes(lang))return {status:"invalid-request",items:[]};
   if(env?.GAME_ARCHIVE_AUTO_ENABLED!=="true"||!env?.CAPTAIN_BUCKET?.put||
     !env?.ROSTER_BATCH_LOCK?.get)return {status:"unavailable",items:[]};
+  const cachedItems=new Map();
+  for(const id of ids){
+    const value=await cachedGameItemReference(env.CAPTAIN_BUCKET,id,lang,now).catch(()=>null);
+    if(value)cachedItems.set(id,{...value,cache:true});
+  }
+  if(cachedItems.size===ids.length)return {status:"complete",items:ids.map(id=>cachedItems.get(id))};
   const holder=crypto.randomUUID();
   if(!await withLock(env,"acquire",holder))return {status:"busy",items:[]};
   try{
@@ -749,6 +783,8 @@ export async function lookupGameItemReferences(env,ids,lang,fetchImpl=fetch,now=
     if(!token)return {status:"app-oauth-unavailable",items:[]};
     const items=[];
     for(const id of ids){
+      const cached=cachedItems.get(id);
+      if(cached){items.push(cached);continue;}
       if(budget.used>=GAME_ARCHIVE_DAILY_LIMIT)return {status:"daily-limit",items};
       budget.date=day;budget.used++;
       await write(bucket,key,budget);
@@ -771,12 +807,18 @@ export async function lookupGameItemReferences(env,ids,lang,fetchImpl=fetch,now=
       }catch{items.push({id,status:"invalid-response"});continue;}
       const item=body?.data;
       if(item?.id!==id){items.push({id,status:"unverified-id"});continue;}
-      items.push({id,status:"found",name:typeof item.name==="string"?item.name:null,
-        characterId:typeof item.characterId==="string"?item.characterId:null,
-        noInv:typeof item.noInv==="boolean"?item.noInv:null,
-        noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
-        tier:Number.isSafeInteger(item.tier)?item.tier:null,
-        source:"scopely-game-api",language:lang,checkedAt:new Date(now).toISOString()});
+      const checkedAt=new Date(now).toISOString();
+      // Preserve the original public JSON envelope and its provenance.
+      // A cache write failure must not discard a successful provider response.
+      let persisted=false;
+      if(bucket.delete){
+        try{
+          await write(bucket,referenceKey(id,lang),{version:1,id,language:lang,
+            checkedAt,source:"scopely-game-api",response:body});
+          persisted=true;
+        }catch{}
+      }
+      items.push({...referenceSummary(item,id,lang,checkedAt),persisted});
     }
     return {status:"complete",items};
   }catch{return {status:"unavailable",items:[]};}
