@@ -60,7 +60,8 @@
     say((config.configured?
       'Référence déjà autorisée (niveau 110). '+(chosen?'Compte sélectionné dans la liste.':'Compte indisponible dans cette liste.')+
         ' La collecte vérifiée se fait avec les événements du compte, sans sa progression.':
-      found+' comptes niveau 110 disponibles. Vérifier le compte avant de le sélectionner.')+alert);
+      found+(found===1?' compte niveau 110 disponible.':' comptes niveau 110 disponibles.')+
+        ' Vérifier le compte avant de le sélectionner.')+alert);
   };
   $('events-reference-load')?.addEventListener('click',()=>refresh().catch(e=>say(e.message)));
   $('events-reference-select')?.addEventListener('click',async()=>{
