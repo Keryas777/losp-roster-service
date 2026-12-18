@@ -217,12 +217,18 @@ test("read-only resource list exposes official routes, not custom arbitrary requ
 
 test("admin sessions list reads independently authorized accounts without exposing tokens",async()=>{
   const env=apiEnv();
-  const res=await adminSessionList(env,dataFetch,new URL(origin+"/admin/api/sessions"));
+  const profileFetch=async(url,options)=>{
+    if(url.endsWith("/player/v1/card"))
+      return Response.json({data:{name:"Captain Alpha",level:{completedTier:110}}});
+    return dataFetch(url,options);
+  };
+  const res=await adminSessionList(env,profileFetch,new URL(origin+"/admin/api/sessions"));
   const payload=await res.json();
   assert.equal(res.status,200);
   assert.equal(payload.sessions.length,1);
   assert.equal(payload.sessions[0].allianceId,"aid001");
   assert.equal(payload.sessions[0].playerName,"Captain Alpha");
+  assert.equal(payload.sessions[0].playerLevel,110);
   assert.equal(payload.sessions[0].id,sid);
   assert.doesNotMatch(JSON.stringify(payload),/PRIVATE_ACCESS_TOKEN|secretNote/);
 });

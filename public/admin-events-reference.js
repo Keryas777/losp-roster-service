@@ -13,6 +13,21 @@
     if(!res.ok)throw Error(body.error||'HTTP '+res.status);
     return body;
   };
+  const healthMessage=health=>{
+    if(!health)return '';
+    const labels={
+      'selection-missing':'sélection absente','reconnect-required':'réautorisation nécessaire',
+      'scope-missing':'autorisation insuffisante','gated-refresh':'renouvellement temporairement bloqué',
+      'temporarily-unavailable':'authentification temporairement indisponible',
+      'active':'authentification active','persistent':'stockage persistant','legacy':'ancien stockage',
+      'missing':'donnée absente','cleared':'désactivée','recent':'collecte récente',
+      'stale':'collecte ancienne','unknown':'état inconnu'
+    };
+    const describe=value=>labels[value]||'état inconnu';
+    return ' '+(health.status==='alert'?'Alerte':'Dernier contrôle')+' — '+
+      [health.authStatus,health.storageStatus,health.collectionStatus].map(describe).join(', ')+'.'+
+      (health.checkedAt?' Contrôle : '+new Date(health.checkedAt).toLocaleString('fr-FR')+'.':'');
+  };
   const refresh=async()=>{
     const config=await request('/admin/api/events-reference');
     const previous=selection.value;
@@ -25,10 +40,13 @@
       const url='/admin/api/sessions'+(cursor?'?cursor='+encodeURIComponent(cursor):'');
       const result=await request(url);
       for(const entry of result.sessions||[]){
-        if(entry.status!=='active'||!entry.playerName||!entry.id)continue;
+        if(entry.status!=='active'||entry.playerLevel!==110||!entry.playerName||!entry.id)continue;
         const option=document.createElement('option');
         option.value=entry.id;
-        option.textContent=entry.playerName+' — '+(entry.allianceName||'Alliance inconnue');
+        const rotation=Number.isFinite(entry.lastRotatedAt)?
+          new Date(entry.lastRotatedAt).toLocaleString('fr-FR'):'inconnu';
+        option.textContent=entry.playerName+' — '+(entry.allianceName||'Alliance inconnue')+
+          ' — niveau 110 · dernier renouvellement : '+rotation;
         selection.append(option);found++;
         if(entry.id===(previous||config.selectedSession)){
           option.selected=true;chosen=true;
@@ -38,10 +56,12 @@
       cursor=result.nextCursor;
     }
     if(!chosen)selection.value='';
-    say(config.configured?
+    const alert=healthMessage(config.health);
+    say((config.configured?
       'Référence déjà autorisée (niveau 110). '+(chosen?'Compte sélectionné dans la liste.':'Compte indisponible dans cette liste.')+
         ' La collecte vérifiée se fait avec les événements du compte, sans sa progression.':
-      found+' comptes connectés disponibles. Sélectionner uniquement ton compte Scopely.');
+      found+(found===1?' compte niveau 110 disponible.':' comptes niveau 110 disponibles.')+
+        ' Vérifier le compte avant de le sélectionner.')+alert);
   };
   $('events-reference-load')?.addEventListener('click',()=>refresh().catch(e=>say(e.message)));
   $('events-reference-select')?.addEventListener('click',async()=>{
@@ -66,5 +86,10 @@
       say('Référence désactivée. Une publication sans filtrage sera déclenchée par le Cron.');
     }catch(e){say('Désactivation impossible : '+e.message);}
   });
-  // Reading the selected account only happens when the admin requests it.
+  // Read only the aggregate health report on entry. Listing accounts and
+  // querying Scopely remain explicit administrator actions.
+  request('/admin/api/events-reference').then(config=>{
+    if(config.health)say(healthMessage(config.health).trim());
+  }).catch(()=>{});
+  // Listing accounts only happens when the admin requests it.
 })();

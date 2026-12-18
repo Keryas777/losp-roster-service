@@ -16,6 +16,10 @@ function safeResponse(obj,status=200){
 }
 function isToken(s){return typeof s==="string" && s.length>0 && s.length<=16384;}
 function validExpiry(value){return Number.isInteger(value) && value>=60 && value<=30*86400;}
+async function refreshFingerprint(token){
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
+  return Array.from(digest,b=>b.toString(16).padStart(2,"0")).join("");
+}
 function basicAuth(env){
   const id=env.SCOPELY_CLIENT_ID, secret=env.SCOPELY_CLIENT_SECRET;
   if(typeof id!=="string" || !id || typeof secret!=="string" || !secret) throw Error("OAuth secrets missing");
@@ -77,6 +81,11 @@ export class CaptainRefreshCoordinator {
     if(payload.action==="cache-access"){
       const record=await getCaptainRecord(bucket,key,payload.key,now);
       if(!record)return safeResponse({status:"absent"});
+      if(this.ctx?.storage?.get){
+        const pending=await this.ctx.storage.get("pending-refresh-v1");
+        if(pending?.fingerprint===await refreshFingerprint(record.refreshToken))
+          return safeResponse({status:"reconnect-required",reason:"rotation-uncertain"});
+      }
       if(record.accessExpiresAt<=now)return safeResponse({status:"expired"});
       return safeResponse({status:"active",accessExpiresAt:record.accessExpiresAt,scope:record.scope,
         accessToken:record.accessToken});
@@ -100,6 +109,7 @@ export class CaptainRefreshCoordinator {
     }
     const record=await getCaptainRecord(bucket,key,payload.key,now);
     if(payload.action==="logout"){
+      if(this.ctx?.storage?.delete)await this.ctx.storage.delete("pending-refresh-v1");
       if(record){
         await deleteCaptainRecord(bucket,payload.key);
         await auditCaptainEvent(this.env,payload.key,"deleted","logout");
@@ -118,6 +128,18 @@ export class CaptainRefreshCoordinator {
     if(!["status","refresh","access"].includes(payload.action))
       return safeResponse({status:"invalid"},400);
     if(!record)return safeResponse({status:"absent"});
+    const storage=this.ctx?.storage;
+    const pendingKey="pending-refresh-v1";
+    if(storage?.get){
+      const pending=await storage.get(pendingKey);
+      if(pending){
+        const fingerprint=await refreshFingerprint(record.refreshToken);
+        if(pending.fingerprint===fingerprint)
+          return safeResponse({status:"reconnect-required",reason:"rotation-uncertain"});
+        // R2 already contains the replacement, even if clearing the marker failed.
+        await storage.delete(pendingKey);
+      }
+    }
     // Optional fields are absent in grants issued before refresh monitoring.
     const metadata=r=>({
       observedRotations:Number.isSafeInteger(r.observedRotations)?r.observedRotations:null,
@@ -127,15 +149,28 @@ export class CaptainRefreshCoordinator {
       return safeResponse({status:"active",accessExpiresAt:record.accessExpiresAt,scope:record.scope,
         ...metadata(record),rotated:false,
         ...(payload.action==="access"?{accessToken:record.accessToken}:{})});
+    // Record intent before the single-use token is submitted. If execution
+    // stops after the provider rotates it, do not replay the old credential.
+    if(!storage?.put||!storage?.delete||!storage?.get)
+      return safeResponse({status:"retry-later",reason:"storage-unavailable"},503);
+    await storage.put(pendingKey,{fingerprint:await refreshFingerprint(record.refreshToken)});
     try {
       const {res,data,error}=await tokenPost(this.env,TOKEN_URL,{
         grant_type:"refresh_token",refresh_token:record.refreshToken
       },fetchImpl);
       if(error || !res){
+        await storage.delete(pendingKey);
         await auditCaptainEvent(this.env,payload.key,"failed","provider-error");
         return safeResponse({status:"retry-later"},503);
       }
       if(!res.ok){
+        await storage.delete(pendingKey);
+        // 473 is a temporary gated refresh response. Preserve the grant and
+        // let the normal schedule retry, without an extra gatedRefresh call.
+        if(res.status===473){
+          await auditCaptainEvent(this.env,payload.key,"failed","gated-refresh");
+          return safeResponse({status:"retry-later",reason:"gated-refresh"},503);
+        }
         if(data?.error==="invalid_grant"){
           await auditCaptainEvent(this.env,payload.key,"revoked","invalid-grant");
           await deleteCaptainRecord(bucket,payload.key);
@@ -150,25 +185,37 @@ export class CaptainRefreshCoordinator {
         // Provider might have rotated away the prior single-use token.
         // Do not silently keep reporting an unusable authorization.
         await auditCaptainEvent(this.env,payload.key,"failed","invalid-response");
-        await deleteCaptainRecord(bucket,payload.key);
-        await auditCaptainEvent(this.env,payload.key,"deleted","invalid-response");
-        return safeResponse({status:"reconnect-required"});
+        // The provider may already have consumed the old token. Keep the
+        // pending marker and the encrypted record for diagnosis/reconnection.
+        return safeResponse({status:"reconnect-required",reason:"invalid-response"});
       }
       const issuedScope=typeof data.scope==="string" ? data.scope : record.scope;
       const scopes=new Set(issuedScope.trim().split(/\s+/));
       if(!durableGrantScopeValid(payload.key,issuedScope)){
+        await storage.delete(pendingKey);
         await auditCaptainEvent(this.env,payload.key,"failed","missing-scope");
         await deleteCaptainRecord(bucket,payload.key);
         await auditCaptainEvent(this.env,payload.key,"deleted","missing-scope");
         return safeResponse({status:"reconnect-required"});
       }
-      await putCaptainRecord(bucket,key,payload.key,{
+      const rotatedRecord={
         version:2,createdAt:now,expiresAt:now+CAPTAIN_MAX_AGE,
         accessExpiresAt:now+data.expires_in*1000,accessToken:data.access_token,
         refreshToken:data.refresh_token,scope:issuedScope,
         observedRotations:Math.min(1000000000,(Number.isSafeInteger(record.observedRotations)
           ?record.observedRotations:0)+1),lastRotatedAt:now
-      });
+      };
+      // Retry the same encrypted replacement on transient R2 failures.
+      // Never submit the consumed refresh token to the provider again here.
+      let saved=false;
+      for(let attempt=0;attempt<3&&!saved;attempt++){
+        try{await putCaptainRecord(bucket,key,payload.key,rotatedRecord);saved=true;}catch{}
+      }
+      if(!saved){
+        await auditCaptainEvent(this.env,payload.key,"failed","storage-error");
+        return safeResponse({status:"reconnect-required",reason:"rotation-not-persisted"},503);
+      }
+      await storage.delete(pendingKey);
       await auditCaptainEvent(this.env,payload.key,"renewed","refresh");
       let oauthObservation;
       if(payload.action==="refresh"){

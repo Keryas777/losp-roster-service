@@ -299,11 +299,11 @@ export async function renewCaptainGrants(env){
       prefix:CAPTAIN_PREFIX,limit:100,...(cursor?{cursor}:{})
     });
     for(const item of batch.objects||[]){
-      if(!validCaptainKey(item.key))continue;
+      if(!validDurableGrantKey(item.key))continue;
       checked++;
       try{
         const s=await coordinate(env,item.key,"refresh");
-        if(s.status==="retry-later")failed++;
+        if(s.status!=="active")failed++;
         if(s.rotated===true && s.status==="active"){
           rotated++;oauthObservation.successfulRefreshes++;
           const observed=s.oauthObservation;
@@ -331,5 +331,5 @@ export async function renewCaptainGrants(env){
     cursor=batch.cursor;
   }
   if(oauthObservation.successfulRefreshes>0){oauthObservation.status="available";delete oauthObservation.reason;}
-  return {status:failed?"partial":"ok",checked,failed,rotated,oauthObservation};
+  return {status:failed||more?"partial":"ok",checked,failed,rotated,oauthObservation};
 }

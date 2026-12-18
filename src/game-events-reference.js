@@ -7,7 +7,11 @@ import {tokenForKey} from "./admin-data-api.js";
 import {API_KEY} from "./player-card.js";
 import {GAME_ARCHIVE_ROOT} from "./game-catalog-archive.js";
 
-export const EVENT_REFERENCE_CONFIG_KEY="roster-batches/v1/events-reference/config.json";
+// Operational selection only. This namespace must remain outside collected-data
+// lifecycle rules. OAuth credentials stay exclusively in the encrypted vault.
+export const EVENT_REFERENCE_CONFIG_KEY="oauth-reference/v1/events.json";
+export const LEGACY_EVENT_REFERENCE_CONFIG_KEY="roster-batches/v1/events-reference/config.json";
+export const EVENT_REFERENCE_HEALTH_KEY="oauth-reference/v1/events-health.json";
 const EVENTS_DIRTY_KEY=GAME_ARCHIVE_ROOT+"events-daily/dirty.json";
 const SID=/^[a-f0-9]{64}$/;
 const ID=/^[a-f0-9]{24}$/;
@@ -73,14 +77,39 @@ async function collectPersonalEvents(token,fetchImpl){
   return events;
 }
 
-export async function readEventReferenceConfig(bucket){
-  const value=await read(bucket,EVENT_REFERENCE_CONFIG_KEY);
-  if(value===null)return null;
-  if(value.version!==1||!SID.test(value.session||"")||
-    value.bracket!=="85_and_up"||
-    !Number.isFinite(Date.parse(value.approvedAt||"")))
+function validateReference(value){
+  if(value?.version!==1||!SID.test(value.session||"")||
+    value.bracket!=="85_and_up"||!Number.isFinite(Date.parse(value.approvedAt||"")))
     throw Error("reference-invalid-config");
   return value;
+}
+async function referenceRecord(bucket){
+  const current=await read(bucket,EVENT_REFERENCE_CONFIG_KEY);
+  // A cleared record is a tombstone. Never fall back to a stale legacy selection.
+  if(current!==null){
+    if(current.version===2&&current.state==="cleared")return {config:null,source:"cleared"};
+    return {config:validateReference(current),source:"persistent"};
+  }
+  const legacy=await read(bucket,LEGACY_EVENT_REFERENCE_CONFIG_KEY);
+  return legacy===null?{config:null,source:"absent"}:
+    {config:validateReference(legacy),source:"legacy"};
+}
+export async function readEventReferenceConfig(bucket){
+  return (await referenceRecord(bucket)).config;
+}
+// Migrate only a still-authorized selection. Conditional creation prevents
+// overwriting a concurrent administrator selection or clear.
+export async function migrateEventReference(env,now=Date.now()){
+  const bucket=env?.CAPTAIN_BUCKET;
+  const {config,source}=await referenceRecord(bucket);
+  if(source!=="legacy")return {status:source};
+  const grant=await getCaptainRecord(bucket,env.CAPTAIN_ENCRYPTION_KEY_HEX,
+    CAPTAIN_PREFIX+config.session,now);
+  if(!grant?.scope?.split(/\s+/).includes("m3p.f.pr.act"))
+    return {status:"reconnect-required"};
+  const result=await bucket.put(EVENT_REFERENCE_CONFIG_KEY,JSON.stringify(config),
+    {...options,onlyIf:new Headers({"If-None-Match":"*"})});
+  return {status:result===null?"concurrent-change":"migrated"};
 }
 export function selectLevel110Events(catalog,personal,now=Date.now()){
   if(!Array.isArray(catalog?.events)||!Array.isArray(personal))
@@ -130,7 +159,14 @@ export async function manageEventReference(request,env,fetchImpl=fetch,now=Date.
   if(request.method==="GET"){
     try{
       const config=await readEventReferenceConfig(bucket);
-      return answer({configured:!!config,bracket:config?.bracket||null,
+      let health=null;
+      try{
+        const raw=await read(bucket,EVENT_REFERENCE_HEALTH_KEY);
+        if(raw?.version===1)health={status:raw.status,checkedAt:raw.checkedAt,
+          consecutiveFailures:raw.consecutiveFailures,collectionStatus:raw.collectionStatus,
+          authStatus:raw.authStatus,storageStatus:raw.storageStatus};
+      }catch{}
+      return answer({configured:!!config,health,bracket:config?.bracket||null,
         selectedSession:config?.session||null,
         approvedAt:config?.approvedAt||null});
     }catch{return answer({error:"configuration-unavailable"},503);}
@@ -170,7 +206,8 @@ export async function manageEventReference(request,env,fetchImpl=fetch,now=Date.
       version:1,session,bracket:"85_and_up",approvedAt:iso(now)
     }),options);
   }else{
-    await bucket.delete(EVENT_REFERENCE_CONFIG_KEY);
+    // Write the tombstone first, so an old selection cannot be resurrected.
+    await bucket.put(EVENT_REFERENCE_CONFIG_KEY,JSON.stringify({version:2,state:"cleared"}),options);
   }
   // Force an immediate fresh atomic catalogue, so the old reference is
   // never accidentally left published after changing or revoking consent.

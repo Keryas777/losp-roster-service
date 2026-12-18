@@ -1,3 +1,4 @@
+import {checkEventReference} from "./event-reference-monitor.js";
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
 import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
 import { getAllianceScopeProbe, allianceScopeRequest } from "./alliance-scope-probes.js";
@@ -607,6 +608,18 @@ export default {
       }catch{
         console.warn("losp-season-ranks-cron",JSON.stringify({status:"unavailable"}));
       }
+    }
+    // Existing daily trigger, independent of other collectors.
+    if(controller?.cron==="15 3 * * *"){
+      try{
+        const health=await checkEventReference(env,controller.scheduledTime||Date.now());
+        if(health.status!=="ok")console.warn("event-reference-health",JSON.stringify({
+          status:health.status,authStatus:health.authStatus||"unknown",
+          storageStatus:health.storageStatus||"unknown",
+          collectionStatus:health.collectionStatus||"unknown",
+          consecutiveFailures:health.consecutiveFailures||0
+        }));
+      }catch{console.warn("event-reference-health",JSON.stringify({status:"unavailable"}));}
     }
     // Daily private pilot retention cleanup. No Scopely roster reads.
     if(controller?.cron==="15 3 * * *"){
