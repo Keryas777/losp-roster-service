@@ -306,7 +306,9 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     const goal=event.tiers.find(tier=>tier.tier===maxTier)?.goal??event.tiers[0]?.goal??event.currentPoints;
     return [event.id,Math.max(1,goal-event.currentPoints)];
   }));
-  options.push(...groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps));
+  const actionOptions=groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps);
+  unknownStock+=actionOptions.filter(option=>option.available===false&&option.reason==="unknown-stock").length;
+  options.push(...actionOptions);
   const optionResourceIds=new Set(options.flatMap(option=>[...(option.costs||[]),...(option.costsPerUse||[])].map(item=>item.resource)));
   const relevantResourceMeta=Object.fromEntries([...optionResourceIds].filter(id=>resourceMeta[id]).map(id=>[id,resourceMeta[id]]));
   const stock={};

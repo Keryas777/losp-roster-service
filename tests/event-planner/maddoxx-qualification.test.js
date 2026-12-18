@@ -50,6 +50,19 @@ test("unknown stock produces a separate conditional strategy; budgets constrain 
   assert.equal(buildStrategicOptimization({...args,stockFor:()=>({quantity:0})}).conditionalStrategies.length,0);
 });
 
+test("an unknown core balance produces a conditional spending route, respecting the budget",()=>{
+  const row=analysis("decree",896000,[[60,900000]]);
+  row.uncappedResources=[{index:0,resource:"cores",pointsPerUnit:250}];
+  const args={analyses:[row],targets:{decree:60},now,stockFor:()=>null,
+    resourceFor:key=>key==="cores"?{itemId:"HC",label:"Noyaux"}:null};
+  const result=buildStrategicOptimization(args);
+  assert.equal(result.strategies.length,0);
+  assert.equal(result.unknown.stock,1);
+  assert.deepEqual(result.conditionalStrategies[0].missingStocks,[{resource:"HC",quantity:16}]);
+  const limited=buildStrategicOptimization({...args,budgets:{HC:8}});
+  assert.ok(limited.conditionalStrategies.every(s=>s.costs.every(c=>c.resource!=="HC"||c.quantity<=8)));
+});
+
 test("official trait names and multiple independently identified characters resolve generically",()=>{
   const resolve=createSubjectResolver({characters:[{id:"A",nameEn:"Alpha"},{id:"B",nameEn:"Beta"}],
     traits:[{id:"ExampleAcolyte",name:"EXAMPLE ACOLYTE"}]});
