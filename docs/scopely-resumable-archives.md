@@ -60,3 +60,20 @@ restent indéterminées jusqu'à une authentification normale ultérieure.
 Un sujet Scopely commun ne prouve pas nécessairement un compte MSF unique.
 Les sessions ne sont donc pas fusionnées sur cette seule preuve. Aucun
 rapprochement par pseudonyme et aucun scope supplémentaire ne sont ajoutés.
+
+## Rattrapage et comparaison
+
+Le bouton « Compléter les inventaires manquants » réutilise la campagne
+existante et ses contrôles d'approbation et de scopes. Il ignore les archives
+complètes encore valides et ne relance aucune autre famille. La date de la
+campagne quotidienne précédente reste la référence pour sa planification.
+Les comptes hors alliances approuvées restent exclus.
+
+Le bouton de comparaison de l'administration archive sur demande les sept
+variantes du compte sélectionné, une à la fois, dans des préfixes distincts
+de l'inventaire global. Les mêmes contrôles OAuth, verrous, reprises et règles
+de rétention s'appliquent. L'explorateur lit une variante R2 en sélectionnant
+son paramètre itemType. Aucun appel complémentaire n'est automatisé tant que
+son apport n'a pas été démontré. Les métadonnées de pagination confirment la
+complétude de la réponse reçue, sans garantir la couverture de toutes les
+ressources affichées dans le jeu.

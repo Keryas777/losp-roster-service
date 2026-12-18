@@ -15,6 +15,7 @@ export const PLAYER_EXTRA_FAMILIES=Object.freeze({
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const ROOT="https://api.marvelstrikeforce.com";
 const PREFIX="roster-batches/v1/player-extras/";
+export const INVENTORY_TYPES=Object.freeze(["GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]);
 const SESSION=/^[a-f0-9]{64}$/;
 const MEMBER=/^[A-Za-z0-9:_-]{1,256}$/;
 // Start with a large documented page request, then honor the provider's
@@ -106,10 +107,11 @@ async function purgeIfPresent(bucket,prefix){
   // Never claim purged if provider revoked and pagination has leftovers.
   return listing.truncated!==true;
 }
-function pathFor(def,member,page,pageSize=PER_PAGE){
+function pathFor(def,member,page,pageSize=PER_PAGE,itemType=null){
   const base=def.path+(def.shared?encodeURIComponent(member):"");
   if(def.kind==="object"||def.single)return base;
   const params=new URLSearchParams({lang:"fr",page:String(page),perPage:String(pageSize)});
+  if(itemType)params.set("itemType",itemType);
   if(def.path==="/player/v1/events")params.set("eventInfo","full");
   return base+"?"+params.toString();
 }
@@ -163,16 +165,19 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
     body=JSON.parse(raw);
     if(!object(body)||!SESSION.test(body.session)||
       !Object.hasOwn(PLAYER_EXTRA_FAMILIES,body.resource)||
-      Object.keys(body).some(k=>!["session","resource","member"].includes(k)))
+      Object.keys(body).some(k=>!["session","resource","member","itemType"].includes(k)))
       return json({error:"invalid-request"},400);
   }catch{return json({error:"invalid-request"},400);}
+  const itemType=body.itemType??null;
+  if(itemType!==null&&(body.resource!=="personal-inventory"||!INVENTORY_TYPES.includes(itemType)))
+    return json({error:"invalid-item-type"},400);
   const def=PLAYER_EXTRA_FAMILIES[body.resource],member=body.member;
   if(def.shared?!MEMBER.test(member):
       (member!==undefined&&member!==null))
     return json({error:"invalid-target"},400);
   const target=def.shared?await hex(member):"self";
-  const prefix=resourceKey(body.session,body.resource,target);
-  const fingerprint=await hex(body.session+"|"+body.resource+"|"+target);
+  const prefix=resourceKey(body.session,body.resource+(itemType?"-type-"+itemType:""),target);
+  const fingerprint=await hex(body.session+"|"+body.resource+"|"+target+(itemType?"|"+itemType:""));
   const holder=crypto.randomUUID();
   const obtained=await lock(env,fingerprint,holder,"acquire");
   if(obtained!=="acquired")return json({error:obtained},409);
@@ -244,13 +249,13 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
         const needed=progress.expected===null?1:Math.max(1,Math.ceil((progress.expected-progress.total)/size));
         const count=Math.min(MAX_PROVIDER_CONCURRENCY,needed,Math.floor(remaining/2));
         for(let i=0;i<count;i++){
-          const path=pathFor(def,member,page+i,size);
+          const path=pathFor(def,member,page+i,size,itemType);
           pending.set(page+i,providerGet(path,token,fetchImpl));
           progress.metrics.providerRequests++;
           remaining--;
         }
       }
-      const path=pathFor(def,member,page,size);
+      const path=pathFor(def,member,page,size,itemType);
       const response=await pending.get(page);
       pending.delete(page);
       if((response.httpStatus===472||response.error==="too-large"||
@@ -321,7 +326,7 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
         return await abandon("snapshot-coherence-unverifiable");
       const key=prefix+progress.runId+"/page-"+page+".json";
       const capturedAt=progress.capturedAt;
-      const source=JSON.stringify({version:1,resource:body.resource,scope:def.scope,
+      const source=JSON.stringify({version:1,resource:body.resource,...(itemType?{itemType}:{}),scope:def.scope,
         capturedAt,expiresAt:new Date(Date.parse(capturedAt)+AGE_MS).toISOString(),
         endpoint:path,httpStatus:response.httpStatus,providerResponse:payload});
       if(source.length>MAX_BYTES*1.2)
@@ -343,7 +348,7 @@ export async function handlePlayerExtraArchive(request,env,fetchImpl=fetch,now=D
             return json({error:"member-consent-changed",pagesSaved:0},409);
           }
         }
-        const summary={version:1,complete:true,resource:body.resource,
+        const summary={version:1,complete:true,resource:body.resource,...(itemType?{itemType}:{}),
           scope:def.scope,mode:def.shared?"shared-member":"oauth-personal",
           trigger:internal?.trigger==="automatic-campaign"?"automatic-campaign":"admin-manual",
           capturedAt,expiresAt:new Date(Date.parse(capturedAt)+AGE_MS).toISOString(),

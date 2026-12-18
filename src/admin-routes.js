@@ -119,6 +119,7 @@ const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<section><h2>Collecte automatique /player/v1</h2>'+  
 '<p>Synchronisation quotidienne automatique des familles /player autorisées pour chaque compte OAuth et des équipes des membres partageant leur roster. Première campagne lancée par le Cron, aucune action nécessaire. Les rosters et fiches d’alliance restent collectés séparément, sans doublons. Stockage privé R2 (7 jours), même page fermée.</p>'+  
 '<button id="player-campaign-start" type="button">Forcer une collecte maintenant</button>'+  
+'<button id="player-campaign-repair" type="button">Compléter les inventaires manquants</button>'+ 
 '<button id="player-campaign-refresh" type="button">Voir l’avancement (R2)</button>'+ 
 '<p id="player-campaign-status" role="status">Vérifier le statut de la synchronisation automatique dans R2.</p>'+  
 '<div id="player-campaign-report" class="scroll"></div></section>'+ 
@@ -164,6 +165,7 @@ const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<label>Membre<select id="player-extra-member"><option value="">Charger les membres…</option></select></label></div>'+
 '<p>Le compte OAuth est celui sélectionné dans l’Explorer ci-dessous.</p>'+
 '<button id="player-extra-capture" type="button">Archiver cette famille</button>'+
+'<button id="player-extra-compare" type="button">Archiver les sept variantes d’inventaire du compte sélectionné</button>'+ 
 '<button id="player-extra-inspect" type="button">Contrôler les archives R2 (zéro appel Scopely)</button>'+
 '<p id="player-extra-status" role="status"></p>'+
 '<pre id="player-extra-report" class="scroll"></pre></section>'+

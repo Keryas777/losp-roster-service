@@ -544,3 +544,20 @@ test("legacy partial inventory stays within one run and redacts secrets",async()
   assert.equal(next.pages[0].page,3);assert.equal(next.nextArchivePage,null);
   assert.equal(await partialArchive(bucket,hash,"personal-inventory",now+8*86400000),null);
 });
+
+test("filtered R2 inventories are isolated and cannot fall back to global or live data",async()=>{
+  const f=await authFixture(),a=f.addConsent();await f.addVault(a.key);
+  const capturedAt=new Date(Date.now()-1000).toISOString(),expiresAt=new Date(Date.now()+86400000).toISOString();
+  const prefix="roster-batches/v1/player-extras/"+a.hash+"/personal-inventory-type-CONSUMABLE/self/";
+  const page=prefix+"run/page-1.json";
+  f.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",itemType:"CONSUMABLE",
+    scope:"m3p.f.pr.inv",mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:1,pages:[{key:page,page:1}]}));
+  f.objects.set(page,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt,
+    providerResponse:{data:[{item:"SC",quantity:7}],meta:{}}}));
+  const read=type=>handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+a.playerRef+
+    (type?"&inventoryType="+type:"")),f.env,f.fetchImpl);
+  assert.equal((await (await read("CONSUMABLE")).json()).sources[0].pages[0].payload.data[0].item,"SC");
+  assert.equal((await (await read("GEAR")).json()).status,"not-requested");
+  assert.equal((await read("INVALID")).status,400);
+  assert.equal(f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});

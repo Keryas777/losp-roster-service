@@ -3,6 +3,7 @@
 (()=>{
   "use strict";
   const start=document.getElementById("player-campaign-start");
+  const repair=document.getElementById("player-campaign-repair");
   const refresh=document.getElementById("player-campaign-refresh");
   const status=document.getElementById("player-campaign-status");
   const report=document.getElementById("player-campaign-report");
@@ -33,7 +34,7 @@
     if(data.status==="not-started")return;
     const rows=[
       ["Type de collecte",data.mode==="automatic-daily"?"Automatique":
-        data.mode==="admin-manual"?"Manuelle":"Ancienne campagne"],
+        data.mode==="admin-manual"?"Manuelle":data.mode==="inventory-repair"?"Inventaires manquants":"Ancienne campagne"],
       ["Comptes OAuth trouvés",data.connectedAccounts],
       ["Comptes entièrement parcourus",data.accountsProcessed],
       ["Nouvelles archives",data.saved],
@@ -56,32 +57,33 @@
       report.append(p);
     }
   }
-  async function call(method){
+  async function call(method,action="start"){
     const r=await fetch("/admin/api/player-campaign",{
       method,credentials:"same-origin",cache:"no-store",
       headers:method==="POST"?{"Content-Type":"application/json",Accept:"application/json"}:
         {Accept:"application/json"},
-      ...(method==="POST"?{body:JSON.stringify({action:"start"})}:{})
+      ...(method==="POST"?{body:JSON.stringify({action})}:{})
     });
     let body;try{body=await r.json();}catch{throw Error("HTTP "+r.status);}
     if(!r.ok)throw Error(body.error||"HTTP "+r.status);
     return body;
   }
-  async function work(method){
-    start.disabled=refresh.disabled=true;
+  async function work(method,action="start"){
+    start.disabled=refresh.disabled=repair.disabled=true;
     status.textContent=method==="POST"?
       "Lancement de la collecte des comptes connectés…" :
       "Lecture de l’avancement enregistré dans R2…";
     try{
-      const result=await call(method);
+      const result=await call(method,action);
       render(result);
       status.textContent=result.status==="running"?
         "Collecte lancée : le Worker poursuit par petits lots.":
         labels[result.status]||"Statut actualisé.";
     }catch(error){status.textContent="Opération impossible : "+error.message;}
-    finally{start.disabled=refresh.disabled=false;}
+    finally{start.disabled=refresh.disabled=repair.disabled=false;}
   }
   start.addEventListener("click",()=>work("POST"));
+  repair.addEventListener("click",()=>work("POST","inventory-repair"));
   refresh.addEventListener("click",()=>work("GET"));
   // R2-only status on opening the admin tab: no Scopely request or collection.
   void work("GET");

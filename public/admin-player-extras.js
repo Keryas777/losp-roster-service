@@ -68,6 +68,33 @@ capture.addEventListener("click",async()=>{
     ". Une erreur ou une limite ne vaut jamais archive complète.";}
   finally{capture.disabled=false;}
 });
+const compare=$("player-extra-compare");
+compare.addEventListener("click",async()=>{
+  const selected=session.value;
+  if(!selected){status.textContent="Sélectionne un compte OAuth.";return;}
+  const types=["GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"];
+  compare.disabled=capture.disabled=true;session.disabled=true;report.textContent="";
+  const results=[];
+  try{
+    for(const itemType of types){
+      let last=-1,result;
+      do{
+        status.textContent="Archivage de "+itemType+"…";
+        result=await send("/admin/api/player-extras",{session:selected,resource:"personal-inventory",itemType});
+        if(result.status==="in-progress"){
+          if(!Number.isSafeInteger(result.pagesSaved)||result.pagesSaved<=last)
+            throw Error("reprise sans progression");
+          last=result.pagesSaved;
+        }
+      }while(result.status==="in-progress");
+      if(!result.complete)throw Error("archive incomplète");
+      results.push({itemType,status:result.status,pages:result.pages,entries:result.entries});
+      report.textContent=JSON.stringify(results,null,2);
+    }
+    status.textContent="Sept variantes archivées ou réutilisées.";
+  }catch(e){status.textContent="Comparaison interrompue : "+e.message;}
+  finally{compare.disabled=capture.disabled=false;session.disabled=false;}
+});
 inspect.addEventListener("click",async()=>{
   if(!session.value){status.textContent="Sélectionne un compte OAuth.";return;}
   inspect.disabled=true;status.textContent="Vérification R2 sans appeler Scopely…";
