@@ -11,7 +11,7 @@ const HOST="https://losp-roster-service.deliriousfan7.workers.dev";
 const PATH=HOST+"/admin/api/player-r2-explorer";
 const SID="b".repeat(64),FP="a".repeat(64);
 const RUN="11111111-2222-4333-8444-555555555555";
-const NOW=Date.parse("2026-10-26T02:00:00Z");
+const NOW=Date.now();
 const PREFIX="roster-batches/v1/";
 const DURATION=7*86400000;
 function fixture(){

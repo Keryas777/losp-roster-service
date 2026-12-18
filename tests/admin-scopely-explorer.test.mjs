@@ -1,11 +1,14 @@
+import {resourceBusyRetryDelay} from "../public/admin-scopely-explorer.js";
+import {handleAdmin} from "../src/admin-routes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
 import {SCOPELY_PLAYER_ENDPOINTS,redactScopelySecrets,handleAdminScopelyExplorer,
   handleScopelyExplorerConsent,publicExplorerCatalog,publicRoute} from "../src/admin-scopely-explorer.js";
-import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
+import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey,putCaptainRecord} from "../src/captain-vault.js";
 import {listIdentifiedPlayerDirectory} from "../src/player-identity-links.js";
 import {CaptainRefreshCoordinator} from "../src/captain-refresh-coordinator.js";
-import {normalizeNumericInput,searchExplorer,explorerLoadErrorMessage} from "../public/admin-scopely-explorer.js";
+import {normalizeNumericInput,searchExplorer,explorerLoadErrorMessage,inventoryResourceRows} from "../public/admin-scopely-explorer.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER="owner@example.test";
@@ -60,13 +63,22 @@ async function authFixture(){
   const request=(path,body,method="GET",cookie="")=>new Request(ORIGIN+path,{method,
     headers:{"Cf-Access-Jwt-Assertion":token,...(cookie?{Cookie:cookie}:{}),...(body?{"Origin":ORIGIN,"Content-Type":"application/json"}:{})},
     ...(body?{body:JSON.stringify(body)}:{})});
-  const addConsent=(playerRef="R".repeat(43),hash="a".repeat(64),expiry=Date.now()+86400000)=>{
+  const addConsent=(_placeholder=null,hash="a".repeat(64),expiry=Date.now()+86400000)=>{
+    const playerRef=createHmac("sha256",Buffer.from(env.CAPTAIN_ENCRYPTION_KEY_HEX,"hex"))
+      .update("losp-scopely-explorer-v1|"+CAPTAIN_PREFIX+hash).digest("base64url");
     const record={version:1,permission:"player-v1-get",playerRef,grantedAt:Date.now()-1000,expiresAt:expiry,playerName:"Example Player"};
     objects.set(`scopely-explorer-consents/v1/${hash}.json`,JSON.stringify(record));
     objects.set(`scopely-explorer-consent-index/v1/${playerRef}.json`,JSON.stringify({version:1,sessionHash:hash}));
     return {playerRef,hash,key:CAPTAIN_PREFIX+hash};
   };
-  return {env,objects,calls,fetchImpl,request,addConsent,jwk,domain,offerWindows,coordinatorActions};
+  const addVault=async(key,accessExpiresAt=Date.now()+3600000,scope=
+    "offline m3p.f.ar.ros m3p.f.pr.pro m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act")=>{
+    const now=Date.now();
+    await putCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,{
+      version:2,createdAt:now-1000,expiresAt:now+86400000,accessExpiresAt,scope,
+      accessToken:"test_access_token_1234567890",refreshToken:"test_refresh_token_1234567890"});
+  };
+  return {env,objects,calls,fetchImpl,request,addConsent,addVault,jwk,domain,offerWindows,coordinatorActions};
 }
 
 test("catalogue covers every current OpenAPI player GET route, serializes route modes, and fails closed on missing modes",async()=>{
@@ -231,6 +243,7 @@ test("pagination continues in bounded batches and keeps every unknown response f
 
 test("cache consultation does not call Scopely and expiry invalidates access",async()=>{
   const fixture=await authFixture();const account=fixture.addConsent();
+  await fixture.addVault(account.key,Date.now()-1000);
   const cached=await handleAdminScopelyExplorer(fixture.request(`/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef=${account.playerRef}`),fixture.env,fixture.fetchImpl);
   assert.equal(cached.status,200);assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
   const expired=fixture.addConsent("E".repeat(43),"b".repeat(64),Date.now()-1);
@@ -260,18 +273,35 @@ test("identified directory includes outside guests without linking by display na
     row.dataAvailability==="not-authorized-by-identity-alone"));
 });
 
-test("player listing uses cache-access only and never renews OAuth",async()=>{
+test("player listing uses only real vault records without refreshing or joining names",async()=>{
   const fixture=await authFixture(),sessionId="T".repeat(43);
   const key=await captainSessionKey(sessionId),hash=key.slice(CAPTAIN_PREFIX.length);
   const account=fixture.addConsent("R".repeat(43),hash);
+  await fixture.addVault(key);
+  const second=CAPTAIN_PREFIX+"b".repeat(64);
+  await fixture.addVault(second,Date.now()-1000);
+  const memberIndex={version:1,fingerprint:"d".repeat(64),memberBindingVersion:2,
+    memberTag:"e".repeat(64),membershipVersion:"snapshot-1",memberObservedAt:new Date().toISOString()};
+  for(const sid of [hash,"b".repeat(64)])
+    fixture.objects.set("roster-batches/v1/connected-alliances/sessions/"+sid,JSON.stringify(memberIndex));
+  fixture.objects.set("scopely-explorer-consents/v1/"+ "c".repeat(64)+".json",
+    JSON.stringify({playerName:"Unlinked directory name"}));
   fixture.coordinatorActions.length=0;
   const response=await handleAdminScopelyExplorer(
     fixture.request("/admin/api/scopely-explorer/players",null,"GET","__Host-losp_captain_session="+sessionId),
     fixture.env,fixture.fetchImpl);
   assert.equal(response.status,200);
-  assert.ok(fixture.coordinatorActions.length>0);
-  assert.ok(fixture.coordinatorActions.every(row=>row.action==="cache-access"));
-  assert.equal((await response.json()).accounts[0].isCurrentBrowserAccount,true);
+  assert.equal(fixture.coordinatorActions.length,0);
+  const body=await response.json();
+  assert.equal(body.accounts.length,2);
+  assert.equal(body.accounts[0].isCurrentBrowserAccount,true);
+  assert.equal(body.accounts[1].explorerConsentStatus,"not-authorized");
+  assert.equal(body.accounts[1].oauthStatus,"refresh-required");
+  assert.equal(body.accounts[1].canReadCache,false);
+  assert.ok(body.accounts[0].msfGroup);
+  assert.equal(body.accounts[0].msfGroup,body.accounts[1].msfGroup);
+  assert.equal(body.accounts[0].msfIdentityStatus,"verified-membership-snapshot");
+  assert.deepEqual(body.counts,{connected:2,usable:1,refreshRequired:1,unavailable:0,consented:1});
   assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
   assert.ok(account.playerRef);
 });
@@ -279,6 +309,7 @@ test("player listing uses cache-access only and never renews OAuth",async()=>{
 test("an existing personal planner session can grant its own explorer consent",async()=>{
   const fixture=await authFixture(),sessionId="P".repeat(43);
   const key=await plannerSessionKey(sessionId),hash=key.slice(PLANNER_PREFIX.length);
+  await fixture.addVault(key,Date.now()+3600000,"offline m3p.f.pr.ros m3p.f.pr.act m3p.f.pr.inv");
   fixture.fetchImpl=async(url,options={})=>{
     fixture.calls.push({url:String(url),options});
     if(String(url)===`https://${fixture.domain}/cdn-cgi/access/certs`)return Response.json({keys:[fixture.jwk]});
@@ -292,6 +323,8 @@ test("an existing personal planner session can grant its own explorer consent",a
   const consent=await handleScopelyExplorerConsent(
     fixture.request("/scopely-explorer/api/consent",{accept:true},"POST",cookie),fixture.env,fixture.fetchImpl);
   assert.equal(consent.status,200);assert.equal((await consent.json()).status,"authorized");
+  assert.equal(fixture.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,0,
+    "consent must not require a profile scope or a provider call");
   const index=[...fixture.objects.entries()].find(([path])=>path.startsWith("scopely-explorer-consent-index/v1/"));
   assert.equal(JSON.parse(index[1]).sessionType,"planner");
   assert.equal(fixture.objects.has(`scopely-explorer-consents/v1/planner/${hash}.json`),true);
@@ -335,6 +368,7 @@ test("consent write rejects cross-origin requests and unauthenticated status is 
 
 test("player consent is separately saved and can be revoked from that player session",async()=>{
   const fixture=await authFixture(),sessionId="S".repeat(43);
+  await fixture.addVault(await captainSessionKey(sessionId));
   fixture.fetchImpl=async(url,options={})=>{
     fixture.calls.push({url:String(url),options});
     if(String(url).startsWith("https://api.marvelstrikeforce.com/player/v1/card"))
@@ -346,14 +380,14 @@ test("player consent is separately saved and can be revoked from that player ses
     body:JSON.stringify({accept})});
   const granted=await handleScopelyExplorerConsent(makeRequest(true),fixture.env,fixture.fetchImpl);
   assert.equal(granted.status,200);assert.equal((await granted.json()).status,"authorized");
-  const profileRequest=fixture.calls.find(call=>call.url.startsWith("https://api.marvelstrikeforce.com/player/v1/card"));
-  assert.ok(profileRequest);assert.equal(new URL(profileRequest.url).search,"","player card has no documented query parameters");
+  assert.equal(fixture.calls.length,0,"consent uses the verified local session without a provider request");
   const records=[...fixture.objects.entries()].filter(([key])=>key.startsWith("scopely-explorer-consents/v1/"));
   assert.equal(records.length,1);const consent=JSON.parse(records[0][1]);
-  assert.equal(consent.playerName,"Authorized Owner");assert.equal(consent.permission,"player-v1-get");
+  assert.equal(consent.playerName,null);assert.equal(consent.permission,"player-v1-get");
   const revoked=await handleScopelyExplorerConsent(makeRequest(false),fixture.env,fixture.fetchImpl);
   assert.equal((await revoked.json()).status,"revoked");
-  assert.equal([...fixture.objects.keys()].some(key=>key.startsWith("scopely-explorer-consents/v1/")),false);
+  const refusal=JSON.parse([...fixture.objects.entries()].find(([key])=>key.startsWith("scopely-explorer-consents/v1/"))[1]);
+  assert.ok(refusal.revokedAt);
   const denied=await handleAdminScopelyExplorer(fixture.request("/admin/api/scopely-explorer/access?playerRef="+consent.playerRef),fixture.env,fixture.fetchImpl);
   assert.equal(denied.status,403);
 });
@@ -413,4 +447,174 @@ test("cache-access returns a still-valid token without refreshing it",async()=>{
     async()=>{providerCalls++;throw Error("cache-only must not refresh OAuth");});
   assert.equal(response.status,200);assert.equal((await response.json()).status,"active");
   assert.equal(providerCalls,0);
+});
+
+test("R2 personal inventory returns original pages progressively without OAuth or provider calls",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();
+  await fixture.addVault(account.key,Date.now()-1000);
+  const now=Date.now(),capturedAt=new Date(now-1000).toISOString();
+  const expiresAt=new Date(now+86400000).toISOString();
+  const prefix="roster-batches/v1/player-extras/"+account.hash+"/personal-inventory/self/";
+  const pages=[];
+  for(let page=1;page<=3;page++){
+    const key=prefix+"run/page-"+page+".json";pages.push({key,page,count:1});
+    fixture.objects.set(key,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt,
+      endpoint:"/player/v1/inventory",httpStatus:200,providerResponse:{
+        data:[{id:"SC",quantity:1234567,unknown:null,accessToken:"secret"}],meta:{page}}}));
+  }
+  fixture.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:3,pages}));
+  const read=async page=>handleAdminScopelyExplorer(fixture.request(
+    "/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+account.playerRef+"&archivePage="+page),
+    fixture.env,fixture.fetchImpl);
+  const first=await (await read(1)).json(),second=await (await read(3)).json();
+  assert.equal(first.sources[0].nextArchivePage,3);
+  assert.equal(first.sources[0].pages.length,2);
+  assert.equal(second.sources[0].pages[0].page,3);
+  assert.equal(second.sources[0].nextArchivePage,null);
+  assert.equal(first.sources[0].pages[0].payload.data[0].unknown,null);
+  assert.equal("accessToken" in first.sources[0].pages[0].payload.data[0],false);
+  assert.equal(fixture.coordinatorActions.length,0);
+  assert.equal(fixture.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("R2 access requires both the selected account consent and its own granted scope",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();
+  await fixture.addVault(account.key,Date.now()+3600000,"offline m3p.f.ar.ros");
+  const response=await handleAdminScopelyExplorer(fixture.request(
+    "/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+account.playerRef),
+    fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,403);
+  assert.equal((await response.json()).reason,"scope-insufficient");
+  fixture.objects.delete("scopely-explorer-consent-index/v1/"+account.playerRef+".json");
+  const denied=await handleAdminScopelyExplorer(fixture.request(
+    "/admin/api/scopely-explorer/cache?endpoint=personal-roster&playerRef="+account.playerRef),
+    fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+});
+
+test("owner session can explore without redundant consent; other accounts remain archive-only",async()=>{
+  const f=await authFixture(),sessionId="O".repeat(43),key=await captainSessionKey(sessionId);
+  const hash=key.slice(CAPTAIN_PREFIX.length);
+  const ref=createHmac("sha256",Buffer.from(f.env.CAPTAIN_ENCRYPTION_KEY_HEX,"hex"))
+    .update("losp-scopely-explorer-v1|"+key).digest("base64url");
+  await f.addVault(key);
+  const cookie="__Host-losp_captain_session="+sessionId;
+  const players=await (await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/players",null,"GET",cookie),f.env,f.fetchImpl)).json();
+  assert.equal(players.accounts[0].canExploreLive,true);
+  assert.equal(players.counts.consented,0);
+  const read={playerRef:ref,endpoint:"personal-inventory",confirmed:true};
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST"),f.env,f.fetchImpl)).status,403);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST",cookie),f.env,f.fetchImpl)).status,200);
+  const capturedAt=new Date(Date.now()-1000).toISOString(),expiresAt=new Date(Date.now()+86400000).toISOString();
+  const prefix="roster-batches/v1/player-extras/"+hash+"/personal-inventory/self/";
+  const page=prefix+"run/page-1.json";
+  f.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:1,pages:[{key:page,page:1,count:1}]}));
+  f.objects.set(page,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    capturedAt,providerResponse:{data:[{id:"SC",quantity:123}],unknown:null}}));
+  const before=f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length;
+  const cache=await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+ref),f.env,f.fetchImpl);
+  const data=await cache.json();
+  assert.equal(data.sources[0].representation,"original-archive");
+  assert.equal(data.sources[0].pages[0].payload.unknown,null);
+  assert.equal(f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,before);
+  const access=await (await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/access?playerRef="+ref),f.env,f.fetchImpl)).json();
+  assert.equal(access.status,"archive-only");assert.equal(access.canExploreLive,false);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-roster&playerRef="+ref),f.env,f.fetchImpl)).status,403);
+  await handleScopelyExplorerConsent(f.request("/scopely-explorer/api/consent",{accept:false},"POST",cookie),f.env,f.fetchImpl);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+ref),f.env,f.fetchImpl)).status,403);
+  assert.equal((await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",read,"POST",cookie),f.env,f.fetchImpl)).status,403);
+});
+
+test("legacy partial inventory stays within one run and redacts secrets",async()=>{
+  const {partialArchive}=await import("../src/admin-scopely-explorer.js");
+  const now=Date.now(),hash="a".repeat(64),run="11111111-1111-4111-8111-111111111111",
+    other="22222222-2222-4222-8222-222222222222";
+  const prefix="roster-batches/v1/player-extras/"+hash+"/personal-inventory/self/";
+  const db=new Map();
+  for(const [id,pages,offset] of [[run,3,0],[other,2,-10000]]){
+    for(let page=1;page<=pages;page++){
+      const at=now+offset-1000;
+      db.set(prefix+id+"/page-"+page+".json",JSON.stringify({version:1,
+        resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt:new Date(at).toISOString(),
+        expiresAt:new Date(at+7*86400000).toISOString(),
+        providerResponse:{data:[{id:"item",accessToken:"secret"}],meta:{page,perTotal:10,asOf:"a"}}}));
+    }
+  }
+  const bucket={list:async()=>({objects:[...db.keys()].map(key=>({key})),truncated:false}),
+    get:async key=>db.has(key)?{text:async()=>db.get(key)}:null};
+  const result=await partialArchive(bucket,hash,"personal-inventory",now);
+  assert.equal(result.runId,run);assert.equal(result.complete,false);
+  assert.equal(result.pageCount,3);assert.equal(result.rowCount,3);
+  assert.equal(result.pages.length,2);assert.equal(result.nextArchivePage,3);
+  assert.ok(!JSON.stringify(result).includes('"secret"'));
+  const next=await partialArchive(bucket,hash,"personal-inventory",now,3,run);
+  assert.equal(next.pages[0].page,3);assert.equal(next.nextArchivePage,null);
+  assert.equal(await partialArchive(bucket,hash,"personal-inventory",now+8*86400000),null);
+});
+
+test("filtered R2 inventories are isolated and cannot fall back to global or live data",async()=>{
+  const f=await authFixture(),a=f.addConsent();await f.addVault(a.key);
+  const capturedAt=new Date(Date.now()-1000).toISOString(),expiresAt=new Date(Date.now()+86400000).toISOString();
+  const prefix="roster-batches/v1/player-extras/"+a.hash+"/personal-inventory-type-CONSUMABLE/self/";
+  const page=prefix+"run/page-1.json";
+  f.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",itemType:"CONSUMABLE",
+    scope:"m3p.f.pr.inv",mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:1,pages:[{key:page,page:1}]}));
+  f.objects.set(page,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt,
+    providerResponse:{data:[{item:"SC",quantity:7}],meta:{}}}));
+  const read=type=>handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+a.playerRef+
+    (type?"&inventoryType="+type:"")),f.env,f.fetchImpl);
+  assert.equal((await (await read("CONSUMABLE")).json()).sources[0].pages[0].payload.data[0].item,"SC");
+  assert.equal((await (await read("GEAR")).json()).status,"not-requested");
+  assert.equal((await read("INVALID")).status,400);
+  assert.equal(f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("resource view preserves zero, unknown, duplicates and provenance",()=>{
+  const entry={route:{id:"personal-inventory",path:"/player/v1/inventory"},source:"cache",
+    data:{sources:[{provenance:"private-r2",retrievedAt:"2026-12-18T10:00:00Z",
+      pages:[{payload:{data:[{item:"SC",quantity:0},{item:{id:"HC"},quantity:null},
+        {item:"SC",quantity:12},{item:"UNKNOWN"}]}}]}]}};
+  const rows=inventoryResourceRows([entry]);
+  assert.deepEqual(rows.map(x=>x.quantity),[0,null,12,null]);
+  assert.deepEqual(rows.map(x=>x.id),["SC","HC","SC","UNKNOWN"]);
+  assert.ok(rows.every(x=>x.source==="private-r2"&&x.retrievedAt==="2026-12-18T10:00:00Z"));
+});
+
+test("resource lookup requires owner, inventory scope, same origin and explicit live confirmation",async()=>{
+  const f=await authFixture(),key=CAPTAIN_PREFIX+"a".repeat(64);
+  const {playerRef}=f.addConsent(null,"a".repeat(64));await f.addVault(key);
+  const path="/admin/api/scopely-explorer/resources";
+  const call=body=>handleAdminScopelyExplorer(f.request(path,body,"POST"),f.env,f.fetchImpl);
+  assert.equal((await call({playerRef,ids:["../secret"],mode:"archive"})).status,400);
+  assert.equal((await call({playerRef,ids:["SC"],mode:"fr"})).status,400);
+  assert.equal((await call({playerRef:"Z".repeat(43),ids:["SC"],mode:"archive"})).status,403);
+  const r=await call({playerRef,ids:["SC"],mode:"archive"});
+  assert.equal(r.status,200);assert.equal((await r.json()).items[0].status,"not-indexed");
+  assert.equal(f.calls.filter(x=>x.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+  const req=f.request(path,{playerRef,ids:["SC"],mode:"archive"},"POST");
+  const headers=new Headers(req.headers);headers.set("Origin","https://other.invalid");
+  assert.equal((await handleAdminScopelyExplorer(new Request(req,{headers}),f.env,f.fetchImpl)).status,403);
+});
+
+test("administration routes resource lookups through owner and consent controls",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();
+  await fixture.addVault(account.key);
+  const body={playerRef:account.playerRef,ids:["PD_BLASTAAR_5"],mode:"archive"};
+  const response=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).items[0].id,"PD_BLASTAAR_5");
+  const denied=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",{...body,playerRef:"x".repeat(43)},"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+  const invalid=await handleAdmin(fixture.request("/admin/api/scopely-explorer/unknown",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(invalid.status,405);
+});
+
+test("resource reference retries are bounded and apply only to lock contention",()=>{
+  assert.equal(resourceBusyRetryDelay(0,0),2000);
+  assert.equal(resourceBusyRetryDelay(8,10000),12000);
+  assert.equal(resourceBusyRetryDelay(3,119000),1000);
+  assert.equal(resourceBusyRetryDelay(1,120000),null);
+  assert.equal(resourceBusyRetryDelay(-1,0),null);
 });

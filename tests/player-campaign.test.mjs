@@ -298,7 +298,7 @@ test("daily global /player budget survives manually forced and automatic campaig
   assert.equal(manual.mode,"admin-manual");
   await runPlayerCampaignTick(f.env,f.provider,later);
   const after=sumBudget();
-  assert.equal(after,first+10,"Manual rerun does not reset UTC budget");
+  assert.equal(after,first+26,"Manual rerun does not reset UTC budget");
 });
 test("old 1000-call daily ceiling no longer blocks authorized player collection",async()=>{
   const f=await fixture();
@@ -309,7 +309,7 @@ test("old 1000-call daily ceiling no longer blocks authorized player collection"
   assert.equal(started.status,"running");
   const result=await runPlayerCampaignTick(f.env,f.provider,f.now);
   assert.equal(result.status,"archived");
-  assert.equal(JSON.parse(f.db.get(key)).used,1020);
+  assert.equal(JSON.parse(f.db.get(key)).used,1036);
   assert.ok(f.calls.length>0);
 });
 test("player daily campaign reuses the existing minute Cron without adding a fifth trigger",async()=>{
@@ -367,4 +367,75 @@ test("missing OAuth grants reuse the daily R2 retry without a DO lease",async()=
       "awaiting-oauth");
   assert.equal(leases,0);
   assert.equal(f.calls.length,0);
+});
+
+test("inventory repair skips valid archives and never collects other families",async()=>{
+  const f=await fixture();
+  await startPlayerCampaign(f.env,f.now,"inventory-repair");
+  const {state}=await loop(f);
+  assert.equal(state.status,"complete");
+  assert.equal(f.calls.length,1);
+  assert.ok(f.calls[0].includes("/player/v1/inventory?"));
+  const later=f.now+11*60000;
+  await startPlayerCampaign(f.env,later,"inventory-repair");
+  const next=await runPlayerCampaignTick(f.env,f.provider,later);
+  assert.equal(next.status,"already-archived");
+  assert.equal(f.calls.length,1);
+});
+test("inventory repair preserves external alliance restrictions",async()=>{
+  const f=await fixture({outside:true});
+  await startPlayerCampaign(f.env,f.now,"inventory-repair");
+  const r=await runPlayerCampaignTick(f.env,f.provider,f.now);
+  assert.equal(r.status,"external-personal-roster-only");
+  assert.equal(f.calls.length,0);
+});
+
+test("identity refresh binds only a verified current self, including external accounts",async()=>{
+  const f=await fixture({outside:true});
+  const bytes=new TextEncoder().encode("alliance-id");
+  const fp=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const key=CONNECTED_ALLIANCE_PREFIX+f.id;
+  f.db.set(key,JSON.stringify({version:1,fingerprint:fp,name:"External",observedAt:new Date(f.now).toISOString()}));
+  const calls=[];
+  f.provider=async url=>{
+    calls.push(url);
+    if(url.endsWith("/alliance/card"))return Response.json({data:{id:"alliance-id:v1",name:"External"}});
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"self-volatile",isSelf:true,card:{rosterShare:false}},
+      {id:"other-volatile",isSelf:false,card:{rosterShare:true}}
+    ]});
+    throw Error("unexpected provider");
+  };
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  const tick=await runPlayerCampaignTick(f.env,f.provider,f.now);
+  assert.equal(tick.status,"identity-proof-saved");
+  const saved=JSON.parse(f.db.get(key));
+  assert.equal(saved.memberBindingVersion,2);
+  assert.match(saved.memberTag,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(saved).includes("volatile"));
+  assert.equal(calls.length,3);
+});
+test("identity refresh rejects membership changes and missing scopes",async()=>{
+  const f=await fixture({scopes:"offline m3p.f.ar.ros m3p.f.pr.inv"});
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  assert.equal((await runPlayerCampaignTick(f.env,f.provider,f.now)).status,"scope-not-granted");
+  assert.equal(f.calls.length,0);
+});
+
+test("identity refresh cannot publish when membership version changes",async()=>{
+  const f=await fixture(),bytes=new TextEncoder().encode("alliance-id");
+  const fp=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const key=CONNECTED_ALLIANCE_PREFIX+f.id;
+  f.db.set(key,JSON.stringify({version:1,fingerprint:fp,name:"Alliance",observedAt:new Date(f.now).toISOString()}));
+  let cards=0;
+  f.provider=async url=>{
+    if(url.endsWith("/alliance/card"))return Response.json({data:{id:"alliance-id:v"+(++cards),name:"Alliance"}});
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"self",isSelf:true,card:{rosterShare:false}}
+    ]});
+    throw Error("unexpected provider");
+  };
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  assert.equal((await runPlayerCampaignTick(f.env,f.provider,f.now)).status,"identity-proof-unavailable");
+  assert.equal(JSON.parse(f.db.get(key)).memberTag,undefined);
 });

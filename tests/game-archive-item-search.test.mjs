@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {handleGameArchiveItemSearch} from "../src/game-archive-item-search.js";
+import {handleGameArchiveItemSearch,archivedGameItemReference} from "../src/game-archive-item-search.js";
 import {handleAdmin} from "../src/admin-routes.js";
 import {GAME_ARCHIVE_ROOT} from "../src/game-catalog-archive.js";
 
@@ -93,6 +93,18 @@ test("exact differential lookup verifies receipt and bytes without scanning",asy
   assert.equal(f.lists.length,0);
   assert.equal(res.headers.get("Cache-Control"),"private, no-store");
   assert.ok(!JSON.stringify(out).includes("objectKey"));
+});
+
+test("resource names use only verified exact game references",async()=>{
+  const f=fixture();await f.latest("PD_EXAMPLE");
+  const item=await archivedGameItemReference(f.env.CAPTAIN_BUCKET,"PD_EXAMPLE",NOW);
+  assert.equal(item.name,"Latest official item");
+  assert.equal(item.source,"game-archive-r2");
+  assert.equal(await archivedGameItemReference(f.env.CAPTAIN_BUCKET,"../private",NOW),null);
+  assert.equal(await archivedGameItemReference(f.env.CAPTAIN_BUCKET,"UNKNOWN",NOW),null);
+  const latest=await f.latest("PD_TAMPERED");
+  f.put(latest.key,JSON.stringify({data:{id:"PD_TAMPERED",name:"tampered"}}));
+  assert.equal(await archivedGameItemReference(f.env.CAPTAIN_BUCKET,"PD_TAMPERED",NOW),null);
 });
 
 test("original receipts are searched by exact route with resumable cursor",async()=>{

@@ -19,16 +19,18 @@ assert.ok(routes.filter(route=>route.path.includes("{")).every(route=>typeof rou
 assert.ok(documentaryRoutes.length>0&&documentaryRoutes.every(route=>route.available===false),
   "manual-only routes remain visible and blocked");
 const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,status:"consent-required",
+  oauthStatus:"active",canReadCache:true,canExploreLive:true,
   explorerConsentStatus:"not-authorized",consentExpiresAt:null,
   accessExpiresAt:new Date(Date.now()+3600000).toISOString(),scopes:{profile:true,roster:true,inventory:true,
     activity:true,allianceProfile:true,sharedRoster:true,allianceHistory:false},lastRetrievedAt:null,isCurrentBrowserAccount:true};
 const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",status:"authorized",
-  explorerConsentStatus:"active",isCurrentBrowserAccount:false};
+  oauthStatus:"active",canReadCache:true,canExploreLive:true,explorerConsentStatus:"active",isCurrentBrowserAccount:false};
 let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
 let nextCatalogMutation=null,playersStatus=200;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
-<section><button id="load-players">Charger les joueurs</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
+<section><button id="load-players">Charger les comptes connectés à Scopely</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
+<section><button id="resource-archive">Catalogue R2</button><button id="resource-fr">Noms français</button><button id="resource-en">Noms anglais</button><button id="resource-stop">Arrêter</button><button id="resource-export">Exporter</button><input id="resource-query"><input id="resource-quantity"><p id="resource-status"></p><div id="resource-table"></div><button id="resource-prev">Précédent</button><button id="resource-next">Suite</button></section>
 <section><select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur approximative</option><option value="range">Intervalle numérique</option></select><input id="search-value"><input id="search-tolerance" value="1"><input id="search-min"><input id="search-max"><button id="search-run">Rechercher</button><p id="search-status"></p><ol id="search-results"></ol></section>
 <section><button data-view="original">Vue originale</button><button data-view="normalized">Vue normalisée</button><button data-view="comparison">Comparaison</button><div id="global-view"></div></section></main><script type="module" src="/admin-scopely-explorer.js"></script></body></html>`;
 
@@ -46,10 +48,17 @@ const server=createServer(async(req,res)=>{
     return send(playersStatus,"application/json",JSON.stringify({reason:playersStatus===403?"owner-only":"authentication-required"}));
   if(pathname==="/admin/api/scopely-explorer/players")return send(200,"application/json",JSON.stringify({accounts:[
     {...account,status:consentActive?"authorized":"consent-required",
+      canReadCache:true,canExploreLive:true,
       explorerConsentStatus:consentActive?"active":"not-authorized",
-      consentExpiresAt:consentActive?new Date(Date.now()+86400000).toISOString():null},otherAccount],identifiedPlayers:[
-    {name:"Identified Player",alliance:"Kronos",status:"identified-no-account-link"}],identitiesComplete:true,accountsComplete:true}));
-  if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized"}));
+      consentExpiresAt:consentActive?new Date(Date.now()+86400000).toISOString():null},otherAccount],
+    counts:{connected:2,usable:2,refreshRequired:0,unavailable:0,consented:consentActive?2:1},accountsComplete:true}));
+  if(pathname==="/admin/api/scopely-explorer/access")return send(200,"application/json",JSON.stringify({status:"authorized",canExploreLive:true}));
+  if(pathname==="/admin/api/scopely-explorer/resources"){
+    const raw=await new Promise(resolve=>{let data="";req.on("data",c=>data+=c);req.on("end",()=>resolve(data));});
+    const body=JSON.parse(raw);
+    return send(200,"application/json",JSON.stringify({status:"complete",
+      items:body.ids.map(id=>({id,status:"found",name:body.mode==="fr"?"Or":"Gold"}))}));
+  }
   if(pathname==="/admin/api/scopely-explorer/read"){
     readCalls++;let body={};try{body=JSON.parse(await new Promise(resolve=>{let data="";req.on("data",c=>data+=c);req.on("end",()=>resolve(data));}));}catch{}
     assert.equal(body.confirmed,true);assert.equal(body.endpoint,"personal-inventory");
@@ -107,17 +116,19 @@ try{
   const manualCard=page.locator(".endpoint-card").filter({hasText:"/player/v1/alliance/applications"});
   assert.equal(await manualCard.locator(".route-check").isDisabled(),true,
     "manual-only routes must remain blocked");
-  await page.getByRole("button",{name:"Charger les joueurs"}).click();
+  await page.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await page.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
-  assert.match(await page.locator("#player-status").textContent(),/identités connues/);
-  assert.match(await page.locator("#player-details").textContent(),/consentement spécifique à l’explorateur/);
+  assert.match(await page.locator("#player-status").textContent(),/2 sessions OAuth/);
+  assert.equal(await page.locator("#collect-all").isDisabled(),false);
+  assert.equal(await page.locator("#load-cache").isDisabled(),false);
+  assert.match(await page.locator("#player-details").textContent(),/Aucun consentement supplémentaire/);
   let consentPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await consentPage.goto(base+"/scopely-explorer-consent.html");
   await consentPage.getByRole("button",{name:"Autoriser l’exploration de mes données"}).click();
   await consentPage.waitForFunction(()=>document.querySelector("#status")?.textContent.includes("consentement est actif"));
   assert.ok(consentWrites.includes(true));
-  await page.getByRole("button",{name:"Charger les joueurs"}).click();
-  await page.waitForFunction(()=>document.querySelector("#player-details")?.textContent.includes("consentement explorateur active"));
+  await page.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
+  await page.waitForFunction(()=>document.querySelector("#player-details")?.textContent.includes("consentement explorateur : accordé"));
   assert.equal(await page.locator("#player-select").inputValue(),"account:"+account.playerRef,
     "the authorized personal account must remain selected after granting consent");
   await page.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
@@ -125,6 +136,12 @@ try{
   await route.check();
   await page.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
   await page.waitForFunction(()=>document.querySelector("#global-view details"));
+  await page.locator("#resource-fr").click();
+  await page.waitForFunction(()=>document.querySelector("#resource-table")?.textContent.includes("Or"));
+  await page.locator("#resource-quantity").fill("1 234 567");
+  assert.match(await page.locator("#resource-table").textContent(),/1234567/);
+  await page.locator("#resource-quantity").fill("0");
+  assert.equal(await page.locator("#resource-table tbody tr").count(),0);
   await page.locator("#search-mode").selectOption("exact");
   await page.locator("#search-value").fill("1 234 567");
   await page.getByRole("button",{name:"Rechercher"}).click();
@@ -150,9 +167,8 @@ try{
         text:(el.textContent||"").trim().slice(0,80)})).slice(0,20)}));
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),
     `mobile layout should not overflow horizontally: ${JSON.stringify(overflow)}`);
-  await page.locator("#player-select").selectOption("identity:0");
-  assert.match(await page.locator("#player-details").textContent(),/aucun lien de compte vérifié/i);
-  assert.equal(readCalls,1,"the identified but unconsented identity must not trigger a private read");
+  assert.equal(await page.locator("#player-select option").count(),3,
+    "only OAuth-connected accounts and the placeholder are listed");
   await page.locator("#player-select").selectOption("account:"+account.playerRef);
   await page.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
   await page.locator(".route-check[data-endpoint='personal-inventory']").check();
@@ -184,7 +200,7 @@ try{
   playersStatus=403;
   const authPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await authPage.goto(base+"/admin/scopely-explorer");
-  await authPage.getByRole("button",{name:"Charger les joueurs"}).click();
+  await authPage.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
   await authPage.waitForFunction(()=>document.querySelector("#player-status")?.textContent.includes("Accès administrateur refusé"));
   assert.doesNotMatch(await authPage.locator("#player-status").textContent(),/Erreur JavaScript/);
   playersStatus=200;

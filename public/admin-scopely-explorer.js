@@ -1,6 +1,7 @@
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
-  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false};
+  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false,
+  resourceController:null,resourceNames:new Map(),resourceOffset:0};
 const UI_CATEGORIES=["Profil","Inventaire et ressources","Roster","Équipes",
   "Événements et progressions","Données d’alliance","Autres données autorisées"];
 const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
@@ -20,6 +21,12 @@ const node=(tag,content=null,parent=null,cls="")=>{
   if(cls)el.className=cls;if(parent)parent.append(el);return el;
 };
 const own=obj=>obj&&typeof obj==="object"&&!Array.isArray(obj);
+const MAX_RESULT_BYTES=16_000_000;
+function resultBytes(){
+  let bytes=0;
+  for(const entry of state.results.values())for(const variant of resultVariants(entry))bytes+=variant.memoryBytes||0;
+  return bytes;
+}
 function normalizeNumericInput(value){
   if(typeof value==="number")return Number.isFinite(value)?value:null;
   if(typeof value!=="string")return null;
@@ -106,6 +113,135 @@ export function explorerLoadErrorMessage(error,phase="request"){
   return "Chargement impossible : "+(error?.message||"erreur inconnue")+". Vérifie ta connexion administrateur.";
 }
 export {normalizeNumericInput,searchExplorer,pathKey};
+// Read the original inventory rows, retaining duplicates, zero and unknown
+// quantities. The source and collection date belong to each individual row.
+export function inventoryResourceRows(entries){
+  const rows=[];
+  for(const entry of entries){
+    if(entry.route?.id!=="personal-inventory")continue;
+    const sources=entry.source==="cache"?entry.data.sources||[]:[entry.data];
+    for(const source of sources)for(const page of source.pages||[]){
+      const data=page.payload?.data;if(!Array.isArray(data))continue;
+      for(const row of data){
+        const item=row?.item,id=typeof item==="string"?item:own(item)?item.id:null;
+        if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))continue;
+        const quantity=Object.hasOwn(row,"quantity")?row.quantity:null;
+        rows.push({id,quantity,source:source.provenance||entry.source,
+          endpoint:page.endpoint||entry.route.path,retrievedAt:page.receivedAt||source.retrievedAt||entry.retrievedAt||null,
+          itemType:entry.data.itemType||null});
+      }
+    }
+  }
+  return rows;
+}
+function currentResourceRows(){
+  return inventoryResourceRows([...state.results.values()].flatMap(resultVariants));
+}
+function resetResourceView(){
+  state.resourceController?.abort();state.resourceController=null;state.resourceNames.clear();state.resourceOffset=0;
+  const table=$("#resource-table");if(table)table.replaceChildren();
+  const status=$("#resource-status");if(status)status.textContent="Charge d’abord un inventaire.";
+}
+function filteredResourceRows(){
+  const q=($("#resource-query")?.value||"").trim().toLocaleLowerCase("fr");
+  const rawQty=($("#resource-quantity")?.value||"").trim(),qty=normalizeNumericInput(rawQty);
+  return currentResourceRows().filter(row=>{
+    const names=state.resourceNames.get(row.id)||{};
+    const hay=[row.id,row.id.split(/[_-]/)[0],row.source,row.endpoint,row.itemType,
+      names.archive?.name,names.fr?.name,names.en?.name].join(" ").toLocaleLowerCase("fr");
+    return (!q||hay.includes(q))&&(!rawQty||qty!==null&&row.quantity!==null&&
+      normalizeNumericInput(row.quantity)===qty);
+  });
+}
+function renderResources(){
+  const root=$("#resource-table"),status=$("#resource-status");if(!root||!status)return;
+  const rows=filteredResourceRows();
+  root.replaceChildren();
+  const page=rows.slice(state.resourceOffset,state.resourceOffset+100);
+  if(page.length){
+    const wrap=node("div",null,root,"table-disclosure"),table=node("table",null,wrap,"data-table");
+    const head=node("tr",null,node("thead",null,table));
+    for(const label of ["Identifiant","Préfixe","Nom FR","Nom EN","Nom archivé","Quantité","Provenance"])node("th",label,head);
+    const body=node("tbody",null,table);
+    for(const row of page){
+      const names=state.resourceNames.get(row.id)||{},tr=node("tr",null,body);
+      for(const value of [row.id,row.id.split(/[_-]/)[0],names.fr?.name||"Inconnu",names.en?.name||"Inconnu",
+        names.archive?.name||"Inconnu",row.quantity===null||row.quantity===undefined?"Inconnue":String(row.quantity),
+        [row.source,row.itemType||"global",row.retrievedAt||"date inconnue"].join(" · ")])
+        node("td",value,tr);
+    }
+  }
+  status.textContent=`${rows.length} lignes correspondantes · ${page.length?state.resourceOffset+1:0}–${state.resourceOffset+page.length} affichées · ${state.resourceNames.size} références examinées.`;
+  $("#resource-next").disabled=state.resourceOffset+100>=rows.length;
+  $("#resource-prev").disabled=state.resourceOffset===0;
+}
+// The reference collector shares a lease with scheduled game collection.
+// Retry only lock contention. Provider rate limits remain explicit stops.
+export function resourceBusyRetryDelay(attempt,elapsed){
+  if(!Number.isSafeInteger(attempt)||attempt<0||!Number.isFinite(elapsed)||elapsed<0||elapsed>=120000)return null;
+  return Math.min(12000,2000*2**Math.min(attempt,3),120000-elapsed);
+}
+function resourceWait(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(new DOMException("Aborted","AbortError"));return;}
+    const abort=()=>{clearTimeout(timer);reject(new DOMException("Aborted","AbortError"));};
+    const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},ms);
+    signal.addEventListener("abort",abort,{once:true});
+  });
+}
+async function enrichResources(mode){
+  const status=$("#resource-status"),ref=state.playerRef,epoch=state.selectionEpoch;
+  if(!ref){status.textContent="Sélectionne un compte autorisé et charge son inventaire.";return;}
+  const ids=[...new Set(filteredResourceRows().map(r=>r.id))].filter(id=>{
+    const previous=state.resourceNames.get(id)?.[mode];
+    return !previous||!["found","not-found","not-indexed"].includes(previous.status);
+  });
+  if(!ids.length){status.textContent="Aucune référence à rechercher dans les lignes chargées.";return;}
+  state.resourceController?.abort();const controller=new AbortController();state.resourceController=controller;
+  const current=()=>state.resourceController===controller&&state.playerRef===ref&&state.selectionEpoch===epoch;
+  const size=mode==="archive"?8:6;let done=0;
+  try{
+    for(let i=0;i<ids.length;i+=size){
+      if(!current())return;
+      let response,attempt=0;const started=Date.now();
+      while(current()){
+        response=await api("/admin/api/scopely-explorer/resources",{method:"POST",
+          signal:controller.signal,body:JSON.stringify({playerRef:ref,ids:ids.slice(i,i+size),mode,confirmed:mode!=="archive"})});
+        if(response.status!=="busy")break;
+        const delay=resourceBusyRetryDelay(attempt++,Date.now()-started);
+        if(delay===null)break;
+        status.textContent=`Recherche ${mode} · ${done}/${ids.length} · Collecteur occupé, nouvelle tentative dans ${Math.ceil(delay/1000)} s.`;
+        await resourceWait(delay,controller.signal);
+      }
+      if(!current()||!response)return;
+      for(const item of response.items||[]){
+        const names=state.resourceNames.get(item.id)||{};
+        names[mode]=item;state.resourceNames.set(item.id,names);
+      }
+      done+=(response.items||[]).length;
+      status.textContent=`Recherche ${mode} · ${done}/${ids.length} références examinées.`;
+      if(response.status!=="complete"){
+        status.textContent+=` Arrêt : ${response.status}${response.retryAfter?" · délai Scopely "+response.retryAfter:""}.`;return;
+      }
+      // Keep requests separate and allow the shared archive lock to release.
+      if(mode!=="archive")await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    state.resourceOffset=0;renderResources();
+  }catch(error){if(current())status.textContent=error.name==="AbortError"?"Recherche arrêtée.":"Recherche interrompue : "+error.message;}
+  finally{if(state.resourceController===controller)state.resourceController=null;}
+}
+function exportResources(){
+  const rows=currentResourceRows();if(!rows.length)return;
+  const cell=value=>{let s=value===null||value===undefined?"":String(value);
+    if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const lines=[["id","nom_fr","nom_en","nom_archive","quantite","provenance","endpoint","date","itemType"]];
+  for(const r of rows){const n=state.resourceNames.get(r.id)||{};
+    lines.push([r.id,n.fr?.name,n.en?.name,n.archive?.name,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
+  const url=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(cell).join(";")).join("\r\n")],
+    {type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download="ressources-scopely-privees.csv";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 if(typeof window!=="undefined")window.ScopelyExplorerInternals={normalizeNumericInput,searchExplorer};
 
 async function api(path,options={}){
@@ -179,6 +315,9 @@ function renderRoute(route,container){
   check.setAttribute("aria-label","Sélectionner "+route.label);
   const title=node("strong",route.label,top);title.className="endpoint-label";
   node("code",route.path,card,"route-path");
+  const archive=state.selected?.record?.archiveAvailability?.[route.id];
+  if(archive)node("p",`Archive R2 · ${archive.source} · ${archive.capturedAt||"date inconnue"} · ${archive.count??"nombre inconnu"} entrées · ${archive.complete?"complète":"complétude inconnue"}`,card,"small-note");
+  else if(state.selected?.record?.canReadCache)node("p","Aucune archive R2 répertoriée pour cette route. Un cache normalisé peut exister.",card,"small-note");
   const routeMode=typeof route?.mode==="string"?route.mode:"";
   const hasDynamicPath=typeof route?.path==="string"&&route.path.includes("{");
   const modeMissing=hasDynamicPath&&!routeMode;
@@ -192,7 +331,7 @@ function renderRoute(route,container){
     " (1 requête supplémentaire).",card,"small-note");
   if(route.refreshPolicy)node("p",route.refreshPolicy,card,"small-note");
   if(route.source!=="openapi-beta-0.2.1")node("p","Route citée dans le manuel du 5 novembre 2026, mais absente de l’OpenAPI Scopely actuel; aucun appel ne sera émis tant que le chemin et son autorisation ne sont pas confirmés.",card,"small-note");
-  if(route.id==="personal-inventory")node("p","Sans itemType = tous les types documentés. Les filtres sont facultatifs.",card,"small-note");
+  if(route.id==="personal-inventory")node("p","Sans itemType = réponse globale. En consultation R2, choisir un type affiche son archive filtrée si elle existe.",card,"small-note");
   if(!route.available||!scope.ok||modeMissing)check.disabled=true;
   const params=node("div",null,card,"param-grid");
   for(const key of route.params)if(!["page","perPage"].includes(key))inputForParam(route,key,params);
@@ -229,80 +368,89 @@ function renderCatalog(){
     const body=node("div",null,details,"endpoint-list");for(const route of options)renderRoute(route,body);
   }
 }
+function setActions(cache=false,live=false){
+  $("#load-cache").disabled=!cache;
+  for(const id of ["#collect-selected","#collect-category","#collect-all"])$(id).disabled=!live;
+}
 function renderPlayers(){
   const select=$("#player-select"),filter=$("#player-filter");select.replaceChildren();
-  const allAccounts=[...state.accounts,...(state.currentSession?[state.currentSession]:[])];
-  const accounts=allAccounts.map(account=>({kind:"account",value:"account:"+account.playerRef,
-    label:`Compte de joueur · ${account.name||(account.status==="consent-required"?"session actuelle":"Nom indisponible")} · ${account.status==="authorized"?"consentement actif":account.status==="consent-required"?"consentement à donner":"session indisponible"}`,
-    search:[account.name,account.alliance,"compte autorisé",account.status].join(" "),account}));
-  const identities=state.identifiedPlayers.map((identity,index)=>({kind:"identity",value:"identity:"+index,
-    label:`Identifié · ${identity.name} · ${identity.alliance} · consultation non autorisée`,
-    search:[identity.name,identity.alliance,"identifié non autorisé"].join(" "),identity}));
-  state.optionRows=[...accounts,...identities];
+  const subjectNumbers=new Map();
+  for(const a of state.accounts)if(a.subjectGroup&&!subjectNumbers.has(a.subjectGroup))subjectNumbers.set(a.subjectGroup,subjectNumbers.size+1);
+  const memberNumbers=new Map();
+  for(const a of state.accounts)if(a.msfGroup&&!memberNumbers.has(a.msfGroup))memberNumbers.set(a.msfGroup,memberNumbers.size+1);
+  state.optionRows=state.accounts.map((account,index)=>({kind:"account",value:"account:"+account.playerRef,
+    label:(account.name||"Compte Scopely "+(index+1))+" — "+(account.alliance||"Alliance inconnue")+(account.msfGroup?" · association MSF "+memberNumbers.get(account.msfGroup):account.subjectGroup?" · identité Scopely "+subjectNumbers.get(account.subjectGroup):""),
+    search:[account.name,account.alliance].join(" "),account}));
   function fill(){
     const query=filter.value.trim().toLocaleLowerCase("fr"),selected=select.value;select.replaceChildren();
-    node("option","Choisir un compte ou joueur identifié",select).value="";
+    node("option","Choisir un compte connecté",select).value="";
     for(const row of state.optionRows){if(query&&!row.search.toLocaleLowerCase("fr").includes(query))continue;
       const opt=node("option",row.label,select);opt.value=row.value;if(row.value===selected)opt.selected=true;}
   }
   fill();filter.oninput=fill;
-  const ownAccount=accounts.filter(row=>row.account.isCurrentBrowserAccount&&["authorized","consent-required"].includes(row.account.status));
+  const ownAccount=state.optionRows.filter(row=>row.account.isCurrentBrowserAccount);
   if(ownAccount.length===1){select.value=ownAccount[0].value;select.dispatchEvent(new Event("change"));}
-  $("#player-status").textContent=`${state.identifiedPlayers.length} identités connues; ${state.accounts.length} comptes avec consentement explicite${state.currentSession?"; session actuelle détectée":""}. Les identités ne sont pas rattachées aux sessions par leur pseudonyme.`;
+  const c=state.counts||{};
+  $("#player-status").textContent=`${c.connected||0} sessions OAuth enregistrées · ${c.usable||0} accès locaux actifs · ${c.refreshRequired||0} à renouveler · ${c.unavailable||0} indisponibles · ${c.consented||0} consentements explorateur.`+
+    (state.registryLimited?" Registre incomplet, limite de lecture atteinte.":"")+" Les accès actifs sont vérifiés localement sans appel Scopely.";
 }
 function renderPlayerDetails(){
-  const root=$("#player-details");root.replaceChildren();
-  if(!state.selected){$("#load-cache").disabled=true;return;}
-  if(state.selected.kind==="identity"){
-    const person=state.selected.record;
-    node("p",`${person.name} — ${person.alliance}: joueur identifié seulement. Aucun lien de compte vérifié, aucune session personnelle vérifiée et aucun consentement à l’explorateur.`,root,"unavailable");
-    $("#load-cache").disabled=true;return;
-  }
-  const account=state.selected.record;state.playerRef=account.playerRef;
-  state.liveAccess=account.status==="authorized";
-  node("p",`Compte ${account.name||"sans nom confirmé"}; consentement explorateur ${account.explorerConsentStatus||"inconnu"}; statut session ${account.status}; dernière récupération ${account.lastRetrievedAt||"inconnue"}.`,root);
-  node("p",`Consentement jusqu’au ${account.consentExpiresAt?new Date(account.consentExpiresAt).toLocaleString("fr-FR"):"inconnue"}; session jusqu’au ${account.accessExpiresAt?new Date(account.accessExpiresAt).toLocaleString("fr-FR"):"inconnue"}.`,root);
+  const root=$("#player-details");root.replaceChildren();setActions();
+  if(!state.selected)return;
+  const account=state.selected.record;state.playerRef=account.canReadCache?account.playerRef:null;
+  state.liveAccess=account.canExploreLive===true;
+  const status=({"active":"accès local actif","refresh-required":"renouvellement à vérifier",
+    "reconnect-or-unavailable":"reconnexion ou vérification nécessaire"})[account.oauthStatus]||account.oauthStatus;
+  node("p",`${account.name||"Compte connecté"} · OAuth : ${status} · consentement explorateur : ${account.explorerConsentStatus==="active"?"accordé":"absent ou expiré"}.`,root);
+  node("p",`Dernière archive connue : ${account.lastRetrievedAt||"inconnue"}. Expiration de l’accès : ${account.accessExpiresAt?new Date(account.accessExpiresAt).toLocaleString("fr-FR"):"inconnue"}.`,root);
   if(account.scopes){const list=node("ul",null,root,"scope-list");for(const [name,ok] of Object.entries(account.scopes)){
     const label=({profile:"profil",roster:"roster",inventory:"inventaire",activity:"activité",offers:"offres",
       allianceProfile:"profil d’alliance",sharedRoster:"roster partagé",allianceInventory:"inventaire d’alliance",
       allianceActivity:"activité d’alliance",allianceHistoryRaid:"raid et Battleworld",allianceHistoryWar:"guerre"})[name]||name;
     node("li",`${label}: ${ok?"accordé":"absent"}`,list);}}
-  if(account.status==="consent-required"||account.explorerConsentStatus==="not-authorized"){
-    node("p","Session personnelle active. Le titulaire doit d’abord donner son consentement spécifique à l’explorateur; le partage du roster ne vaut pas autorisation d’inventaire.",root,"unavailable");
-    const link=node("a","Autoriser ce compte dans l’outil de consentement",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
-    $("#load-cache").disabled=true;state.playerRef=null;return;
+  if(account.isCurrentBrowserAccount&&account.canExploreLive){
+    node("p","Ton compte OAuth est lié à cette session propriétaire. Aucun consentement supplémentaire n’est nécessaire.",root,"small-note");
+  }else if(account.canReadCache&&!account.canExploreLive){
+    node("p","Les archives R2 déjà accessibles dans l’administration restent consultables. Pour une collecte directe, le titulaire doit autoriser l’explorateur depuis sa session.",root,"small-note");
+    const link=node("a","Ouvrir la gestion du consentement de mon compte",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
+  }else if(account.explorerConsentStatus!=="active"){
+    node("p","Le titulaire doit autoriser la consultation de son compte dans l’explorateur depuis son propre navigateur. Le consentement au partage du roster ne couvre pas cet usage.",root,"unavailable");
+    const link=node("a","Ouvrir la gestion du consentement de mon compte",root,"button secondary");link.href="/scopely-explorer-consent.html";link.target="_blank";link.rel="noopener";
+  }else if(!account.canReadCache){
+    node("p","La session enregistrée est indisponible. Le titulaire doit reconnecter son compte Scopely.",root,"unavailable");
+  }else if(account.oauthStatus==="refresh-required"){
+    node("p","Les archives restent consultables. Une exploration explicite tentera de renouveler l’accès OAuth.",root,"small-note");
   }
-  if(account.status!=="authorized")node("p","La session personnelle ou son autorisation Scopely n’est pas disponible. Les caches légitimement accessibles restent consultables.",root,"unavailable");
-  $("#load-cache").disabled=false;renderCatalog();
-  clearInterval(state.pollTimer);state.pollTimer=setInterval(checkAccess,25000);
+  setActions(account.canReadCache===true,account.canExploreLive===true);renderCatalog();
+  if(account.canReadCache){clearInterval(state.pollTimer);state.pollTimer=setInterval(checkAccess,25000);}
 }
 async function loadPlayers(){
-  $("#load-players").disabled=true;$("#player-status").textContent="Chargement du répertoire et des consentements actifs…";
+  $("#load-players").disabled=true;$("#player-status").textContent="Lecture du registre OAuth…";
   let phase="request";
   try{
+    state.selectionEpoch++;clearInterval(state.pollTimer);clearResults();state.selected=null;state.playerRef=null;setActions();
     const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];
-    let cursor=null,pages=0,accounts=[],identifiedPlayers=[],identitiesComplete=true,currentSession=null;
+    let cursor=null,pages=0,accounts=[],counts={},limited=false;
     do{
-      const query=cursor?"?cursor="+encodeURIComponent(cursor):"";
-      const batch=await api("/admin/api/scopely-explorer/players"+query);
-      accounts.push(...(batch.accounts||[]));identifiedPlayers=batch.identifiedPlayers||identifiedPlayers;
-      currentSession=batch.currentSession||currentSession;
-      identitiesComplete=batch.identitiesComplete===true;cursor=batch.nextCursor||null;pages++;
-    }while(cursor&&pages<20);
-    state.accounts=accounts;state.identifiedPlayers=identifiedPlayers;state.currentSession=currentSession;state.loadedPlayers=true;
-    phase="render";renderCatalog();renderPlayers();$("#player-status").textContent+=identitiesComplete?"":" Le répertoire public n’a pas pu être vérifié complètement.";
+      const batch=await api("/admin/api/scopely-explorer/players"+(cursor?"?cursor="+encodeURIComponent(cursor):""));
+      accounts.push(...(batch.accounts||[]));for(const [key,value] of Object.entries(batch.counts||{}))counts[key]=(counts[key]||0)+value;
+      limited=limited||batch.registryLimited===true;cursor=batch.nextCursor||null;pages++;
+    }while(cursor&&pages<2500);
+    state.accounts=accounts;state.counts=counts;state.registryLimited=limited||!!cursor;state.loadedPlayers=true;
+    phase="render";renderCatalog();renderPlayers();
+    if(!accounts.length)$("#player-details").textContent="Aucun compte OAuth durable trouvé. Connecte ton compte depuis le parcours Scopely existant, puis recharge la liste.";
   }catch(error){$("#player-status").textContent=explorerLoadErrorMessage(error,phase);}
   finally{$("#load-players").disabled=false;}
 }
 function clearResults(){
   state.campaign?.controller.abort();state.campaign=null;
-  state.controller?.abort();state.controller=null;state.results.clear();$("#search-results").replaceChildren();
+  state.controller?.abort();state.controller=null;state.results.clear();resetResourceView();$("#search-results").replaceChildren();
   $("#search-status").textContent="";$("#global-view").replaceChildren();$("#cancel-collect").disabled=true;
   for(const route of state.catalog){const status=$("#endpoint-status-"+route.id);if(status)status.replaceChildren();}
 }
 function selectedEntry(value){
   const row=state.optionRows?.find(item=>item.value===value);if(!row)return null;
-  return {kind:row.kind,record:row.kind==="account"?row.account:row.identity};
+  return {kind:row.kind,record:row.account};
 }
 function onPlayerChange(){
   state.selectionEpoch++;clearInterval(state.pollTimer);clearResults();state.playerRef=null;state.liveAccess=false;
@@ -315,20 +463,16 @@ async function checkAccess(){
   try{
     const result=await api("/admin/api/scopely-explorer/access?playerRef="+encodeURIComponent(ref));
     if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
-    if(result.status==="authorized"){state.liveAccess=true;return;}
-    if(result.status==="session-unavailable"){
-      clearResults();state.liveAccess=false;state.selected.record.status="session-unavailable";
-      $("#player-status").textContent="Session Scopely indisponible. Les réponses en mémoire ont été effacées; les archives autorisées restent consultables.";
-      $("#load-cache").disabled=false;renderCatalog();return;
+    if(["authorized","refresh-required","archive-only"].includes(result.status)){
+      state.liveAccess=result.canExploreLive===true;setActions(true,state.liveAccess);return;
     }
-    throw Error("consent-unavailable");
+    clearResults();state.liveAccess=false;state.playerRef=null;setActions();
+    $("#player-status").textContent="Session indisponible. Les réponses en mémoire ont été effacées. Recharge la liste.";
   }catch(error){
     if(epoch!==state.selectionEpoch||ref!==state.playerRef)return;
-    clearResults();state.liveAccess=false;
-    if(state.selected?.record)state.selected.record.status="consent-expired-or-revoked";
-    state.playerRef=null;clearInterval(state.pollTimer);state.pollTimer=null;
-    $("#player-status").textContent="Consentement expiré ou révoqué. Les réponses en mémoire ont été effacées.";
-    $("#load-cache").disabled=true;
+    clearResults();state.liveAccess=false;state.playerRef=null;setActions();
+    clearInterval(state.pollTimer);state.pollTimer=null;
+    $("#player-status").textContent="Autorisation expirée ou révoquée. Les réponses en mémoire ont été effacées.";
   }
 }
 
@@ -359,15 +503,21 @@ function renderEndpointMeta(route,data){
       "Cache normalisé seulement : la réponse Scopely originale n’est plus disponible.":
       "Archive R2 d’origine consultée; aucun appel Scopely n’a été déclenché.",details);
       node("p",`Source ${source.endpoint||route.path}; récupéré ${source.retrievedAt||source.receivedAt||"date inconnue"}; pages ${source.pageCount??source.pages?.length??"inconnues"}; total annoncé ${source.totalAnnounced??"inconnu"}; complétude ${source.complete===true?"confirmée":"non confirmée"}.`,details);
+      node("p",`Provenance ${source.provenance||"cache personnel"} · ${source.rowCount??"—"} lignes · ${source.bytes??"—"} octets chargés.`,details,"small-note");
+      if(source.completeness==="partial")node("p",`Archive partielle · ${source.pageCount} pages disponibles / ${source.expectedPages??"?"} attendues · ${source.percentage?.toFixed(1)??"?"} % · ${source.completenessReason}`,details,"unavailable");
+      if(source.nextArchivePage){
+        const more=node("button",`Charger les pages R2 suivantes (à partir de ${source.nextArchivePage})`,details,"secondary");
+        more.addEventListener("click",()=>runRoutes([route],"cache",true));
+      }
       if(source.originalAvailable===false)node("p","La vue originale est indisponible pour cette source.",details,"unavailable");}
   }
   if(data.refreshPolicy)node("p",data.refreshPolicy,details,"small-note");
   if(data.completenessReason)node("p","Complétude non confirmée : "+data.completenessReason,details,"unavailable");
   const stored=state.results.get(route.id);if(stored)renderGlobal();
 }
-async function runRoutes(routes,source){
+async function runRoutes(routes,source,continueArchive=false){
   const playerRef=state.playerRef,selectionEpoch=state.selectionEpoch;
-  if(!playerRef||state.selected?.kind!=="account"){$("#campaign-status").textContent="Choisis un compte avec un consentement explicite.";return;}
+  if(!playerRef||state.selected?.kind!=="account"){$("#campaign-status").textContent="Choisis un compte connecté ayant autorisé la consultation.";return;}
   if(source==="live"&&!state.liveAccess){$("#campaign-status").textContent="La session Scopely est indisponible; seule la consultation des caches autorisés est possible.";return;}
   const eligible=routes.filter(route=>route.available&&(source==="cache"||scopeStatus(route).ok));
   if(!eligible.length){$("#campaign-status").textContent=source==="cache"?"Aucune route sélectionnée.":"Aucune route sélectionnée n’est accessible avec les consentements actuels.";return;}
@@ -394,6 +544,9 @@ async function runRoutes(routes,source){
       }
       const key=routeQueryKey(route,fields.params,fields.targetId,fields.allianceHistoryMode,fields.historyId)+($("#single-page").checked?"|one":"|all");
       const prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
+      const archiveRun=continueArchive?prior?.data?.sources?.find(item=>item.nextArchivePage)?.runId:null;
+      const archivePage=continueArchive&&source==="cache"?
+        prior?.data?.sources?.find(item=>item.nextArchivePage)?.nextArchivePage||1:1;
       if(source==="live"&&!force&&prior?.data?.complete===true){
         done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label} déjà complet; requête ignorée.`;continue;
       }
@@ -402,7 +555,7 @@ async function runRoutes(routes,source){
       try{
         let data;
         if(source==="cache"){
-          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}`,{signal:campaign.controller.signal});
+          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}${route.id==="personal-inventory"&&fields.params.itemType?"&inventoryType="+encodeURIComponent(fields.params.itemType):""}${archiveRun?"&archiveRun="+encodeURIComponent(archiveRun):""}`,{signal:campaign.controller.signal});
         }else{
           data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
             body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
@@ -419,6 +572,14 @@ async function runRoutes(routes,source){
           break;
         }
         let merged=data;
+        if(source==="cache"&&continueArchive&&archivePage>1&&prior?.data?.sources&&data.sources){
+          const previous=prior.data.sources;
+          merged={...data,sources:data.sources.map(current=>{
+            const old=previous.find(item=>item.provenance===current.provenance&&item.representation===current.representation&&item.runId===current.runId);
+            return old&&Array.isArray(old.pages)&&Array.isArray(current.pages)?
+              {...current,pages:[...old.pages,...current.pages],bytes:(old.bytes||0)+(current.bytes||0)}:current;
+          })};
+        }
         if(source==="live"&&prior&&startPage>1&&Array.isArray(prior.data.pages)&&Array.isArray(data.pages)){
           const pages=[...prior.data.pages,...data.pages].sort((x,y)=>(x.page||0)-(y.page||0));
           const rowCount=prior.data.rowCount+data.rowCount;
@@ -436,8 +597,14 @@ async function runRoutes(routes,source){
             normalizationStatus:data.normalizationStatus||prior.data.normalizationStatus,
             nextPage:complete?undefined:data.nextPage,retrievedAt:data.retrievedAt||prior.data.retrievedAt};
         }
-        const entry={data:merged,route,source,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
-          category:route.category,queryKey:key,searchData:source==="cache"?data.sources||[]:merged};
+        const memoryBytes=new TextEncoder().encode(JSON.stringify(merged)).length;
+        if(resultBytes()-(prior?.memoryBytes||0)+memoryBytes>MAX_RESULT_BYTES){
+          if(status)status.textContent="Limite mémoire de 16 Mo atteinte. Efface les résultats en mémoire pour poursuivre.";
+          $("#campaign-status").textContent="Campagne arrêtée à la limite mémoire. Les résultats précédents restent disponibles.";
+          break;
+        }
+        const entry={data:merged,route,source,memoryBytes,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
+          category:route.category,queryKey:key,searchData:source==="cache"?merged.sources||[]:merged};
         const variants=resultVariants(state.results.get(route.id)).filter(item=>item.queryKey!==key);
         variants.push(entry);entry.variants=variants;state.results.set(route.id,entry);renderEndpointMeta(route,merged);
         if(merged.nextPage&&status)status.textContent=`Lot terminé à la page ${merged.pages?.[merged.pages.length-1]?.page??startPage}; reprendre pour continuer à la page ${merged.nextPage}.`;
@@ -466,7 +633,7 @@ async function runRoutes(routes,source){
       else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
     }
   }finally{
-    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();}
+    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();renderResources();}
   }
 }
 
@@ -590,6 +757,15 @@ function openSearchPath(match){
   target?.scrollIntoView({behavior:"smooth",block:"center"});
 }
 function bind(){
+  setActions();
+  for(const mode of ["archive","fr","en"])$("#resource-"+mode)?.addEventListener("click",()=>enrichResources(mode));
+  $("#resource-stop")?.addEventListener("click",()=>state.resourceController?.abort());
+  $("#resource-export")?.addEventListener("click",exportResources);
+  for(const id of ["resource-query","resource-quantity"])$("#"+id)?.addEventListener("input",()=>{
+    state.resourceOffset=0;renderResources();});
+  $("#resource-next")?.addEventListener("click",()=>{state.resourceOffset+=100;renderResources();});
+  $("#resource-prev")?.addEventListener("click",()=>{state.resourceOffset=Math.max(0,state.resourceOffset-100);renderResources();});
+  $("#clear-results")?.addEventListener("click",()=>{clearResults();$("#campaign-status").textContent="Résultats en mémoire effacés.";});
   $("#load-players").addEventListener("click",loadPlayers);
   $("#player-select").addEventListener("change",onPlayerChange);
   $("#collect-selected").addEventListener("click",()=>runRoutes(selectedRoutes("selected"),"live"));
@@ -605,6 +781,6 @@ function bind(){
 async function init(){
   bind();let phase="request";try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];phase="render";renderCatalog();}
   catch(error){$("#campaign-status").textContent=explorerLoadErrorMessage(error,phase);}
-  window.addEventListener("pagehide",()=>{state.controller?.abort();state.results.clear();clearInterval(state.pollTimer);});
+  window.addEventListener("pagehide",()=>{state.controller?.abort();state.resourceController?.abort();state.resourceNames.clear();state.results.clear();clearInterval(state.pollTimer);});
 }
 if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();

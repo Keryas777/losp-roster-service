@@ -5,7 +5,7 @@ const HEX_TAG=/^[a-f0-9]{64}$/;
 const encoder=new TextEncoder();
 const SALT=encoder.encode("LoSP Roster Service account-link v1");
 const PURPOSES=new Set([
-  "collector-session","member-context","member-id-v2"
+  "collector-session","member-context","member-id-v2","oauth-subject-v1"
 ]);
 
 function fromHex(value){

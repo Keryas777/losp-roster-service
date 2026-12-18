@@ -8,7 +8,7 @@ import {handlePlayerExtraArchive,PLAYER_EXTRA_FAMILIES} from "./player-extras-ar
 import {API_KEY} from "./player-card.js";
 import {readApproval} from "./roster-sync-preflight.js";
 import {CONNECTED_ALLIANCE_PREFIX,saveConnectedAlliance} from "./connected-alliance-index.js";
-import {discoverAlliance} from "./alliance-coverage.js";
+import {discoverAlliance,readAllianceCoverage} from "./alliance-coverage.js";
 import {ensurePlayerPerf,playerFetchPerf,playerArchivePerf,
   player429Perf,resumePlayer429Perf,viewPlayerPerf}
   from "./player-campaign-performance.js";
@@ -24,8 +24,12 @@ const FAMILIES=Object.freeze(["personal-squads","personal-inventory",
 const MAX_SESSIONS=100,MAX_MEMBERS=100;
 // Only the per-execution Free-tier fetch budget is a hard stop.
 // The daily counter is telemetry, not an undocumented Scopely quota.
-const PER_TICK_BUDGET=10;
+// The collector reserves the remaining Free subrequests for R2 and locks.
+const PER_TICK_BUDGET=26;
 
+const familiesFor=s=>s?.mode==="identity-refresh"?[]:s?.mode==="inventory-repair"?["personal-inventory"]:FAMILIES;
+const maintenance=s=>["inventory-repair","identity-refresh"].includes(s?.mode);
+const completedFor=s=>maintenance(s)?s.previousCompletedAt:s?.completedAt;
 const AGE=7*86400000,COOLDOWN=10*60000;
 const AUTO_INTERVAL=24*3600000;
 const AUTO_STATE="roster-batches/v1/player-campaign/auto-state.json";
@@ -43,7 +47,7 @@ const archiveKey=(sid,family,target="self")=>
 
 function clean(s,autoEnabled=false,auto=null){
   const lastAutoAttempt=auto?.lastAttemptAt||null;
-  const nextFromRun=s?.completedAt?Date.parse(s.completedAt)+AUTO_INTERVAL:null;
+  const nextFromRun=completedFor(s)?Date.parse(completedFor(s))+AUTO_INTERVAL:null;
   const nextFromEmpty=!s&&lastAutoAttempt?
     Date.parse(lastAutoAttempt)+AUTO_INTERVAL:null;
   const nextRunAt=autoEnabled&&s?.status!=="running"?
@@ -58,7 +62,7 @@ function clean(s,autoEnabled=false,auto=null){
     skipped:s?.skipped||0,failed:s?.failed||0,
     sharedSquads:s?.sharedSquads||0,
     currentPhase:s?.members!==null?"shared-member-squads":
-      FAMILIES[s?.familyIndex]||"finalizing",
+      familiesFor(s)[s?.familyIndex]||"finalizing",
     requestsToday:s?.requestsToday||0,
     nextAttemptAt:s?.nextAttemptAt||null,
     lastError:s?.lastError||null,
@@ -146,14 +150,14 @@ async function grant(env,sid,now){
   return getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,
     CAPTAIN_PREFIX+sid,now);
 }
-async function existing(bucket,sid,resource,now,target="self"){
+async function existing(bucket,sid,resource,now,target="self",maxAge=COOLDOWN){
   const r=await bucket.get(archiveKey(sid,resource,target));
   if(!r)return false;
   try{
     const v=JSON.parse(await r.text());
     if(v.version!==1||v.complete!==true||!Array.isArray(v.pages)||
       v.pages.length<1||!Number.isFinite(Date.parse(v.capturedAt))||
-      Date.parse(v.capturedAt)>now||now-Date.parse(v.capturedAt)>COOLDOWN)
+      Date.parse(v.capturedAt)>now||now-Date.parse(v.capturedAt)>maxAge)
       return false;
     // A latest pointer alone is not enough to claim physical coverage.
     if(!bucket.head)return false;
@@ -170,6 +174,8 @@ function move(s){
     if(s.memberIndex>=s.members.length){
       s.members=null;s.memberIndex=0;s.sessionIndex++;s.familyIndex=0;
     }
+  }else if(maintenance(s)){
+    s.sessionIndex++;s.familyIndex=0;s.memberIndex=0;
   }else if(s.familyIndex<FAMILIES.length){
     // After four personal resources, discover the consented members,
     // not the next OAuth account.
@@ -184,7 +190,7 @@ function fail(s,reason,now,stopReason=false){
   // never raw IDs of teammates, payloads or bearer tokens.
   if(!Array.isArray(s.errors))s.errors=[];
   const family=s.members!==null?"shared-member-squads":
-    FAMILIES[s.familyIndex]||"alliance-members";
+    familiesFor(s)[s.familyIndex]||"alliance-members";
   const safeReason=typeof reason==="string"?
     reason.slice(0,80):"unknown";
   s.errors.push({at:new Date(now).toISOString(),
@@ -213,7 +219,8 @@ async function collect(req,env,fetchImpl,now){
   }),env,fetchImpl,now,{trigger:"automatic-campaign"});
   let body=null;
   try{body=await r.json();}catch{}
-  return {ok:r.ok,status:body?.status||null,error:body?.error||null,http:r.status};
+  return {ok:r.ok,status:body?.status||null,error:body?.error||null,http:r.status,
+    retryAfterSeconds:body?.retryAfterSeconds??null};
 }
 async function sharedMembers(sid,env,fetchImpl){
   const token=await tokenForKey(env,CAPTAIN_PREFIX+sid);
@@ -238,12 +245,13 @@ async function sharedMembers(sid,env,fetchImpl){
     .map(x=>x.id)};
 }
 
-async function beginLocked(env,now,mode){
+async function beginLocked(env,now,mode,previousCompletedAt=null){
   const bucket=env.CAPTAIN_BUCKET;
   const connected=await sessions(bucket);
   if(!connected.length)return {error:"no-oauth-accounts"};
   const s={version:1,status:"running",mode,
     startedAt:new Date(now).toISOString(),
+    ...(maintenance({mode})?{previousCompletedAt}:{}),
     updatedAt:new Date(now).toISOString(),completedAt:null,sessions:connected,
     sessionIndex:0,familyIndex:0,members:null,memberIndex:0,retries:0,doneShared:[],
     saved:0,alreadyPresent:0,skipped:0,failed:0,sharedSquads:0,
@@ -252,7 +260,7 @@ async function beginLocked(env,now,mode){
   await save(bucket,s,now);
   return {state:s};
 }
-export async function startPlayerCampaign(env,now=Date.now()){
+export async function startPlayerCampaign(env,now=Date.now(),mode="admin-manual"){
   if(!captainConfigReady(env)||!env?.ROSTER_BATCH_LOCK?.get||
      !env.CAPTAIN_BUCKET?.list||!env.CAPTAIN_BUCKET?.head)
     return response({error:"not-configured"},503);
@@ -261,9 +269,10 @@ export async function startPlayerCampaign(env,now=Date.now()){
   try{
     const bucket=env.CAPTAIN_BUCKET,old=await read(bucket);
     if(old?.status==="running")return response(clean(old));
-    if(old?.completedAt&&now-Date.parse(old.completedAt)<COOLDOWN)
+    if(old?.completedAt&&now-Date.parse(old.completedAt)<COOLDOWN&&
+       (!maintenance({mode})||old.mode===mode))
       return response({...clean(old),recent:true});
-    const result=await beginLocked(env,now,"admin-manual");
+    const result=await beginLocked(env,now,mode,completedFor(old)||null);
     if(result.error)return response({error:result.error},409);
     return response(clean(result.state,env.PLAYER_AUTO_ENABLED==="true"));
   }catch{return response({error:"start-unavailable"},503);}
@@ -287,10 +296,11 @@ export async function handlePlayerCampaignAdmin(request,env,now=Date.now()){
     !(request.headers.get("Content-Type")||"").toLowerCase()
       .startsWith("application/json"))return response({error:"forbidden"},403);
   try{
-    if((await request.text()).trim()!=='{"action":"start"}')
+    const body=await request.json();
+    if(!body||Object.keys(body).length!==1||!["start","inventory-repair","identity-refresh"].includes(body.action))
       return response({error:"invalid-action"},400);
+    return startPlayerCampaign(env,now,body.action==="start"?"admin-manual":body.action);
   }catch{return response({error:"invalid-action"},400);}
-  return startPlayerCampaign(env,now);
 }
 export async function runPlayerCampaignTick(env,fetchImpl=fetch,now=Date.now()){
   if(!captainConfigReady(env)||!env?.ROSTER_BATCH_LOCK?.get)
@@ -331,7 +341,7 @@ export async function runPlayerCampaignTick(env,fetchImpl=fetch,now=Date.now()){
       if(!autoEnabled)return {status:"idle"};
       const auto=await readAuto(bucket);
       const last=auto?.lastAttemptAt?Date.parse(auto.lastAttemptAt):null;
-      const completed=s?.completedAt?Date.parse(s.completedAt):null;
+      const completed=s?.completedAt?Date.parse(completedFor(s)):null;
       // Completed runs refresh daily. Empty vaults are not polled each minute.
       if(completed&&now-completed<AUTO_INTERVAL)
         return {status:"up-to-date",nextRunAt:new Date(completed+AUTO_INTERVAL).toISOString()};
@@ -381,8 +391,47 @@ export async function runPlayerCampaignTick(env,fetchImpl=fetch,now=Date.now()){
     const sid=s.sessions[s.sessionIndex];
     const record=await grant(env,sid,now);
     if(!record){
-      s.skipped++;s.familyIndex=FAMILIES.length;s.members=null;
+      s.skipped++;s.familyIndex=familiesFor(s).length;s.members=null;
       move(s);await save(bucket,s,now);return {status:"no-longer-authorized"};
+    }
+    const scope=new Set(record.scope.split(/\s+/));
+    // Identity verification reads only this grant's current membership and
+    // stores a keyed proof. It never collects external members' rosters.
+    if(s.mode==="identity-refresh"){
+      if(!scope.has("m3p.f.ar.pro")){
+        s.skipped++;move(s);await save(bucket,s,now);return {status:"scope-not-granted"};
+      }
+      const indexKey=CONNECTED_ALLIANCE_PREFIX+sid;
+      let index=null;
+      try{const item=await bucket.get(indexKey);if(item)index=JSON.parse(await item.text());}catch{}
+      if(index?.memberBindingVersion===2&&/^[a-f0-9]{64}$/.test(index.memberTag||"")&&
+        Date.parse(index.memberObservedAt)>now-AGE&&Date.parse(index.memberObservedAt)<=now){
+        s.alreadyPresent++;move(s);await save(bucket,s,now);return {status:"proof-already-present"};
+      }
+      try{
+        const token=await tokenForKey(env,CAPTAIN_PREFIX+sid);
+        if(!token)throw Error("session-unavailable");
+        const card=await discoverAlliance(token,limitedFetch);
+        if(!card.ok||!index?.fingerprint||await digest(card.aid)!==index.fingerprint)
+          throw Error("alliance-changed");
+        const coverage=await readAllianceCoverage(token,limitedFetch,{
+          secret:env.CAPTAIN_ENCRYPTION_KEY_HEX,aid:card.aid,membershipVersion:card._membershipVersion
+        });
+        if(!coverage.ok||!coverage._selfMemberId||!coverage._memberContextTag)
+          throw Error("membership-proof-unavailable");
+        const after=await discoverAlliance(token,limitedFetch);
+        if(!after.ok||after.aid!==card.aid||after._membershipVersion!==card._membershipVersion)
+          throw Error("alliance-changed");
+        const stored=await saveConnectedAlliance(env,CAPTAIN_PREFIX+sid,{
+          ...after,selfMemberId:coverage._selfMemberId,memberContextTag:coverage._memberContextTag,
+          _membershipVersion:after._membershipVersion
+        });
+        if(!stored)throw Error("proof-storage-unavailable");
+        s.saved++;move(s);await save(bucket,s,now);return {status:"identity-proof-saved"};
+      }catch{
+        fail(s,"identity-proof-unavailable",now);await save(bucket,s,now);
+        return {status:"identity-proof-unavailable"};
+      }
     }
     // LoSP's richer /player campaign must never sweep external captains
     // or their shared teammates. Outside OAuth consent captures SELF roster
@@ -414,30 +463,37 @@ export async function runPlayerCampaignTick(env,fetchImpl=fetch,now=Date.now()){
       managed=registry.alliances.some(a=>a.fingerprint===info.fingerprint);
     }catch{return {status:"alliance-classification-unavailable"};}
     if(!managed){
-      s.skipped++;s.familyIndex=FAMILIES.length;s.members=null;
+      s.skipped++;s.familyIndex=familiesFor(s).length;s.members=null;
       move(s);await save(bucket,s,now);
       return {status:"external-personal-roster-only"};
     }
-    const scope=new Set(record.scope.split(/\s+/));
-    if(s.members===null&&s.familyIndex<FAMILIES.length){
-      const family=FAMILIES[s.familyIndex],def=PLAYER_EXTRA_FAMILIES[family];
+    if(s.members===null&&s.familyIndex<familiesFor(s).length){
+      const family=familiesFor(s)[s.familyIndex],def=PLAYER_EXTRA_FAMILIES[family];
       if(!scope.has(def.scope)){s.skipped++;move(s);
         await save(bucket,s,now);return {status:"scope-not-granted"};}
-      if(await existing(bucket,sid,family,now)){
+      if(await existing(bucket,sid,family,now,"self",s.mode==="inventory-repair"?AGE:COOLDOWN)){
         s.alreadyPresent++;move(s);await save(bucket,s,now);
         return {status:"already-archived"};
       }
       const archiveStarted=Date.now();
       const result=await collect({session:sid,resource:family},env,limitedFetch,now);
       playerArchivePerf(s,now,Date.now()-archiveStarted);
-      if(result.ok&&["archived","recent-capture"].includes(result.status)){
+      if(result.ok&&result.status==="in-progress"){
+        s.nextAttemptAt=new Date(now+60000).toISOString();
+      }else if(result.ok&&["archived","recent-capture"].includes(result.status)){
         s.saved+=Number(result.status==="archived");
         s.alreadyPresent+=Number(result.status==="recent-capture");
         move(s);
       }else if(["not-authorized","not-found"].includes(result.error)){
         s.skipped++;move(s);
-      }else fail(s,result.error||result.status||"unknown",now,
-        result.http===429||result.error==="rate-limited");
+      }else{
+        fail(s,result.error||result.status||"unknown",now,
+          result.http===429||result.error==="rate-limited");
+        if(result.http===429&&Number.isSafeInteger(result.retryAfterSeconds)&&
+          result.retryAfterSeconds>0&&s.nextAttemptAt)
+          s.nextAttemptAt=new Date(Math.max(Date.parse(s.nextAttemptAt),
+            now+result.retryAfterSeconds*1000)).toISOString();
+      }
       await save(bucket,s,now);return {status:result.status||result.error||"failed"};
     }
     if(s.members===null){
