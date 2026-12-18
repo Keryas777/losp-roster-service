@@ -13,6 +13,21 @@
     if(!res.ok)throw Error(body.error||'HTTP '+res.status);
     return body;
   };
+  const healthMessage=health=>{
+    if(!health)return '';
+    const labels={
+      'selection-missing':'sélection absente','reconnect-required':'réautorisation nécessaire',
+      'scope-missing':'autorisation insuffisante','gated-refresh':'renouvellement temporairement bloqué',
+      'temporarily-unavailable':'authentification temporairement indisponible',
+      'active':'authentification active','persistent':'stockage persistant','legacy':'ancien stockage',
+      'missing':'donnée absente','cleared':'désactivée','recent':'collecte récente',
+      'stale':'collecte ancienne','unknown':'état inconnu'
+    };
+    const describe=value=>labels[value]||'état inconnu';
+    return ' '+(health.status==='alert'?'Alerte':'Dernier contrôle')+' — '+
+      [health.authStatus,health.storageStatus,health.collectionStatus].map(describe).join(', ')+'.'+
+      (health.checkedAt?' Contrôle : '+new Date(health.checkedAt).toLocaleString('fr-FR')+'.':'');
+  };
   const refresh=async()=>{
     const config=await request('/admin/api/events-reference');
     const previous=selection.value;
@@ -38,10 +53,11 @@
       cursor=result.nextCursor;
     }
     if(!chosen)selection.value='';
-    say(config.configured?
+    const alert=healthMessage(config.health);
+    say((config.configured?
       'Référence déjà autorisée (niveau 110). '+(chosen?'Compte sélectionné dans la liste.':'Compte indisponible dans cette liste.')+
         ' La collecte vérifiée se fait avec les événements du compte, sans sa progression.':
-      found+' comptes connectés disponibles. Sélectionner uniquement ton compte Scopely.');
+      found+' comptes connectés disponibles. Sélectionner uniquement ton compte Scopely.')+alert);
   };
   $('events-reference-load')?.addEventListener('click',()=>refresh().catch(e=>say(e.message)));
   $('events-reference-select')?.addEventListener('click',async()=>{
@@ -66,5 +82,10 @@
       say('Référence désactivée. Une publication sans filtrage sera déclenchée par le Cron.');
     }catch(e){say('Désactivation impossible : '+e.message);}
   });
-  // Reading the selected account only happens when the admin requests it.
+  // Read only the aggregate health report on entry. Listing accounts and
+  // querying Scopely remain explicit administrator actions.
+  request('/admin/api/events-reference').then(config=>{
+    if(config.health)say(healthMessage(config.health).trim());
+  }).catch(()=>{});
+  // Listing accounts only happens when the admin requests it.
 })();

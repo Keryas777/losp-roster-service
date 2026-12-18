@@ -60,7 +60,12 @@ function setup(fetchImpl=async()=>{throw Error("No network expected");}){
   env.CAPTAIN_REFRESH_COORDINATOR={
     idFromName:key=>key,
     get:key=>{
-      if(!objects.has(key))objects.set(key,new CaptainRefreshCoordinator({},env));
+      if(!objects.has(key)){
+        const state=new Map();
+        const storage={get:async k=>state.get(k),put:async(k,v)=>state.set(k,v),
+          delete:async k=>state.delete(k)};
+        objects.set(key,new CaptainRefreshCoordinator({storage},env));
+      }
       return {fetch:req=>objects.get(key).fetch(req,fetchImpl)};
     }
   };
@@ -1038,4 +1043,78 @@ test("revocation compare-and-swap never overwrites a newer roster manifest",asyn
   assert.equal(raced,true);
   assert.deepEqual(JSON.parse(bucket.map.get(manifestKey)),newerManifest);
   assert.equal(bucket.map.has(indexKey),false);
+});
+
+test("gated refresh preserves the grant and can be retried",async()=>{
+  let calls=0;
+  const {env,bucket}=setup(async()=>{
+    calls++;
+    return calls===1?Response.json({error:"gated"},{status:473}):
+      Response.json(token("NEW_ACCESS","NEW_REFRESH"));
+  });
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const coordinate=()=>env.CAPTAIN_REFRESH_COORDINATOR.get(key).fetch(new Request("https://internal/",{
+    method:"POST",body:JSON.stringify({action:"status",key})}));
+  const gated=await coordinate();
+  assert.equal(gated.status,503);assert.equal((await gated.json()).reason,"gated-refresh");
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,record.refreshToken);
+  assert.equal((await (await coordinate()).json()).status,"active");assert.equal(calls,2);
+});
+
+test("interrupted rotation is never replayed after failed persistence",async()=>{
+  let calls=0;
+  const {env,bucket}=setup(async()=>{calls++;return Response.json(token("NEW_ACCESS","NEW_REFRESH"));});
+  const id=newCaptainSessionId(),{key}=await store(env,id);
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const put=bucket.put.bind(bucket);let attempts=0;
+  bucket.put=async(k,v,o)=>{
+    if(k===key){attempts++;throw Error("R2 unavailable");}
+    return put(k,v,o);
+  };
+  const coordinate=()=>env.CAPTAIN_REFRESH_COORDINATOR.get(key).fetch(new Request("https://internal/",{
+    method:"POST",body:JSON.stringify({action:"status",key})}));
+  assert.equal((await (await coordinate()).json()).reason,"rotation-not-persisted");
+  assert.equal(attempts,3);
+  bucket.put=put;
+  assert.equal((await (await coordinate()).json()).reason,"rotation-uncertain");
+  assert.equal(calls,1);
+  assert.ok(await bucket.get(key));
+});
+
+test("a long series of rotations retains only the latest encrypted grant",async()=>{
+  const realNow=Date.now;let time=realNow(),calls=0;
+  Date.now=()=>time;
+  try{
+    const {env,bucket}=setup(async()=>{calls++;return Response.json(token("access-"+calls,"refresh-"+calls));});
+    const id=newCaptainSessionId(),{key}=await store(env,id);
+    for(let i=0;i<30;i++){
+      time+=29*86400000;
+      const response=await env.CAPTAIN_REFRESH_COORDINATOR.get(key).fetch(new Request("https://internal/",{
+        method:"POST",body:JSON.stringify({action:"status",key})}));
+      assert.equal((await response.json()).status,"active");
+    }
+    const record=await getCaptainRecord(bucket,secret,key);
+    assert.equal(calls,30);assert.equal(record.observedRotations,30);
+    assert.equal(record.refreshToken,"refresh-30");
+    assert.equal([...bucket.map.keys()].filter(k=>k===key).length,1);
+  }finally{Date.now=realNow;}
+});
+
+test("the hourly renewal includes planner-only grants as well as captain grants",async()=>{
+  let calls=0;
+  const {env,bucket}=setup(async()=>{calls++;return Response.json({...token("NEW_ACCESS","NEW_REFRESH"),scope:PLANNER_SCOPE_STRING});});
+  const key=await plannerSessionKey(newCaptainSessionId());
+  const stub=env.CAPTAIN_REFRESH_COORDINATOR.get(key);
+  const stored=await stub.fetch(new Request("https://internal/",{method:"POST",
+    body:JSON.stringify({action:"store",key,record:{accessToken:"OLD_ACCESS",
+      refreshToken:"OLD_REFRESH",expiresIn:3600,scope:PLANNER_SCOPE_STRING}})}));
+  assert.equal((await stored.json()).status,"stored");
+  const record=await getCaptainRecord(bucket,secret,key);
+  await putCaptainRecord(bucket,secret,key,{...record,accessExpiresAt:Date.now()-1});
+  const result=await renewCaptainGrants(env);
+  assert.equal(result.checked,1);assert.equal(result.rotated,1);assert.equal(calls,1);
+  assert.equal((await getCaptainRecord(bucket,secret,key)).refreshToken,"NEW_REFRESH");
 });

@@ -43,6 +43,11 @@ jobs:
         run: node tests/admin-scopely-explorer.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
+      - name: Test reference health on a mobile viewport
+        if: always()
+        run: node tests/event-reference.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}
       - name: Capture the four mobile tabs with LoSP styles
         if: always() && matrix.browser == 'chromium'
         run: node tests/event-planner.browser.spec.mjs

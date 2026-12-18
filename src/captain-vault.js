@@ -99,6 +99,20 @@ export async function getCaptainRecord(bucket,secret,key,now=Date.now()) {
 export async function deleteCaptainRecord(bucket,key) {
   if(!validDurableGrantKey(key) || !bucket?.delete)throw Error("Invalid captain storage");
   await bucket.delete(key);
+  // Remove the reference to this grant without overwriting a concurrent
+  // selection. The tombstone also suppresses fallback to the legacy key.
+  try{
+    const referenceKey="oauth-reference/v1/events.json";
+    const current=await bucket.get(referenceKey);
+    const legacy=current?null:await bucket.get("roster-batches/v1/events-reference/config.json");
+    const selection=current||legacy;
+    const value=selection?JSON.parse(await selection.text()):null;
+    if(value?.session===key.slice(CAPTAIN_PREFIX.length)){
+      const onlyIf=current?.etag?{etagMatches:current.etag}:
+        new Headers({"If-None-Match":"*"});
+      await bucket.put(referenceKey,JSON.stringify({version:2,state:"cleared"}),{onlyIf});
+    }
+  }catch{/* Grant deletion must still succeed if reference cleanup fails. */}
   // Remove only the evidence belonging to this revoked grant.
   if(validDurableGrantKey(key))try{
     await bucket.delete("oauth-account-links/v1/sessions/"+key.slice(CAPTAIN_PREFIX.length)+".json");
