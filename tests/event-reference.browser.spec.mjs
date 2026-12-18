@@ -20,8 +20,8 @@ const server=createServer((req,res)=>{
     return res.end(JSON.stringify({sessions:[{id:"a".repeat(64),status:"active",
       playerName:"Compte test",allianceName:"Zeus"}]}));
   }
-  res.setHeader("Content-Type","text/html");
-  res.end('<meta name="viewport" content="width=device-width, initial-scale=1">'+
+  res.setHeader("Content-Type","text/html; charset=utf-8");
+  res.end('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
     '<button id="events-reference-load">Charger</button><select id="events-reference-session"></select>'+
     '<button id="events-reference-select">Sélectionner</button><button id="events-reference-clear">Effacer</button>'+
     '<p id="events-reference-status"></p><script src="/admin-events-reference.js"></script>');
