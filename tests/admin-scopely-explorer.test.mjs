@@ -1,3 +1,4 @@
+import {resourceBusyRetryDelay} from "../public/admin-scopely-explorer.js";
 import {handleAdmin} from "../src/admin-routes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -608,4 +609,12 @@ test("administration routes resource lookups through owner and consent controls"
   assert.equal(denied.status,403);
   const invalid=await handleAdmin(fixture.request("/admin/api/scopely-explorer/unknown",body,"POST"),fixture.env,fixture.fetchImpl);
   assert.equal(invalid.status,405);
+});
+
+test("resource reference retries are bounded and apply only to lock contention",()=>{
+  assert.equal(resourceBusyRetryDelay(0,0),2000);
+  assert.equal(resourceBusyRetryDelay(8,10000),12000);
+  assert.equal(resourceBusyRetryDelay(3,119000),1000);
+  assert.equal(resourceBusyRetryDelay(1,120000),null);
+  assert.equal(resourceBusyRetryDelay(-1,0),null);
 });

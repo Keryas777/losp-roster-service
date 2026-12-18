@@ -15,7 +15,7 @@ pas l’absence d’un objet dans le jeu. Les noms archivés n’ont pas de lang
 garantie. Les boutons français et anglais demandent explicitement les
 références publiques à `/game/v1/items/{itemId}` avec `lang`. Ils utilisent
 le verrou et le budget journalier du collecteur existant. Une réponse 429
-interrompt la recherche. Les quantités personnelles ne sont jamais envoyées
+interrompt la recherche. En cas de verrou occupé, la page réessaie pendant au plus deux minutes par lot et permet l’annulation. Les quantités personnelles ne sont jamais envoyées
 à cette route Scopely. Les résultats restent en mémoire et l’export CSV
 est déclenché localement par le propriétaire.
 
