@@ -9,6 +9,8 @@ import { CONNECTED_ALLIANCE_PREFIX } from "./connected-alliance-index.js";
 import { validAccountLinkTag, validMembershipVersion } from "./account-link-provenance.js";
 import { API_KEY } from "./player-card.js";
 import { normalizePlannerRoster } from "./personal-roster-normalization.js";
+import { archivedGameItemReference } from "./game-archive-item-search.js";
+import { lookupGameItemReferences } from "./game-catalog-archive.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const API="https://api.marvelstrikeforce.com";
@@ -974,6 +976,9 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<section><h2>Endpoints GET disponibles</h2><p>Le catalogue inclut les endpoints /player/v1 officiellement documentés. Les routes exigeant une autre identité ou un consentement non vérifiable restent bloquées.</p>'+ 
     '<div class="toolbar"><label for="category-select">Catégorie à explorer</label><select id="category-select"><option value="">Choisir une catégorie</option></select><button id="load-cache" class="secondary" type="button">Consulter les données disponibles</button><button id="collect-selected" type="button">Explorer les endpoints sélectionnés</button><button id="collect-category" class="secondary" type="button">Explorer cette catégorie</button><button id="collect-all" class="secondary" type="button">Explorer toutes les routes accessibles</button><label class="inline"><input id="single-page" type="checkbox">Première page seulement (résultat partiel)</label><label class="inline"><input id="force-refresh" type="checkbox">Forcer une nouvelle récupération</label><button id="cancel-collect" class="danger" type="button" disabled>Annuler la campagne</button></div>'+ 
     '<button id="clear-results" class="secondary" type="button">Effacer les résultats en mémoire</button><p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
+    '<section><h2>Ressources de l’inventaire chargé</h2><p>Consulte les lignes originales avec leur provenance. Les noms proviennent du référentiel officiel archivé ou d’une recherche explicite dans le catalogue Scopely. Une quantité inconnue reste inconnue.</p>'+
+    '<div class="toolbar"><button id="resource-archive" class="secondary" type="button">Associer les noms du catalogue R2</button><button id="resource-fr" class="secondary" type="button">Compléter les noms en français via Scopely</button><button id="resource-en" class="secondary" type="button">Compléter les noms en anglais via Scopely</button><button id="resource-stop" class="danger" type="button">Arrêter la recherche de noms</button><button id="resource-export" class="secondary" type="button">Exporter les lignes en CSV privé</button></div>'+
+    '<div class="search-grid"><label>Identifiant, nom, préfixe ou provenance<input id="resource-query" type="search"></label><label>Quantité exacte<input id="resource-quantity" inputmode="decimal" type="text"></label></div><p>La recherche de noms porte sur les lignes correspondant aux filtres saisis.</p><p id="resource-status" role="status">Charge d’abord un inventaire.</p><div id="resource-table"></div><div class="toolbar"><button id="resource-prev" class="secondary" type="button">Page précédente</button><button id="resource-next" class="secondary" type="button">Afficher la suite</button></div></section>'+
     '<section><h2>Recherche transversale</h2><p>La recherche parcourt les réponses chargées dans cette page. Une correspondance numérique reste une piste à vérifier.</p>'+ 
     '<div class="search-grid"><label>Mode<select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur numérique approximative</option><option value="range">Intervalle numérique</option></select></label>'+ 
     '<label>Valeur<input id="search-value" type="search" inputmode="decimal" placeholder="ex. 1 234 567"></label>'+ 
@@ -1052,6 +1057,34 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
   const url=new URL(request.url),path=url.pathname;
   if(path==="/admin/api/scopely-explorer/catalog"&&request.method==="GET")
     return json(publicExplorerCatalog());
+  if(path==="/admin/api/scopely-explorer/resources"&&request.method==="POST"){
+    if(!sameOrigin(request)||!(request.headers.get("Content-Type")||"").toLowerCase().startsWith("application/json"))
+      return fail(403,"origin-or-content-type-not-allowed");
+    let body;try{body=await jsonBody(request,2400);}catch{return fail(400,"invalid-request");}
+    if(Object.keys(body).some(k=>!["playerRef","ids","mode","confirmed"].includes(k))||
+      !Array.isArray(body.ids)||!body.ids.length||body.ids.length>8||
+      new Set(body.ids).size!==body.ids.length||
+      body.ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))||
+      !["archive","fr","en"].includes(body.mode)||
+      (body.mode!=="archive"&&(body.confirmed!==true||body.ids.length>6)))
+      return fail(400,"invalid-request");
+    const auth=await cacheAuthorization(request,env,body.playerRef,now);
+    if(!auth)return fail(403,"player-consent-revoked-or-expired");
+    const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,now);
+    if(!grant||!hasScope(grant.scope,"m3p.f.pr.inv"))return fail(403,"scope-insufficient");
+    if(body.mode!=="archive"){
+      const result=await lookupGameItemReferences(env,body.ids,body.mode,fetchImpl,now);
+      return json(result);
+    }
+    const items=[];
+    for(const id of body.ids){
+      try{
+        const item=await archivedGameItemReference(env.CAPTAIN_BUCKET,id,now);
+        items.push(item?{...item,status:"found"}:{id,status:"not-indexed"});
+      }catch{items.push({id,status:"archive-unavailable"});}
+    }
+    return json({status:"complete",items});
+  }
   if(path==="/admin/api/scopely-explorer/players"&&request.method==="GET"){
     const cursor=url.searchParams.get("cursor")||"0";
     if(!/^\d{1,5}$/.test(cursor)||Number(cursor)>=REGISTRY_LIMIT)return fail(400,"invalid-cursor");

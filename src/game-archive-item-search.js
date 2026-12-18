@@ -70,6 +70,20 @@ async function differential(b,path,now){
       checkedAt:receipt.checkedAt,payload:result.payload}:
     {issue:result.issue};
 }
+// Fast, verified lookup only. A missing pointer is not proof that the item
+// does not exist in Scopely or in an older, unindexed archive.
+export async function archivedGameItemReference(bucket,id,now=Date.now()){
+  if(!ID.test(id||"")||!bucket?.get||!bucket?.head)return null;
+  const result=await differential(bucket,"/game/v1/items/"+id,now);
+  const item=result.payload?.data;
+  if(result.status!=="found"||item?.id!==id)return null;
+  return {id,name:typeof item.name==="string"?item.name:null,
+    characterId:typeof item.characterId==="string"?item.characterId:null,
+    noInv:typeof item.noInv==="boolean"?item.noInv:null,
+    noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
+    tier:Number.isSafeInteger(item.tier)?item.tier:null,
+    source:"game-archive-r2",checkedAt:result.checkedAt||result.storedAt};
+}
 async function initialReceipt(b,receipt,path,run,now){
   if(receipt?.path!==path||receipt.status!==200)return null;
   const sha=receipt.sha256,key=receipt.objectKey;

@@ -1,6 +1,7 @@
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
-  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false};
+  results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false,
+  resourceController:null,resourceNames:new Map(),resourceOffset:0};
 const UI_CATEGORIES=["Profil","Inventaire et ressources","Roster","Équipes",
   "Événements et progressions","Données d’alliance","Autres données autorisées"];
 const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
@@ -112,6 +113,135 @@ export function explorerLoadErrorMessage(error,phase="request"){
   return "Chargement impossible : "+(error?.message||"erreur inconnue")+". Vérifie ta connexion administrateur.";
 }
 export {normalizeNumericInput,searchExplorer,pathKey};
+// Read the original inventory rows, retaining duplicates, zero and unknown
+// quantities. The source and collection date belong to each individual row.
+export function inventoryResourceRows(entries){
+  const rows=[];
+  for(const entry of entries){
+    if(entry.route?.id!=="personal-inventory")continue;
+    const sources=entry.source==="cache"?entry.data.sources||[]:[entry.data];
+    for(const source of sources)for(const page of source.pages||[]){
+      const data=page.payload?.data;if(!Array.isArray(data))continue;
+      for(const row of data){
+        const item=row?.item,id=typeof item==="string"?item:own(item)?item.id:null;
+        if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))continue;
+        const quantity=Object.hasOwn(row,"quantity")?row.quantity:null;
+        rows.push({id,quantity,source:source.provenance||entry.source,
+          endpoint:page.endpoint||entry.route.path,retrievedAt:page.receivedAt||source.retrievedAt||entry.retrievedAt||null,
+          itemType:entry.data.itemType||null});
+      }
+    }
+  }
+  return rows;
+}
+function currentResourceRows(){
+  return inventoryResourceRows([...state.results.values()].flatMap(resultVariants));
+}
+function resetResourceView(){
+  state.resourceController?.abort();state.resourceController=null;state.resourceNames.clear();state.resourceOffset=0;
+  const table=$("#resource-table");if(table)table.replaceChildren();
+  const status=$("#resource-status");if(status)status.textContent="Charge d’abord un inventaire.";
+}
+function filteredResourceRows(){
+  const q=($("#resource-query")?.value||"").trim().toLocaleLowerCase("fr");
+  const rawQty=($("#resource-quantity")?.value||"").trim(),qty=normalizeNumericInput(rawQty);
+  return currentResourceRows().filter(row=>{
+    const names=state.resourceNames.get(row.id)||{};
+    const hay=[row.id,row.id.split(/[_-]/)[0],row.source,row.endpoint,row.itemType,
+      names.archive?.name,names.fr?.name,names.en?.name].join(" ").toLocaleLowerCase("fr");
+    return (!q||hay.includes(q))&&(!rawQty||qty!==null&&row.quantity!==null&&
+      normalizeNumericInput(row.quantity)===qty);
+  });
+}
+function renderResources(){
+  const root=$("#resource-table"),status=$("#resource-status");if(!root||!status)return;
+  const rows=filteredResourceRows();
+  root.replaceChildren();
+  const page=rows.slice(state.resourceOffset,state.resourceOffset+100);
+  if(page.length){
+    const wrap=node("div",null,root,"table-disclosure"),table=node("table",null,wrap,"data-table");
+    const head=node("tr",null,node("thead",null,table));
+    for(const label of ["Identifiant","Préfixe","Nom FR","Nom EN","Nom archivé","Quantité","Provenance"])node("th",label,head);
+    const body=node("tbody",null,table);
+    for(const row of page){
+      const names=state.resourceNames.get(row.id)||{},tr=node("tr",null,body);
+      for(const value of [row.id,row.id.split(/[_-]/)[0],names.fr?.name||"Inconnu",names.en?.name||"Inconnu",
+        names.archive?.name||"Inconnu",row.quantity===null||row.quantity===undefined?"Inconnue":String(row.quantity),
+        [row.source,row.itemType||"global",row.retrievedAt||"date inconnue"].join(" · ")])
+        node("td",value,tr);
+    }
+  }
+  status.textContent=`${rows.length} lignes correspondantes · ${page.length?state.resourceOffset+1:0}–${state.resourceOffset+page.length} affichées · ${state.resourceNames.size} références examinées.`;
+  $("#resource-next").disabled=state.resourceOffset+100>=rows.length;
+  $("#resource-prev").disabled=state.resourceOffset===0;
+}
+// The reference collector shares a lease with scheduled game collection.
+// Retry only lock contention. Provider rate limits remain explicit stops.
+export function resourceBusyRetryDelay(attempt,elapsed){
+  if(!Number.isSafeInteger(attempt)||attempt<0||!Number.isFinite(elapsed)||elapsed<0||elapsed>=120000)return null;
+  return Math.min(12000,2000*2**Math.min(attempt,3),120000-elapsed);
+}
+function resourceWait(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(new DOMException("Aborted","AbortError"));return;}
+    const abort=()=>{clearTimeout(timer);reject(new DOMException("Aborted","AbortError"));};
+    const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},ms);
+    signal.addEventListener("abort",abort,{once:true});
+  });
+}
+async function enrichResources(mode){
+  const status=$("#resource-status"),ref=state.playerRef,epoch=state.selectionEpoch;
+  if(!ref){status.textContent="Sélectionne un compte autorisé et charge son inventaire.";return;}
+  const ids=[...new Set(filteredResourceRows().map(r=>r.id))].filter(id=>{
+    const previous=state.resourceNames.get(id)?.[mode];
+    return !previous||!["found","not-found","not-indexed"].includes(previous.status);
+  });
+  if(!ids.length){status.textContent="Aucune référence à rechercher dans les lignes chargées.";return;}
+  state.resourceController?.abort();const controller=new AbortController();state.resourceController=controller;
+  const current=()=>state.resourceController===controller&&state.playerRef===ref&&state.selectionEpoch===epoch;
+  const size=mode==="archive"?8:6;let done=0;
+  try{
+    for(let i=0;i<ids.length;i+=size){
+      if(!current())return;
+      let response,attempt=0;const started=Date.now();
+      while(current()){
+        response=await api("/admin/api/scopely-explorer/resources",{method:"POST",
+          signal:controller.signal,body:JSON.stringify({playerRef:ref,ids:ids.slice(i,i+size),mode,confirmed:mode!=="archive"})});
+        if(response.status!=="busy")break;
+        const delay=resourceBusyRetryDelay(attempt++,Date.now()-started);
+        if(delay===null)break;
+        status.textContent=`Recherche ${mode} · ${done}/${ids.length} · Collecteur occupé, nouvelle tentative dans ${Math.ceil(delay/1000)} s.`;
+        await resourceWait(delay,controller.signal);
+      }
+      if(!current()||!response)return;
+      for(const item of response.items||[]){
+        const names=state.resourceNames.get(item.id)||{};
+        names[mode]=item;state.resourceNames.set(item.id,names);
+      }
+      done+=(response.items||[]).length;
+      status.textContent=`Recherche ${mode} · ${done}/${ids.length} références examinées.`;
+      if(response.status!=="complete"){
+        status.textContent+=` Arrêt : ${response.status}${response.retryAfter?" · délai Scopely "+response.retryAfter:""}.`;return;
+      }
+      // Keep requests separate and allow the shared archive lock to release.
+      if(mode!=="archive")await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    state.resourceOffset=0;renderResources();
+  }catch(error){if(current())status.textContent=error.name==="AbortError"?"Recherche arrêtée.":"Recherche interrompue : "+error.message;}
+  finally{if(state.resourceController===controller)state.resourceController=null;}
+}
+function exportResources(){
+  const rows=currentResourceRows();if(!rows.length)return;
+  const cell=value=>{let s=value===null||value===undefined?"":String(value);
+    if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+  const lines=[["id","nom_fr","nom_en","nom_archive","quantite","provenance","endpoint","date","itemType"]];
+  for(const r of rows){const n=state.resourceNames.get(r.id)||{};
+    lines.push([r.id,n.fr?.name,n.en?.name,n.archive?.name,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
+  const url=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(cell).join(";")).join("\r\n")],
+    {type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download="ressources-scopely-privees.csv";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 if(typeof window!=="undefined")window.ScopelyExplorerInternals={normalizeNumericInput,searchExplorer};
 
 async function api(path,options={}){
@@ -314,7 +444,7 @@ async function loadPlayers(){
 }
 function clearResults(){
   state.campaign?.controller.abort();state.campaign=null;
-  state.controller?.abort();state.controller=null;state.results.clear();$("#search-results").replaceChildren();
+  state.controller?.abort();state.controller=null;state.results.clear();resetResourceView();$("#search-results").replaceChildren();
   $("#search-status").textContent="";$("#global-view").replaceChildren();$("#cancel-collect").disabled=true;
   for(const route of state.catalog){const status=$("#endpoint-status-"+route.id);if(status)status.replaceChildren();}
 }
@@ -503,7 +633,7 @@ async function runRoutes(routes,source,continueArchive=false){
       else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
     }
   }finally{
-    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();}
+    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();renderResources();}
   }
 }
 
@@ -628,6 +758,13 @@ function openSearchPath(match){
 }
 function bind(){
   setActions();
+  for(const mode of ["archive","fr","en"])$("#resource-"+mode)?.addEventListener("click",()=>enrichResources(mode));
+  $("#resource-stop")?.addEventListener("click",()=>state.resourceController?.abort());
+  $("#resource-export")?.addEventListener("click",exportResources);
+  for(const id of ["resource-query","resource-quantity"])$("#"+id)?.addEventListener("input",()=>{
+    state.resourceOffset=0;renderResources();});
+  $("#resource-next")?.addEventListener("click",()=>{state.resourceOffset+=100;renderResources();});
+  $("#resource-prev")?.addEventListener("click",()=>{state.resourceOffset=Math.max(0,state.resourceOffset-100);renderResources();});
   $("#clear-results")?.addEventListener("click",()=>{clearResults();$("#campaign-status").textContent="Résultats en mémoire effacés.";});
   $("#load-players").addEventListener("click",loadPlayers);
   $("#player-select").addEventListener("change",onPlayerChange);
@@ -644,6 +781,6 @@ function bind(){
 async function init(){
   bind();let phase="request";try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];phase="render";renderCatalog();}
   catch(error){$("#campaign-status").textContent=explorerLoadErrorMessage(error,phase);}
-  window.addEventListener("pagehide",()=>{state.controller?.abort();state.results.clear();clearInterval(state.pollTimer);});
+  window.addEventListener("pagehide",()=>{state.controller?.abort();state.resourceController?.abort();state.resourceNames.clear();state.results.clear();clearInterval(state.pollTimer);});
 }
 if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();

@@ -346,7 +346,7 @@ export async function handleAdmin(request,env,fetchImpl=fetch){
         "/admin/api/game-differential-dd9","/admin/api/game-dd9-a1-probe","/admin/api/game-dd9-expansion-probe","/admin/api/game-dd9-meta-probe",
         "/admin/api/alliance-season-ranks","/admin/api/guest-season-rank-backfill","/admin/api/player-extras",
          "/admin/api/player-campaign", "/admin/api/events-reference", "/admin/api/reward-infos-manual",
-         "/admin/api/player-links","/admin/api/scopely-explorer/read"].includes(endpoint)))
+         "/admin/api/player-links","/admin/api/scopely-explorer/read","/admin/api/scopely-explorer/resources"].includes(endpoint)))
     return new Response("Method Not Allowed",{status:405});
   if(!adminReady(env))return new Response("Administration désactivée",{
     status:503,headers:{"Cache-Control":"no-store"}

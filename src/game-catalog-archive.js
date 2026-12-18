@@ -728,3 +728,57 @@ export async function handleGameArchiveAdmin(request,env,fetchImpl=fetch,now=Dat
   return response(action==="start"?await startGameArchive(env,now):
     await runGameArchiveTick(env,fetchImpl,now));
 }
+
+// Explicit, read-only game reference lookup. Shares the existing archive
+// lock and daily request budget, and never stores player data or OAuth tokens.
+export async function lookupGameItemReferences(env,ids,lang,fetchImpl=fetch,now=Date.now()){
+  if(!Array.isArray(ids)||ids.length<1||ids.length>6||
+    ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))||
+    !["fr","en"].includes(lang))return {status:"invalid-request",items:[]};
+  if(env?.GAME_ARCHIVE_AUTO_ENABLED!=="true"||!env?.CAPTAIN_BUCKET?.put||
+    !env?.ROSTER_BATCH_LOCK?.get)return {status:"unavailable",items:[]};
+  const holder=crypto.randomUUID();
+  if(!await withLock(env,"acquire",holder))return {status:"busy",items:[]};
+  try{
+    const bucket=env.CAPTAIN_BUCKET,day=dateOf(now),key=dailyKey(day);
+    const budget=await read(bucket,key)||{date:day,used:0};
+    if((budget.date!==undefined&&budget.date!==day)||!Number.isSafeInteger(budget.used)||
+      budget.used<0||budget.used>GAME_ARCHIVE_DAILY_LIMIT)
+      return {status:"invalid-budget",items:[]};
+    const token=await appToken(env,fetchImpl,now);
+    if(!token)return {status:"app-oauth-unavailable",items:[]};
+    const items=[];
+    for(const id of ids){
+      if(budget.used>=GAME_ARCHIVE_DAILY_LIMIT)return {status:"daily-limit",items};
+      budget.date=day;budget.used++;
+      await write(bucket,key,budget);
+      let res;
+      try{
+        res=await fetchImpl(API+"/game/v1/items/"+id+"?lang="+lang,{
+          method:"GET",redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(15000),
+          headers:{"x-api-key":API_KEY,"User-Agent":"APIClient/1.0 (Server)",
+            Authorization:"Bearer "+token,Accept:"application/json"}});
+      }catch{return {status:"upstream-unavailable",items};}
+      if(res.status===429)return {status:"rate-limited",items,
+        retryAfter:res.headers.get("Retry-After")||null};
+      if(res.status===404){items.push({id,status:"not-found"});continue;}
+      if(!res.ok){items.push({id,status:"http-"+res.status});continue;}
+      let body;
+      try{
+        if(Number(res.headers.get("Content-Length"))>750000)throw Error("large");
+        const raw=await res.text();if(raw.length>750000)throw Error("large");
+        body=JSON.parse(raw);
+      }catch{items.push({id,status:"invalid-response"});continue;}
+      const item=body?.data;
+      if(item?.id!==id){items.push({id,status:"unverified-id"});continue;}
+      items.push({id,status:"found",name:typeof item.name==="string"?item.name:null,
+        characterId:typeof item.characterId==="string"?item.characterId:null,
+        noInv:typeof item.noInv==="boolean"?item.noInv:null,
+        noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
+        tier:Number.isSafeInteger(item.tier)?item.tier:null,
+        source:"scopely-game-api",language:lang,checkedAt:new Date(now).toISOString()});
+    }
+    return {status:"complete",items};
+  }catch{return {status:"unavailable",items:[]};}
+  finally{await withLock(env,"release",holder).catch(()=>{});}
+}

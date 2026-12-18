@@ -1,3 +1,5 @@
+import {resourceBusyRetryDelay} from "../public/admin-scopely-explorer.js";
+import {handleAdmin} from "../src/admin-routes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
@@ -6,7 +8,7 @@ import {SCOPELY_PLAYER_ENDPOINTS,redactScopelySecrets,handleAdminScopelyExplorer
 import {CAPTAIN_PREFIX,PLANNER_PREFIX,captainSessionKey,plannerSessionKey,putCaptainRecord} from "../src/captain-vault.js";
 import {listIdentifiedPlayerDirectory} from "../src/player-identity-links.js";
 import {CaptainRefreshCoordinator} from "../src/captain-refresh-coordinator.js";
-import {normalizeNumericInput,searchExplorer,explorerLoadErrorMessage} from "../public/admin-scopely-explorer.js";
+import {normalizeNumericInput,searchExplorer,explorerLoadErrorMessage,inventoryResourceRows} from "../public/admin-scopely-explorer.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const OWNER="owner@example.test";
@@ -567,4 +569,52 @@ test("filtered R2 inventories are isolated and cannot fall back to global or liv
   assert.equal((await (await read("GEAR")).json()).status,"not-requested");
   assert.equal((await read("INVALID")).status,400);
   assert.equal(f.calls.filter(c=>c.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+});
+
+test("resource view preserves zero, unknown, duplicates and provenance",()=>{
+  const entry={route:{id:"personal-inventory",path:"/player/v1/inventory"},source:"cache",
+    data:{sources:[{provenance:"private-r2",retrievedAt:"2026-12-18T10:00:00Z",
+      pages:[{payload:{data:[{item:"SC",quantity:0},{item:{id:"HC"},quantity:null},
+        {item:"SC",quantity:12},{item:"UNKNOWN"}]}}]}]}};
+  const rows=inventoryResourceRows([entry]);
+  assert.deepEqual(rows.map(x=>x.quantity),[0,null,12,null]);
+  assert.deepEqual(rows.map(x=>x.id),["SC","HC","SC","UNKNOWN"]);
+  assert.ok(rows.every(x=>x.source==="private-r2"&&x.retrievedAt==="2026-12-18T10:00:00Z"));
+});
+
+test("resource lookup requires owner, inventory scope, same origin and explicit live confirmation",async()=>{
+  const f=await authFixture(),key=CAPTAIN_PREFIX+"a".repeat(64);
+  const {playerRef}=f.addConsent(null,"a".repeat(64));await f.addVault(key);
+  const path="/admin/api/scopely-explorer/resources";
+  const call=body=>handleAdminScopelyExplorer(f.request(path,body,"POST"),f.env,f.fetchImpl);
+  assert.equal((await call({playerRef,ids:["../secret"],mode:"archive"})).status,400);
+  assert.equal((await call({playerRef,ids:["SC"],mode:"fr"})).status,400);
+  assert.equal((await call({playerRef:"Z".repeat(43),ids:["SC"],mode:"archive"})).status,403);
+  const r=await call({playerRef,ids:["SC"],mode:"archive"});
+  assert.equal(r.status,200);assert.equal((await r.json()).items[0].status,"not-indexed");
+  assert.equal(f.calls.filter(x=>x.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
+  const req=f.request(path,{playerRef,ids:["SC"],mode:"archive"},"POST");
+  const headers=new Headers(req.headers);headers.set("Origin","https://other.invalid");
+  assert.equal((await handleAdminScopelyExplorer(new Request(req,{headers}),f.env,f.fetchImpl)).status,403);
+});
+
+test("administration routes resource lookups through owner and consent controls",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();
+  await fixture.addVault(account.key);
+  const body={playerRef:account.playerRef,ids:["PD_BLASTAAR_5"],mode:"archive"};
+  const response=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).items[0].id,"PD_BLASTAAR_5");
+  const denied=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",{...body,playerRef:"x".repeat(43)},"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+  const invalid=await handleAdmin(fixture.request("/admin/api/scopely-explorer/unknown",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(invalid.status,405);
+});
+
+test("resource reference retries are bounded and apply only to lock contention",()=>{
+  assert.equal(resourceBusyRetryDelay(0,0),2000);
+  assert.equal(resourceBusyRetryDelay(8,10000),12000);
+  assert.equal(resourceBusyRetryDelay(3,119000),1000);
+  assert.equal(resourceBusyRetryDelay(1,120000),null);
+  assert.equal(resourceBusyRetryDelay(-1,0),null);
 });
