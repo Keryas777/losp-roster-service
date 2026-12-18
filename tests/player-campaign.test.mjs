@@ -368,3 +368,24 @@ test("missing OAuth grants reuse the daily R2 retry without a DO lease",async()=
   assert.equal(leases,0);
   assert.equal(f.calls.length,0);
 });
+
+test("inventory repair skips valid archives and never collects other families",async()=>{
+  const f=await fixture();
+  await startPlayerCampaign(f.env,f.now,"inventory-repair");
+  const {state}=await loop(f);
+  assert.equal(state.status,"complete");
+  assert.equal(f.calls.length,1);
+  assert.ok(f.calls[0].includes("/player/v1/inventory?"));
+  const later=f.now+11*60000;
+  await startPlayerCampaign(f.env,later,"inventory-repair");
+  const next=await runPlayerCampaignTick(f.env,f.provider,later);
+  assert.equal(next.status,"already-archived");
+  assert.equal(f.calls.length,1);
+});
+test("inventory repair preserves external alliance restrictions",async()=>{
+  const f=await fixture({outside:true});
+  await startPlayerCampaign(f.env,f.now,"inventory-repair");
+  const r=await runPlayerCampaignTick(f.env,f.provider,f.now);
+  assert.equal(r.status,"external-personal-roster-only");
+  assert.equal(f.calls.length,0);
+});

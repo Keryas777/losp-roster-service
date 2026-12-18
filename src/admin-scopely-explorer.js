@@ -1,3 +1,4 @@
+import {INVENTORY_TYPES} from "./player-extras-archive.js";
 // Consent-bound, read-only exploration of official /player/v1 resources.
 // Every upstream call is GET and uses the selected account's own OAuth grant.
 // Raw responses live only in request memory; this module never archives them.
@@ -735,15 +736,15 @@ async function plannerCache(env,account,resource,itemType,now){
       redactedFields:redactedPaths};
   }catch{return {status:"unavailable",reason:"cache-read-failed"};}
 }
-async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
+async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1,itemType=null){
   if(!archiveResource)return null;
-  const prefix=`roster-batches/v1/player-extras/${sessionHash}/${archiveResource}/self/`;
+  const prefix=`roster-batches/v1/player-extras/${sessionHash}/${archiveResource}${itemType?"-type-"+itemType:""}/self/`;
   try{
     const latest=await bucket.get(prefix+"latest.json");if(!latest)return null;
     const manifest=JSON.parse(await latest.text());
     const captured=Date.parse(manifest?.capturedAt||""),expires=Date.parse(manifest?.expiresAt||"");
     if(manifest?.version!==1||manifest.complete!==true||manifest.resource!==archiveResource||
-      manifest.scope!==archiveScope(archiveResource)||
+      manifest.scope!==archiveScope(archiveResource)||(manifest.itemType||null)!==itemType||
       manifest.mode!=="oauth-personal"||!Array.isArray(manifest.pages)||!manifest.pages.length||
       !Number.isFinite(captured)||!Number.isFinite(expires)||expires<=now||expires-captured>7*86400000+1000)return null;
     const pages=[];let totalBytes=0;
@@ -766,7 +767,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1){
         endpoint:record.endpoint,payload,redactedFields:redactedPaths});
     }
     return {status:"cached",representation:"original-archive",originalAvailable:true,
-      endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
+      ...(itemType?{itemType}:{}),endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
       pageCount:manifest.pages.length,totalAnnounced:manifest.total??null,
       bytes:totalBytes,provenance:"private-r2-player-extras",complete:manifest.complete===true,
       collectionMetrics:manifest.metrics||null,
@@ -875,14 +876,14 @@ async function personalRosterArchive(env,key,now){
     provenance:"private-r2-connected-personal-roster",retrievedAt:roster.capturedAt,
     rowCount:roster.characters.length,complete:true,data:redactScopelySecrets(roster.characters)};
 }
-async function cachedData(env,account,route,now,start=1,run=null){
+async function cachedData(env,account,route,now,start=1,run=null,itemType=null){
   const archiveMap={"personal-inventory":"personal-inventory","personal-wishlist":"personal-wishlist",
     "personal-squads":"personal-squads","personal-events":"personal-events"};
   const locator=sessionLocator(account.key),hash=locator?.hash,sources=[];
   if(locator?.type==="captain"&&hash&&archiveMap[route.id]){
-    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start);
+    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,itemType);
     if(raw&&!run)sources.push(raw);
-    if(!sources.length&&route.id==="personal-inventory"){
+    if(!sources.length&&route.id==="personal-inventory"&&!itemType){
       const partial=await partialArchive(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,run);
       if(partial)sources.push(partial);
     }
@@ -906,7 +907,7 @@ async function cachedData(env,account,route,now,start=1,run=null){
     const cached=await plannerCache(env,account,"events",null,now);
     if(cached.status==="cached")sources.push(cached);
   }
-  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-inventory"&&account.accessToken&&!sources.length){
+  if(account.authorization!=="existing-archive-admin"&&route.id==="personal-inventory"&&!itemType&&account.accessToken&&!sources.length){
     for(const itemType of ["CONSUMABLE","ISOITEM","SHARD"]){
       const cached=await plannerCache(env,account,"inventory",itemType,now);
       if(cached.status==="cached")sources.push({...cached,itemType});
@@ -1081,7 +1082,10 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
     if(!/^\d{1,5}$/.test(page)||Number(page)<1)return fail(400,"invalid-archive-page");
     const run=url.searchParams.get("archiveRun");
     if(run&&!/^[-a-f0-9]{36}$/.test(run))return fail(400,"invalid-archive-run");
-    const response=await cachedData(env,{...auth,...grant},route,now,Number(page),run);
+    const itemType=url.searchParams.get("inventoryType");
+    if(itemType&&(route.id!=="personal-inventory"||!INVENTORY_TYPES.includes(itemType)))
+      return fail(400,"invalid-inventory-type");
+    const response=await cachedData(env,{...auth,...grant},route,now,Number(page),run,itemType);
     const stillStored=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,Date.now());
     if(!await cacheAuthorizationStillValid(request,env,auth,Date.now())||!stillStored||
       route.scope&&!route.scope.split("|").some(scope=>hasScope(stillStored.scope,scope)))

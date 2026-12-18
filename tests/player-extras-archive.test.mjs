@@ -240,3 +240,20 @@ test("revoked grant during a resumed capture cannot publish",async()=>{
   assert.equal(result.status,403);
   assert.ok(![...f.db.keys()].some(k=>k.endsWith("latest.json")));
 });
+
+test("inventory variants are explicitly scoped, isolated and never replace the global archive",async()=>{
+  const f=fixture(()=>ok([{item:"SC",quantity:7}],{perTotal:1}));
+  assert.equal((await f.post({resource:"personal-inventory",itemType:"INVALID"})).status,400);
+  assert.equal((await f.post({resource:"personal-squads",itemType:"GEAR"})).status,400);
+  assert.equal(f.calls.length,0);
+  await f.post({resource:"personal-inventory"});
+  for(const itemType of ["GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"]){
+    const r=await (await f.post({resource:"personal-inventory",itemType})).json();
+    assert.equal(r.complete,true);
+    assert.equal(new globalThis.URL(f.calls.at(-1)).searchParams.get("itemType"),itemType);
+    const latest=JSON.parse(f.db.get(PREFIX+sid+"/personal-inventory-type-"+itemType+"/self/latest.json"));
+    assert.equal(latest.itemType,itemType);
+  }
+  assert.ok(f.db.has(PREFIX+sid+"/personal-inventory/self/latest.json"));
+  assert.equal(f.calls.length,8);
+});

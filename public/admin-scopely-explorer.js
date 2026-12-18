@@ -201,7 +201,7 @@ function renderRoute(route,container){
     " (1 requête supplémentaire).",card,"small-note");
   if(route.refreshPolicy)node("p",route.refreshPolicy,card,"small-note");
   if(route.source!=="openapi-beta-0.2.1")node("p","Route citée dans le manuel du 5 novembre 2026, mais absente de l’OpenAPI Scopely actuel; aucun appel ne sera émis tant que le chemin et son autorisation ne sont pas confirmés.",card,"small-note");
-  if(route.id==="personal-inventory")node("p","Sans itemType = tous les types documentés. Les filtres sont facultatifs.",card,"small-note");
+  if(route.id==="personal-inventory")node("p","Sans itemType = réponse globale. En consultation R2, choisir un type affiche son archive filtrée si elle existe.",card,"small-note");
   if(!route.available||!scope.ok||modeMissing)check.disabled=true;
   const params=node("div",null,card,"param-grid");
   for(const key of route.params)if(!["page","perPage"].includes(key))inputForParam(route,key,params);
@@ -423,7 +423,7 @@ async function runRoutes(routes,source,continueArchive=false){
       try{
         let data;
         if(source==="cache"){
-          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}${archiveRun?"&archiveRun="+encodeURIComponent(archiveRun):""}`,{signal:campaign.controller.signal});
+          data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}${route.id==="personal-inventory"&&fields.params.itemType?"&inventoryType="+encodeURIComponent(fields.params.itemType):""}${archiveRun?"&archiveRun="+encodeURIComponent(archiveRun):""}`,{signal:campaign.controller.signal});
         }else{
           data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
             body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
