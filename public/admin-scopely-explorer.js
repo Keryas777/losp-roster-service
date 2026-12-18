@@ -175,6 +175,20 @@ function renderResources(){
   $("#resource-next").disabled=state.resourceOffset+100>=rows.length;
   $("#resource-prev").disabled=state.resourceOffset===0;
 }
+// The reference collector shares a lease with scheduled game collection.
+// Retry only lock contention. Provider rate limits remain explicit stops.
+export function resourceBusyRetryDelay(attempt,elapsed){
+  if(!Number.isSafeInteger(attempt)||attempt<0||!Number.isFinite(elapsed)||elapsed<0||elapsed>=120000)return null;
+  return Math.min(12000,2000*2**Math.min(attempt,3),120000-elapsed);
+}
+function resourceWait(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(new DOMException("Aborted","AbortError"));return;}
+    const abort=()=>{clearTimeout(timer);reject(new DOMException("Aborted","AbortError"));};
+    const timer=setTimeout(()=>{signal.removeEventListener("abort",abort);resolve();},ms);
+    signal.addEventListener("abort",abort,{once:true});
+  });
+}
 async function enrichResources(mode){
   const status=$("#resource-status"),ref=state.playerRef,epoch=state.selectionEpoch;
   if(!ref){status.textContent="Sélectionne un compte autorisé et charge son inventaire.";return;}
@@ -189,9 +203,17 @@ async function enrichResources(mode){
   try{
     for(let i=0;i<ids.length;i+=size){
       if(!current())return;
-      const response=await api("/admin/api/scopely-explorer/resources",{method:"POST",
-        signal:controller.signal,body:JSON.stringify({playerRef:ref,ids:ids.slice(i,i+size),mode,confirmed:mode!=="archive"})});
-      if(!current())return;
+      let response,attempt=0;const started=Date.now();
+      while(current()){
+        response=await api("/admin/api/scopely-explorer/resources",{method:"POST",
+          signal:controller.signal,body:JSON.stringify({playerRef:ref,ids:ids.slice(i,i+size),mode,confirmed:mode!=="archive"})});
+        if(response.status!=="busy")break;
+        const delay=resourceBusyRetryDelay(attempt++,Date.now()-started);
+        if(delay===null)break;
+        status.textContent=`Recherche ${mode} · ${done}/${ids.length} · Collecteur occupé, nouvelle tentative dans ${Math.ceil(delay/1000)} s.`;
+        await resourceWait(delay,controller.signal);
+      }
+      if(!current()||!response)return;
       for(const item of response.items||[]){
         const names=state.resourceNames.get(item.id)||{};
         names[mode]=item;state.resourceNames.set(item.id,names);
