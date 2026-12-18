@@ -389,3 +389,53 @@ test("inventory repair preserves external alliance restrictions",async()=>{
   assert.equal(r.status,"external-personal-roster-only");
   assert.equal(f.calls.length,0);
 });
+
+test("identity refresh binds only a verified current self, including external accounts",async()=>{
+  const f=await fixture({outside:true});
+  const bytes=new TextEncoder().encode("alliance-id");
+  const fp=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const key=CONNECTED_ALLIANCE_PREFIX+f.id;
+  f.db.set(key,JSON.stringify({version:1,fingerprint:fp,name:"External",observedAt:new Date(f.now).toISOString()}));
+  const calls=[];
+  f.provider=async url=>{
+    calls.push(url);
+    if(url.endsWith("/alliance/card"))return Response.json({data:{id:"alliance-id:v1",name:"External"}});
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"self-volatile",isSelf:true,card:{rosterShare:false}},
+      {id:"other-volatile",isSelf:false,card:{rosterShare:true}}
+    ]});
+    throw Error("unexpected provider");
+  };
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  const tick=await runPlayerCampaignTick(f.env,f.provider,f.now);
+  assert.equal(tick.status,"identity-proof-saved");
+  const saved=JSON.parse(f.db.get(key));
+  assert.equal(saved.memberBindingVersion,2);
+  assert.match(saved.memberTag,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(saved).includes("volatile"));
+  assert.equal(calls.length,3);
+});
+test("identity refresh rejects membership changes and missing scopes",async()=>{
+  const f=await fixture({scopes:"offline m3p.f.ar.ros m3p.f.pr.inv"});
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  assert.equal((await runPlayerCampaignTick(f.env,f.provider,f.now)).status,"scope-not-granted");
+  assert.equal(f.calls.length,0);
+});
+
+test("identity refresh cannot publish when membership version changes",async()=>{
+  const f=await fixture(),bytes=new TextEncoder().encode("alliance-id");
+  const fp=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(x=>x.toString(16).padStart(2,"0")).join("");
+  const key=CONNECTED_ALLIANCE_PREFIX+f.id;
+  f.db.set(key,JSON.stringify({version:1,fingerprint:fp,name:"Alliance",observedAt:new Date(f.now).toISOString()}));
+  let cards=0;
+  f.provider=async url=>{
+    if(url.endsWith("/alliance/card"))return Response.json({data:{id:"alliance-id:v"+(++cards),name:"Alliance"}});
+    if(url.endsWith("/alliance/members"))return Response.json({data:[
+      {id:"self",isSelf:true,card:{rosterShare:false}}
+    ]});
+    throw Error("unexpected provider");
+  };
+  await startPlayerCampaign(f.env,f.now,"identity-refresh");
+  assert.equal((await runPlayerCampaignTick(f.env,f.provider,f.now)).status,"identity-proof-unavailable");
+  assert.equal(JSON.parse(f.db.get(key)).memberTag,undefined);
+});

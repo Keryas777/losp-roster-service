@@ -278,6 +278,10 @@ test("player listing uses only real vault records without refreshing or joining 
   await fixture.addVault(key);
   const second=CAPTAIN_PREFIX+"b".repeat(64);
   await fixture.addVault(second,Date.now()-1000);
+  const memberIndex={version:1,fingerprint:"d".repeat(64),memberBindingVersion:2,
+    memberTag:"e".repeat(64),membershipVersion:"snapshot-1",memberObservedAt:new Date().toISOString()};
+  for(const sid of [hash,"b".repeat(64)])
+    fixture.objects.set("roster-batches/v1/connected-alliances/sessions/"+sid,JSON.stringify(memberIndex));
   fixture.objects.set("scopely-explorer-consents/v1/"+ "c".repeat(64)+".json",
     JSON.stringify({playerName:"Unlinked directory name"}));
   fixture.coordinatorActions.length=0;
@@ -292,6 +296,9 @@ test("player listing uses only real vault records without refreshing or joining 
   assert.equal(body.accounts[1].explorerConsentStatus,"not-authorized");
   assert.equal(body.accounts[1].oauthStatus,"refresh-required");
   assert.equal(body.accounts[1].canReadCache,false);
+  assert.ok(body.accounts[0].msfGroup);
+  assert.equal(body.accounts[0].msfGroup,body.accounts[1].msfGroup);
+  assert.equal(body.accounts[0].msfIdentityStatus,"verified-membership-snapshot");
   assert.deepEqual(body.counts,{connected:2,usable:1,refreshRequired:1,unavailable:0,consented:1});
   assert.equal(fixture.calls.filter(call=>call.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
   assert.ok(account.playerRef);

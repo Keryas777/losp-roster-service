@@ -246,8 +246,10 @@ function renderPlayers(){
   const select=$("#player-select"),filter=$("#player-filter");select.replaceChildren();
   const subjectNumbers=new Map();
   for(const a of state.accounts)if(a.subjectGroup&&!subjectNumbers.has(a.subjectGroup))subjectNumbers.set(a.subjectGroup,subjectNumbers.size+1);
+  const memberNumbers=new Map();
+  for(const a of state.accounts)if(a.msfGroup&&!memberNumbers.has(a.msfGroup))memberNumbers.set(a.msfGroup,memberNumbers.size+1);
   state.optionRows=state.accounts.map((account,index)=>({kind:"account",value:"account:"+account.playerRef,
-    label:(account.name||"Compte Scopely "+(index+1))+" — "+(account.alliance||"Alliance inconnue")+(account.subjectGroup?" · identité Scopely "+subjectNumbers.get(account.subjectGroup):""),
+    label:(account.name||"Compte Scopely "+(index+1))+" — "+(account.alliance||"Alliance inconnue")+(account.msfGroup?" · association MSF "+memberNumbers.get(account.msfGroup):account.subjectGroup?" · identité Scopely "+subjectNumbers.get(account.subjectGroup):""),
     search:[account.name,account.alliance].join(" "),account}));
   function fill(){
     const query=filter.value.trim().toLocaleLowerCase("fr"),selected=select.value;select.replaceChildren();
