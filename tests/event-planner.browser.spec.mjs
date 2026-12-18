@@ -281,26 +281,26 @@ try{
   await page.route("https://assets.marvelstrikeforce.com/**",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
   const base=`http://127.0.0.1:${address.port}/admin/events-planner`;
   const measurements=[];
-  async function measure(name){
+  async function measure(name,selector="#selected-event"){
     for(const viewport of [{width:320,height:700},{width:360,height:800},{width:390,height:844},{width:430,height:932}]){
       await page.setViewportSize(viewport);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
-      const m=await page.evaluate(()=>{
-        const root=document.querySelector("#selected-event"),nav=document.querySelector(".planner-tabs");
+      const m=await page.evaluate(selector=>{
+        const root=document.querySelector(selector),nav=document.querySelector(".planner-tabs");
         const rect=root.getBoundingClientRect(),navHeight=nav.getBoundingClientRect().height;
         return {width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
           contentHeight:Math.ceil(rect.height),usefulHeight:Math.floor(innerHeight-navHeight),
-          firstAction:Math.round((root.querySelector(".planner-compact-row")?.getBoundingClientRect().top??0)-rect.top),
+          firstAction:root.querySelector(".planner-compact-row")?Math.round(root.querySelector(".planner-compact-row").getBoundingClientRect().top-rect.top):null,
           touchMinimum:Math.min(...[...root.querySelectorAll("button,summary")].filter(el=>{
             for(let parent=el.parentElement;parent&&parent!==root;parent=parent.parentElement)
               if(parent.tagName==="DETAILS"&&!parent.open&&el!==parent.querySelector(":scope > summary"))return false;
             return el.getBoundingClientRect().height>0;
           }).map(el=>el.getBoundingClientRect().height))};
-      });
+      },selector);
       measurements.push({name,...m,screens:Math.ceil(m.contentHeight/m.usefulHeight)});
       assert.ok(m.documentWidth<=m.width+1,`${name} overflow at ${m.width}: ${m.documentWidth}`);
       assert.ok(m.contentHeight<=2*m.usefulHeight,`${name} exceeds two screens: ${JSON.stringify(m)}`);
-      assert.ok(m.firstAction< m.usefulHeight,`${name} actions are not visible in first screen`);
+      if(m.firstAction!==null)assert.ok(m.firstAction>=0&&m.firstAction<m.usefulHeight,`${name} actions are not visible in first screen: ${JSON.stringify(m)}`);
     }
     await page.setViewportSize({width:390,height:844});
     if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});
@@ -316,8 +316,13 @@ try{
   await page.waitForLoadState("networkidle");
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
   await page.locator("#selected-event .planner-summary").waitFor();
-  await page.locator("#selected-event .planner-compact-row").first().waitFor();
+  assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
   await measure("classique");
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.locator("#solo-view .strategic-optimizer").waitFor();
+  assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
+  await measure("plan-solo","#solo-view");
+  await page.getByRole("tab",{name:"Événements"}).click();
   const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
   assert.ok(await finished.count()>0);
   assert.equal(await finished.evaluate(el=>el.open),false);
@@ -343,6 +348,10 @@ try{
   await page.locator('button[data-action="select"][data-event-id="qual-decree"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   await measure("decret-fatalis");
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.locator("#solo-view .planner-summary").waitFor();
+  await measure("decret-plan-solo","#solo-view");
+  await page.getByRole("tab",{name:"Événements"}).click();
   assert.ok(await page.locator("#selected-event").getByText(/398.?000/).count()>0);
   const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
   await unknown.locator("summary").click();assert.ok(await unknown.getByText(/inconnues/).count()>0);
@@ -351,28 +360,37 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
   await page.locator("#selected-event").getByText("134",{exact:true}).waitFor();
-  await page.locator("#selected-event").getByText("Cette semaine",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Voir les objectifs"}).click();
+  await page.locator("#objectives-view").getByText("Cette semaine",{exact:true}).waitFor();
+  await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="qual-free"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
   await measure("sans-amelioration");
   await page.getByRole("tab",{name:"Plan global"}).click();
-  const panel=page.locator(".strategic-optimizer");
-  await panel.getByRole("heading",{name:"Plan global"}).waitFor();
-  await panel.getByText("Événements concernés",{exact:true}).waitFor();
-  await panel.getByText("Feuille de route",{exact:true}).waitFor();
-  await panel.getByText("Événements et paliers visés",{exact:true}).click();
+  const panel=page.locator("#plan-view .strategic-optimizer");
+  await panel.waitFor();
+  await panel.getByText("Résultat du plan",{exact:true}).first().waitFor();
+  await panel.getByText("Actions à réaliser",{exact:true}).first().waitFor();
+  await panel.getByText("Événements et paliers",{exact:true}).click();
   const target=panel.locator("select[aria-label='Palier cible · Actions sans amélioration']");
   await target.selectOption("off");assert.equal(await target.inputValue(),"off");
   await target.selectOption("3");assert.equal(await target.inputValue(),"3");
-  assert.equal(await panel.locator(".strategy-criterion").count(),0);
+  assert.equal(await panel.locator(".strategy-criterion").count(),1);
+  await panel.getByText("Limites de ressources",{exact:true}).click();
+  await panel.locator(".strategy-budget").fill("1000");
+  await panel.getByRole("button",{name:"Appliquer"}).click();
+  await panel.getByText("Limites de ressources",{exact:true}).click();
+  assert.ok(await panel.getByText(/1.000 maximum/).count()>0);
+  await panel.locator(".strategy-criterion").selectOption("steps");
+  assert.equal(await panel.locator(".strategy-criterion").inputValue(),"steps");
   for(const width of [320,360,390,430]){
     await page.setViewportSize({width,height:844});
     const dimensions=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
     assert.ok(dimensions.scroll<=dimensions.width+1,`global overflow ${width}`);
   }
-  await panel.getByText("Événements et paliers visés",{exact:true}).click();
+  await panel.getByText("Événements et paliers",{exact:true}).click();
   await page.setViewportSize({width:390,height:844});
   if(captureScreenshots){
     await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global.png`),fullPage:true});
@@ -390,10 +408,10 @@ try{
   await page.getByRole("tab",{name:"Plan global"}).click();
   await panel.getByText("Événement Alpha",{exact:true}).first().waitFor();
   await panel.getByText("Événement Bêta",{exact:true}).first().waitFor();
-  await panel.getByText("Ressources totales nécessaires",{exact:true}).waitFor();
+  await panel.getByText("Ressources nécessaires",{exact:true}).waitFor();
   assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
-  await panel.getByText("Ressources totales nécessaires",{exact:true}).click();
+  await panel.getByText("Ressources nécessaires",{exact:true}).click();
   assert.ok(await panel.getByText(/1 · Composant d’équipement/).count()>0,"the shared cost is charged once");
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();

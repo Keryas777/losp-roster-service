@@ -138,7 +138,7 @@ function correspondingRow(sourceRows, translatedRows, sourceIndex) {
  * (/player/v1/roster), le catalogue [{ id, nameEn, nameFr, portrait, traits }], l'heure courante (secondes) et le module
  * lib/msf-events déjà chargé, le stock connu (facultatif). Sortie { supported: false } si l'événement n'a ni progression ni sources de points.
  */
-export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null }) {
+export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], traitCatalog = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null }) {
     const milestone = eventEn?.milestone;
     const scoring = milestone?.scoring || {};
     const bracketIndex = (milestone?.brackets || []).findIndex((bracket) => bracket?.objective && typeof bracket.objective === 'object');
@@ -153,7 +153,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const frBracket=correspondingRow(enBrackets,frBrackets,bracketIndex);
     const frObjective = frBracket?.objective || {};
     const charactersById = new Map(characters.map((character) => [character.id, character]));
-    const resolveSubject = createSubjectResolver({ characters, traitIds: [...new Set(characters.flatMap((character) => character.traits || []))] });
+    const resolveSubject = createSubjectResolver({ characters, traitIds: [...new Set(characters.flatMap((character) => character.traits || []))], traits: traitCatalog });
     const rosterById = new Map((Array.isArray(roster) ? roster : []).filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
     const progress = objective.progress && typeof objective.progress === 'object' ? objective.progress : {};
     const offset = Number.isFinite(Number(progress.completionOffset)) ? Number(progress.completionOffset) : 0;
@@ -196,10 +196,21 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const parsed = mergeClassified(entryMethods.map((method) => classifyObjective(method.description)));
         const pointsPerAction = Math.max(0, ...entryMethods.map((method) => Number(method.points) || 0));
         const remainingActions = parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null;
-        const loginResetWindows = parsed.kind === 'login' && Number.isFinite(eventEnd) ? countDailyResetWindows(now, eventEnd, timeZone, 366) : null;
+        // Without a published reset schedule, count at most remaining 24-hour
+        // periods. Today's availability is unknown and is not included.
+        const calendarWindows = parsed.kind === 'login' && Number.isFinite(eventEnd) ? countDailyResetWindows(now, eventEnd, timeZone, 366) : null;
+        const loginResetWindows = calendarWindows === null ? null : Math.min(calendarWindows, Math.max(0, Math.ceil((eventEnd-now)/DAY_SECONDS)));
         // Maddoxx expose isPremium comme indication de la ligne; cela ne décide pas si elle est faisable gratuitement.
         const premium = Boolean(entry.isPremium);
         const skip = (reason) => unparsed.push({ source: 'capped', index, label, labelEn, reason, premium });
+        // A reliable completed counter is sufficient even when its wording is unknown.
+        if (remaining === 0 && (parsed.kind === 'unknown' || ['earn','meta','upgrade'].includes(parsed.kind))) {
+            actions.push({index,kind:'unknown',mode:null,modes:[],label,labelEn,premium,character:null,subject:null,
+                progressState:'available',requirements:{},resource:null,resourceLabel:null,pointsPerAction,
+                cap,progress:progressSoFar,remaining:0,remainingActions:0,loginResetWindows:null,fightsLeft:0,
+                doablePoints:0,status:'done',reason:null,confidence:'sure',assumptions:[]});
+            return;
+        }
         if (parsed.kind === 'unknown') return skip(parsed.reasonCode);
         if (['earn', 'meta', 'upgrade'].includes(parsed.kind)) return skip(parsed.kind === 'upgrade' ? 'unknownForm' : parsed.kind);
 
@@ -214,6 +225,12 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                 character = characterRef(resolved.id);
                 subject = { type: 'character' };
                 unmet = rosterKnown ? unmetRequirement(rosterById.get(resolved.id), parsed.requirements) : { code: 'rosterUnavailable' };
+            } else if (resolved.type === 'characters') {
+                subject = {type:'characters',characters:resolved.ids.map(characterRef)};
+                const missing=resolved.ids.find(id=>!rosterById.has(id));
+                if(!rosterKnown)unmet={code:'rosterUnavailable'};
+                else if(missing)unmet={code:'notOwned'};
+                else unmet=resolved.ids.map(id=>unmetRequirement(rosterById.get(id),parsed.requirements)).find(Boolean)||null;
             } else if (resolved.type === 'any') {
                 subject = { type: 'any' };
                 const fits = [...rosterById.values()].some((rosterEntry) => !unmetRequirement(rosterEntry, parsed.requirements));

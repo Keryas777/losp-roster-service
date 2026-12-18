@@ -43,6 +43,9 @@ export async function readPlannerEnglishCharacterNames(bucket,now=Date.now()){
         continue;
       }
       const character={nameEn:row.name.trim()};
+      if(Array.isArray(row.traits)&&row.traits.every(trait=>
+        typeof trait==="string"&&/^[A-Za-z0-9:_-]{1,120}$/.test(trait)))
+        character.traits=[...new Set(row.traits)];
       const firstStarItem=Array.isArray(row.starItems)?row.starItems[0]:null;
       const shardItemId=typeof firstStarItem==="string"?firstStarItem:firstStarItem?.id??firstStarItem?.item?.id;
       if(typeof shardItemId==="string"&&/^SHARD_[A-Z0-9:_-]{1,190}$/.test(shardItemId))

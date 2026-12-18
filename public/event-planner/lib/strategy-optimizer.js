@@ -2,7 +2,7 @@ const DEFAULT_EXACT_COMBINATIONS = 5_000;
 const DEFAULT_MAX_STATES = 256;
 const DEFAULT_MAX_NODES = 80_000;
 const MAX_OPTIONS = 320;
-const MAX_USES = 100_000;
+const MAX_USES = 1_000_000_000_000;
 
 const safeQty = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const sortedEntries = object => Object.entries(object || {}).sort(([a],[b]) => a.localeCompare(b));
@@ -140,6 +140,18 @@ function dominatesOutcome(a,b,eventIds,resourceIds){
   return strict;
 }
 
+const fractionCache=new WeakMap();
+function stockFractions(state,resourceMeta){
+  if(fractionCache.has(state))return fractionCache.get(state);
+  const fractions=[];
+  for(const [id,quantity] of Object.entries(state.spent)){
+    const available=resourceMeta[id]?.availableQuantity;
+    if(quantity>0&&(!Number.isSafeInteger(available)||available<=0)){fractionCache.set(state,null);return null;}
+    if(quantity>0)fractions.push(quantity/available);
+  }
+  fractions.sort((a,b)=>b-a);fractionCache.set(state,fractions);return fractions;
+}
+
 function rankState(a,b,{criterion,priorityEventId},events,targets,resourceMeta){
   const sa=rankSummary(a,events,targets),sb=rankSummary(b,events,targets);
   const cmp=(x,y)=>x===y?0:x<y?-1:1;
@@ -150,29 +162,59 @@ function rankState(a,b,{criterion,priorityEventId},events,targets,resourceMeta){
       cmp(bp?.tiers||0,ap?.tiers||0)||
       cmp(sb.targetsReached,sa.targetsReached)||cmp(sb.tiers,sa.tiers);
   }else{
-    order=criterion==="balanced" ? cmp(sb.eventsWithTiers,sa.eventsWithTiers)||cmp(sb.tiers,sa.tiers)||cmp(sb.targetsReached,sa.targetsReached) : cmp(sb.targetsReached,sa.targetsReached);
+    order=criterion==="points" ? cmp(sb.tiers,sa.tiers)||cmp(sb.targetsReached,sa.targetsReached)||cmp(sb.eventsWithTiers,sa.eventsWithTiers) : criterion==="balanced" ? cmp(sb.eventsWithTiers,sa.eventsWithTiers)||cmp(sb.tiers,sa.tiers)||cmp(sb.targetsReached,sa.targetsReached) : cmp(sb.targetsReached,sa.targetsReached);
     if(!order&&criterion==="events")order=cmp(sb.eventsWithTiers,sa.eventsWithTiers)||cmp(sb.tiers,sa.tiers);
     else if(!order)order=cmp(sb.tiers,sa.tiers)||cmp(sb.eventsWithTiers,sa.eventsWithTiers);
   }
   if(order)return order;
+  if(["steps","feasible"].includes(criterion)){
+    const count=state=>criterion==="feasible"?[...state.selectedUpgrades].length:[...state.choices.values()].reduce((sum,n)=>sum+n,0);
+    order=cmp(count(a),count(b));if(order)return order;
+  }
+  // With incomplete targets, preserve progress that can lead to the next tier.
+  if(sa.targetsReached<events.length||sb.targetsReached<events.length){
+    for(const event of events){
+      order=cmp(b.effectivePoints[event.id]||0,a.effectivePoints[event.id]||0);
+      if(order)return order;
+    }
+  }
+  // Once equivalent tiers are reached, prefer less spending before excess points.
   if(criterion==="gold"){
     order=cmp(a.spent.SC||0,b.spent.SC||0);
   }else if(criterion==="training"||criterion==="rare"){
-    const protectedIds=protectedResources(resourceMeta)[criterion];
-    for(const id of protectedIds){order=cmp(a.spent[id]||0,b.spent[id]||0);if(order)break;}
+    for(const id of protectedResources(resourceMeta)[criterion]){
+      order=cmp(a.spent[id]||0,b.spent[id]||0);if(order)break;
+    }
   }
   if(order)return order;
+  const resourceIds=[...new Set([...Object.keys(a.spent),...Object.keys(b.spent)])].sort();
+  let less=false,more=false;
+  for(const id of resourceIds){
+    if((a.spent[id]||0)<(b.spent[id]||0))less=true;
+    if((a.spent[id]||0)>(b.spent[id]||0))more=true;
+  }
+  if(less!==more)return less?-1:1;
+  // Partial plans still favour useful progress toward the selected target.
   for(const event of events){
     const effectiveOrder=cmp(b.effectivePoints[event.id]||0,a.effectivePoints[event.id]||0);
     if(effectiveOrder)return effectiveOrder;
+  }
+  // For incomparable vectors, compare the largest share of each known stock.
+  // This measures pressure on inventory without converting resource types.
+  const fractionsA=stockFractions(a,resourceMeta),fractionsB=stockFractions(b,resourceMeta);
+  if(fractionsA&&fractionsB){
+    for(let i=0;i<Math.max(fractionsA.length,fractionsB.length);i++){
+      const pressure=cmp(fractionsA[i]||0,fractionsB[i]||0);if(pressure)return pressure;
+    }
+  }
+  // With incomplete stock data, use stable resource IDs as the tie-break.
+  for(const id of resourceIds){const costOrder=cmp(a.spent[id]||0,b.spent[id]||0);if(costOrder)return costOrder;}
+  for(const event of events){
     const targetGoal=event.tiers.find(tier=>tier.tier===targets[event.id])?.goal??event.currentPoints;
-    const excessA=Math.max(0,event.currentPoints+(a.points[event.id]||0)-targetGoal);
-    const excessB=Math.max(0,event.currentPoints+(b.points[event.id]||0)-targetGoal);
-    const excessOrder=cmp(excessA,excessB);
+    const excessOrder=cmp(Math.max(0,event.currentPoints+(a.points[event.id]||0)-targetGoal),
+      Math.max(0,event.currentPoints+(b.points[event.id]||0)-targetGoal));
     if(excessOrder)return excessOrder;
   }
-  const resourceIds=[...new Set([...Object.keys(a.spent),...Object.keys(b.spent)])].sort();
-  for(const id of resourceIds){const costOrder=cmp(a.spent[id]||0,b.spent[id]||0);if(costOrder)return costOrder;}
   const actionCountA=[...a.choices.values()].filter(uses=>uses>0).length;
   const actionCountB=[...b.choices.values()].filter(uses=>uses>0).length;
   const actionCountOrder=cmp(actionCountA,actionCountB);
@@ -327,6 +369,8 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
   const resourceIds=Object.keys(resourceMeta).sort();
   for(const item of normalizedOptions.flatMap(option=>[...option.costs,...option.costsPerUse]))if(!resourceIds.includes(item.resource))resourceIds.push(item.resource);
   resourceIds.sort();
+  resourceMeta=Object.fromEntries(resourceIds.map(id=>[id,{...(resourceMeta[id]||{}),
+    ...(Object.hasOwn(knownStock,id)?{availableQuantity:knownStock[id]}:{})}]));
   const initial={points:{},effectivePoints:{},spent:{},choices:new Map(),selectedUpgrades:new Set(),signature:"",priorityEventId};
   const eventById=new Map(validEvents.map(event=>[event.id,event]));
   let states=[initial],nodes=0,truncated=false;

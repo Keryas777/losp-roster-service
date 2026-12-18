@@ -151,6 +151,7 @@ function sharedCombatGroups(rows){
   });
   for(const row of ordered){
     const action=row.action,modes=actionModes(action),character=action.character?.id||null;
+    const named=action.subject?.type==="characters"?(action.subject.characters||[]):character?[action.character]:[];
     const trait=action.subject?.type==="trait"?action.subject.traitId:null;
     const login=action.kind==="login";
     const fight=["fight","mode"].includes(action.kind);
@@ -163,11 +164,11 @@ function sharedCombatGroups(rows){
         Boolean(action.subject?.team)===group.team&&
         JSON.stringify(action.requirements||{})===group.requirements);
       if(any)return true;
-      if(!character)return false;
-      if(group.characters.has(character))return true;
+      if(!named.length)return false;
+      if(named.every(person=>group.characters.has(person.id)))return true;
       // Un combat à plusieurs personnages est possible avec cinq places.
       // Les prérequis encore bloqués restent séparés entre personnages.
-      return group.characters.size<5&&!row.requiresAny.length&&!group.blocked;
+      return new Set([...group.characters.keys(),...named.map(person=>person.id)]).size<=5&&!row.requiresAny.length&&!group.blocked;
     };
     let group=groups.find(canJoin);
     if(!group){
@@ -177,7 +178,7 @@ function sharedCombatGroups(rows){
     }else if(modes.length){
       group.modes=group.modes.length?group.modes.filter(mode=>modes.includes(mode)):modes;
     }
-    if(character)group.characters.set(character,action.character);
+    for(const person of named)group.characters.set(person.id,person);
     group.blocked ||= row.requiresAny.length>0;
     group.rows.push(row);
   }
@@ -248,7 +249,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       if(bucket.lineKeys.has(lineKey))continue;
       bucket.lineKeys.add(lineKey);bucket.uncapped=true;
       bucket.lines.push({eventId,pointsPerUse:source.pointsPerUnit,
-        capPoints:targetGaps[eventId]*source.pointsPerUnit,requiresAny:[]});
+        capPoints:targetGaps[eventId]+source.pointsPerUnit-1,requiresAny:[]});
     }
   }
   const options=sharedCombatGroups(combatRows).map(combatOption);
@@ -271,7 +272,13 @@ export function missingStrategicPrerequisiteLevers(analyses,getCost){
 }
 
 export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
-  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null}={}){
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true}={}){
+  const originalStock=stockFor;
+  stockFor=(id,kind)=>{
+    const value=originalStock(id,kind),budget=finiteInt(budgets[id]);
+    if(!value||finiteInt(value.quantity)===null)return null;
+    return {...value,quantity:budget===null?value.quantity:Math.min(value.quantity,budget)};
+  };
   const valid=(Array.isArray(analyses)?analyses:[]).filter(analysis=>analysis?.supported&&
     ["available","estimated"].includes(analysis.event?.progressState)&&Number.isSafeInteger(analysis.event?.points)&&
     Number.isFinite(analysis.event?.endTime)&&analysis.event.endTime>now);
@@ -315,6 +322,46 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   }
   const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
     maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
+  // Unknown stock is explored separately, using a search ceiling only. It never
+  // becomes a confirmed quantity or a known budget.
+  if(includeConditional&&unknownStock){
+    const ceiling=1_000_000_000_000;
+    const conditionalStock=(id,kind)=>{
+      const known=stockFor(id,kind);
+      if(known)return known;
+      const budget=finiteInt(budgets[id]);
+      return {quantity:budget===null?ceiling:Math.min(ceiling,budget)};
+    };
+    const conditional=buildStrategicOptimization({analyses:included,targets,now,getCost,
+      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets:{},includeConditional:false});
+    result.conditionalStrategies=(conditional.strategies||[]).filter(strategy=>
+      strategy.costs.some(item=>!stockFor(item.resource))).map(strategy=>({...strategy,
+        missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));
+    result.conditionalOptions=conditional.options||[];
+  }else result.conditionalStrategies=[];
+  // Phase rewards for unknown counters can only be shown as an upper-bound
+  // scenario. No unknown counter is converted into a confirmed zero.
+  if(includeConditional){
+    let unknownProgress=false;
+    const conditionalAnalyses=included.map(analysis=>({...analysis,actions:(analysis.actions||[]).map(action=>{
+      if(!Number.isSafeInteger(action.phasePoints)||action.phasePoints<=0||action.status!=="unknown"||
+        action.reason||!Number.isSafeInteger(action.cap)||action.cap<=0||
+        !Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0||
+        !["fight","mode","login"].includes(action.kind))return action;
+      if(action.kind==="login"&&!(action.loginResetWindows>0))return action;
+      unknownProgress=true;
+      const uses=Math.ceil(action.cap/action.pointsPerAction);
+      return {...action,status:"doable",remaining:action.cap,progress:null,
+        fightsLeft:uses,remainingActions:uses,doablePoints:action.cap};
+    })}));
+    if(unknownProgress){
+      const possible=buildStrategicOptimization({analyses:conditionalAnalyses,targets,now,getCost,
+        stockFor:originalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets,includeConditional:false});
+      result.unknownProgressStrategies=(possible.strategies||[]).filter(strategy=>
+        strategy.selected.some(choice=>choice.kind==="action")).slice(0,3);
+      result.unknownProgressOptions=possible.options||[];
+    }
+  }
   result.options=options;
   result.unknown={cost:unknownCost,stock:unknownStock,prerequisite:unknownPrerequisite,insufficientStock,upperBoundShortfall};
   return result;

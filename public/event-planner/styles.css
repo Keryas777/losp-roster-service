@@ -416,3 +416,21 @@ footer a{color:var(--muted)}
   .planner-compact-block,.planner-summary,.planner-global{padding:7px 9px}
   .planner-compact-row{padding:5px 0}
 }
+
+/* Navigation and planning controls remain compact on phones. */
+.planner-tabs.ev-overview{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.planner-tabs .ev-stat{min-height:48px;padding:4px 2px;gap:2px}
+.planner-tabs .ev-stat span{font-size:clamp(10px,2.7vw,12px);white-space:normal}
+.planner-tabs .ev-stat--solo strong{color:var(--planner-green)}
+.planner-settings,.strategy-controls,.strategy-targets{display:grid;gap:8px;min-width:0}
+.planner-settings{padding:10px 0}
+.planner-target{display:grid;gap:4px;min-width:0}
+.planner-settings input,.planner-settings select{min-width:0;max-width:100%;min-height:44px}
+.planner-settings details>div,.planner-settings details[open]{min-width:0}
+.strategy-budget{width:100%;padding:8px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px}
+#solo-view,#plan-view{display:grid;gap:8px;min-width:0}
+#solo-view h2{margin:0;font-size:1.3rem}
+.strategic-optimizer{display:grid;gap:8px}
+.strategic-optimizer .planner-compact-block{padding:9px}
+.strategic-optimizer .planner-result-row{flex-wrap:wrap}
+@media(max-width:350px){.planner-tabs.ev-overview{grid-template-columns:repeat(5,minmax(0,1fr))}}
