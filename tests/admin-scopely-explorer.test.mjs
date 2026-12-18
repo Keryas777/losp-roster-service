@@ -1,3 +1,4 @@
+import {handleAdmin} from "../src/admin-routes.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
@@ -594,4 +595,17 @@ test("resource lookup requires owner, inventory scope, same origin and explicit 
   const req=f.request(path,{playerRef,ids:["SC"],mode:"archive"},"POST");
   const headers=new Headers(req.headers);headers.set("Origin","https://other.invalid");
   assert.equal((await handleAdminScopelyExplorer(new Request(req,{headers}),f.env,f.fetchImpl)).status,403);
+});
+
+test("administration routes resource lookups through owner and consent controls",async()=>{
+  const fixture=await authFixture(),account=fixture.addConsent();
+  await fixture.addVault(account.key);
+  const body={playerRef:account.playerRef,ids:["PD_BLASTAAR_5"],mode:"archive"};
+  const response=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).items[0].id,"PD_BLASTAAR_5");
+  const denied=await handleAdmin(fixture.request("/admin/api/scopely-explorer/resources",{...body,playerRef:"x".repeat(43)},"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(denied.status,403);
+  const invalid=await handleAdmin(fixture.request("/admin/api/scopely-explorer/unknown",body,"POST"),fixture.env,fixture.fetchImpl);
+  assert.equal(invalid.status,405);
 });
