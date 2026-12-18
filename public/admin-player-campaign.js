@@ -3,6 +3,7 @@
 (()=>{
   "use strict";
   const start=document.getElementById("player-campaign-start");
+  const identity=document.getElementById("player-campaign-identity");
   const repair=document.getElementById("player-campaign-repair");
   const refresh=document.getElementById("player-campaign-refresh");
   const status=document.getElementById("player-campaign-status");
@@ -34,7 +35,7 @@
     if(data.status==="not-started")return;
     const rows=[
       ["Type de collecte",data.mode==="automatic-daily"?"Automatique":
-        data.mode==="admin-manual"?"Manuelle":data.mode==="inventory-repair"?"Inventaires manquants":"Ancienne campagne"],
+        data.mode==="admin-manual"?"Manuelle":data.mode==="inventory-repair"?"Inventaires manquants":data.mode==="identity-refresh"?"Associations MSF":"Ancienne campagne"],
       ["Comptes OAuth trouvés",data.connectedAccounts],
       ["Comptes entièrement parcourus",data.accountsProcessed],
       ["Nouvelles archives",data.saved],
@@ -69,7 +70,7 @@
     return body;
   }
   async function work(method,action="start"){
-    start.disabled=refresh.disabled=repair.disabled=true;
+    start.disabled=refresh.disabled=repair.disabled=identity.disabled=true;
     status.textContent=method==="POST"?
       "Lancement de la collecte des comptes connectés…" :
       "Lecture de l’avancement enregistré dans R2…";
@@ -80,10 +81,11 @@
         "Collecte lancée : le Worker poursuit par petits lots.":
         labels[result.status]||"Statut actualisé.";
     }catch(error){status.textContent="Opération impossible : "+error.message;}
-    finally{start.disabled=refresh.disabled=repair.disabled=false;}
+    finally{start.disabled=refresh.disabled=repair.disabled=identity.disabled=false;}
   }
   start.addEventListener("click",()=>work("POST"));
   repair.addEventListener("click",()=>work("POST","inventory-repair"));
+  identity.addEventListener("click",()=>work("POST","identity-refresh"));
   refresh.addEventListener("click",()=>work("GET"));
   // R2-only status on opening the admin tab: no Scopely request or collection.
   void work("GET");

@@ -399,7 +399,7 @@ async function archiveSummary(env,key,now){
       if(!last||Date.parse(partial.capturedAt)>Date.parse(last))last=partial.capturedAt;
     }
   }
-  return {lastRetrievedAt:last,availability,playerName:roster?.playerName||bound?.name||null,
+  return {lastRetrievedAt:last,availability,allianceIndex:alliance,playerName:roster?.playerName||bound?.name||null,
     allianceName:roster?.allianceName||(alliance?.version===1&&typeof alliance.name==="string"&&
       Date.parse(alliance.observedAt)>now-7*86400000?alliance.name:null)};
 }
@@ -418,6 +418,12 @@ async function listPlayers(request,env,now,offset){
       /^[a-f0-9]{64}$/.test(evidence.subjectTag||"")?evidence.subjectTag:null;
     const consent=await resolveConsentOnly(env,playerRef,now);
     const archive=await archiveSummary(env,key,now);
+    const index=archive.allianceIndex;
+    // Equality is proven only inside the same verified membership snapshot.
+    const memberProof=index?.memberBindingVersion===2&&validAccountLinkTag(index.memberTag)&&
+      validAccountLinkTag(index.fingerprint)&&validMembershipVersion(index.membershipVersion)&&
+      Date.parse(index.memberObservedAt)>now-7*86400000&&Date.parse(index.memberObservedAt)<=now;
+    const msfGroup=memberProof?await hashRef(env,"msf-snapshot:"+index.fingerprint+"|"+index.membershipVersion+"|"+index.memberTag):null;
     const revoked=await explorerRevoked(env,key);
     const self=current.sessionKey===key&&!revoked;
     const archiveAccess=!revoked&&locator?.type==="captain"&&record&&Object.entries(archive.availability||{}).some(([id])=>
@@ -434,7 +440,7 @@ async function listPlayers(request,env,now,offset){
       !!consent||self||!!archiveScope(id)&&hasScope(record.scope,archiveScope(id)))):{};
     const lastVisible=Object.values(visibleArchives).map(x=>x.capturedAt)
       .filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
-    accounts.push({playerRef,subjectGroup,msfIdentityStatus:"unverified",name:archive.playerName||consent?.record.playerName||null,
+    accounts.push({playerRef,subjectGroup,msfGroup,msfIdentityStatus:msfGroup?"verified-membership-snapshot":"unverified",name:archive.playerName||consent?.record.playerName||null,
       alliance:archive.allianceName||consent?.record.allianceName||null,
       oauthStatus,explorerConsentStatus:consent?"active":"not-authorized",
       status:!record?"session-unavailable":!consent&&!self?(archiveAccess?"archive-only":"consent-required"):

@@ -77,3 +77,20 @@ son paramètre itemType. Aucun appel complémentaire n'est automatisé tant que
 son apport n'a pas été démontré. Les métadonnées de pagination confirment la
 complétude de la réponse reçue, sans garantir la couverture de toutes les
 ressources affichées dans le jeu.
+
+## Associations MSF et ressources
+
+La vérification explicite des associations utilise le compte OAuth de chaque
+session et son scope d'alliance. Elle vérifie la fiche d'alliance avant et après
+la lecture des membres. Seule une empreinte HMAC du membre marqué `isSelf` dans
+ce contexte est conservée. Elle ne constitue pas un identifiant MSF universel
+et ne permet une comparaison qu'à contexte et version identiques. Les noms et
+les identifiants de membres bruts ne servent jamais au rapprochement.
+
+La comparaison de production des sept filtres a trouvé uniquement des
+identifiants déjà présents dans la réponse globale. Celle-ci contient aussi
+des familles hors de ces filtres. Les référentiels de jeu identifient notamment
+SC (Gold), HC (Power Cores), ISO8-TIER-0-CURRENCY (T1 Ions) et
+ISO8-TIER-1-A-CURRENCY (T2 Level 1 Ions). Leur présence dans le catalogue
+ne fournit pas leur solde personnel. Aucun filtre supplémentaire n'est activé
+automatiquement faute de gain de couverture démontré.

@@ -119,6 +119,7 @@ const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<section><h2>Collecte automatique /player/v1</h2>'+  
 '<p>Synchronisation quotidienne automatique des familles /player autorisées pour chaque compte OAuth et des équipes des membres partageant leur roster. Première campagne lancée par le Cron, aucune action nécessaire. Les rosters et fiches d’alliance restent collectés séparément, sans doublons. Stockage privé R2 (7 jours), même page fermée.</p>'+  
 '<button id="player-campaign-start" type="button">Forcer une collecte maintenant</button>'+  
+'<button id="player-campaign-identity" type="button">Vérifier les associations MSF</button>'+ 
 '<button id="player-campaign-repair" type="button">Compléter les inventaires manquants</button>'+ 
 '<button id="player-campaign-refresh" type="button">Voir l’avancement (R2)</button>'+ 
 '<p id="player-campaign-status" role="status">Vérifier le statut de la synchronisation automatique dans R2.</p>'+  
