@@ -192,6 +192,7 @@ export async function adminSessionList(env,fetchImpl=fetch,url){
     sessions.push({id:item.key.slice(CAPTAIN_PREFIX.length),
       status:card&&player?"active":"partial",
       playerName:typeof player?.name==="string"?player.name:null,
+      playerLevel:Number.isSafeInteger(player?.level?.completedTier)?player.level.completedTier:null,
       allianceName:typeof card?.name==="string"?card.name:null,
       allianceId:typeof card?.id==="string"?card.id.split(":")[0]:null,
       allianceDetails:card&&typeof card==="object"?card:null,

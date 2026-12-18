@@ -8,6 +8,12 @@ La règle R2 « LoSP - Expiration rosters 7 jours » est active sur `roster-batc
 
 L'inventaire R2 en lecture seule comptait 18 objets sous le préfixe du coffre et aucun sous le préfixe de référence historique. Ces objets ne prouvent pas que le compte recherché est encore autorisé. Aucun lien fiable permettant de sélectionner automatiquement le compte n'a été retrouvé. Le contenu des jetons n'a pas été exporté. Les heures de collecte rapportées et l'identité du compte restent à confirmer par le propriétaire dans l'administration.
 
+### Vérification complémentaire de restauration
+
+Le 18 décembre, l'administration de production a présenté deux autorisations actives portant le même nom et la même association MSF vérifiée. La lecture officielle de chaque fiche indique le niveau 110. Une lecture des événements avec la première autorisation a également répondu. La sélection historique ayant disparu, aucune preuve ne permet de déterminer laquelle des deux autorisations avait été choisie. Aucun choix n'a été enregistré en production. La collecte complète avec `eventInfo=full` et la présence de `objectiveEligibility` restent à vérifier après déploiement autorisé et sélection explicite.
+
+La liste de sélection proposée par cette correction utilise le niveau lu dans la fiche déjà interrogée et affiche la date du dernier renouvellement lorsqu'elle est connue. Le serveur vérifie à nouveau le niveau et le scope au moment du choix. Cette date aide à distinguer les entrées sans prouver leur sélection historique.
+
 ## Architecture et inventaire
 
 | Données | Emplacement | Durée / comportement |

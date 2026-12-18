@@ -40,10 +40,13 @@
       const url='/admin/api/sessions'+(cursor?'?cursor='+encodeURIComponent(cursor):'');
       const result=await request(url);
       for(const entry of result.sessions||[]){
-        if(entry.status!=='active'||!entry.playerName||!entry.id)continue;
+        if(entry.status!=='active'||entry.playerLevel!==110||!entry.playerName||!entry.id)continue;
         const option=document.createElement('option');
         option.value=entry.id;
-        option.textContent=entry.playerName+' — '+(entry.allianceName||'Alliance inconnue');
+        const rotation=Number.isFinite(entry.lastRotatedAt)?
+          new Date(entry.lastRotatedAt).toLocaleString('fr-FR'):'inconnu';
+        option.textContent=entry.playerName+' — '+(entry.allianceName||'Alliance inconnue')+
+          ' — niveau 110 · dernier renouvellement : '+rotation;
         selection.append(option);found++;
         if(entry.id===(previous||config.selectedSession)){
           option.selected=true;chosen=true;
@@ -57,7 +60,7 @@
     say((config.configured?
       'Référence déjà autorisée (niveau 110). '+(chosen?'Compte sélectionné dans la liste.':'Compte indisponible dans cette liste.')+
         ' La collecte vérifiée se fait avec les événements du compte, sans sa progression.':
-      found+' comptes connectés disponibles. Sélectionner uniquement ton compte Scopely.')+alert);
+      found+' comptes niveau 110 disponibles. Vérifier le compte avant de le sélectionner.')+alert);
   };
   $('events-reference-load')?.addEventListener('click',()=>refresh().catch(e=>say(e.message)));
   $('events-reference-select')?.addEventListener('click',async()=>{

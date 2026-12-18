@@ -18,7 +18,8 @@ const server=createServer((req,res)=>{
   if(req.url.startsWith("/admin/api/sessions")){
     res.setHeader("Content-Type","application/json");
     return res.end(JSON.stringify({sessions:[{id:"a".repeat(64),status:"active",
-      playerName:"Compte test",allianceName:"Zeus"}]}));
+      playerName:"Compte test",allianceName:"Zeus",playerLevel:110},
+      {id:"b".repeat(64),status:"active",playerName:"Autre compte",playerLevel:109}]}));
   }
   res.setHeader("Content-Type","text/html; charset=utf-8");
   res.end('<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+
@@ -39,7 +40,7 @@ try{
   assert.equal(calls.some(x=>x.startsWith("/admin/api/sessions")),false);
   await page.locator("#events-reference-load").click();
   await page.waitForFunction(()=>document.querySelectorAll("#events-reference-session option").length===2);
-  assert.match(await page.locator("#events-reference-status").textContent(),/1 comptes|1 compte/);
+  assert.match(await page.locator("#events-reference-status").textContent(),/1 compte niveau 110/);
   assert.deepEqual(errors,[]);
   console.log("Event reference mobile browser qualification passed");
 }finally{
