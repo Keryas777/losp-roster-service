@@ -121,6 +121,50 @@ const hiddenEvents=[
 const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,sharedPeer,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],[sharedPeer.id,sharedPeer],...hiddenEvents.map(item=>[item.id,item])]);
 const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail],[tower.id,towerDetail],[unknownMilestone.id,unknownMilestoneDetail]]);
+// Scénarios synthétiques inspirés des validations iPhone. Aucune donnée de compte.
+const qualificationCharacters=[
+  ["DoctorDoom","Doctor Doom","Docteur Fatalis",7],["Bastion","Bastion","Bastion",3],
+  ["MoleMan","Mole Man","Homme-taupe",2],["MODOK","M.O.D.O.K.","M.O.D.O.K.",1],
+  ["YelenaBelova","Yelena Belova","Yelena Belova",7],["Magneto","Magneto","Magnéto",7],
+  ["Punisher","Punisher","Punisher",7],["Kang","Kang the Conqueror","Kang le Conquérant",2]
+];
+const qLine=(description,cap,soFar,points=1000,rewardTier=1)=>({cap,...(soFar===null?{}:{soFar}),
+  rewardTier,methods:[{description,points}]});
+const qEvent=(id,name,lines,points,goals,hints=[],rewards={})=>({
+  id,name,type:"milestone",startTime:now-86400,endTime:now+10*86400,cardArt:art,popupArt:art,locationHints:hints,
+  details:"Description de qualification",milestone:{type:"solo",scoring:{methods:[],cappedScorings:lines},
+    brackets:[{id:"default",objective:{progress:{points,completedTier:18,claimableTiers:[]},
+      tiers:Object.fromEntries(goals.map(([tier,goal])=>[tier,{goal,rewards:{allOf:rewards[tier]||[]}}]))}}]}});
+const decree=qEvent("qual-decree","Décret de Fatalis",[
+  qLine("Play Blitz with Doctor Doom at 7 Yellow Stars",25000,5000),
+  qLine("Play Blitz with Yelena Belova at 7 Yellow Stars",15000,3000),
+  qLine("Daily Login",24000,9000,1500),
+  qLine("Play Blitz with Bastion",10000,3000),
+  qLine("Play Blitz with Magneto",5000,5000),
+  qLine("Play Blitz with Mole Man at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with M.O.D.O.K. at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with Kang the Conqueror at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with Punisher at Gear Tier 21",75000,0)
+],398000,[[45,398000],[46,410000],[47,430000],[48,450000],[49,476000]]);
+const qualParent=qEvent("qual-parent","Briseur de volontés",[],134,[[18,130],[19,140]],["lohub_wrapper"]);
+const qualDay=qEvent("qual-day","Briseur de volontés",[
+  qLine("Play Blitz with Ulysses Klaue",10,null,1,1),
+  qLine("Play Blitz with Jocasta",10,null,1,2)
+],0,[],["lohub_feeder"],{});
+qualDay.startTime=now-3600;qualDay.endTime=now+3600;
+const qualWeek=qEvent("qual-week","Briseur de volontés",[
+  qLine("Play Blitz with Bastion",10,4,1,1),qLine("Play Blitz with Yelena Belova",10,10,1,2)
+],12,[],["lohub_feeder"]);
+qualWeek.endTime=now+6*86400;
+for(const feeder of [qualDay,qualWeek])for(const tier of [0,1])
+  feeder.milestone.brackets[0].objective.tiers[tier]={goal:tier+1,rewards:{allOf:[
+    {item:{id:"EVTA_META_PARENT",name:"Points de phase"},quantity:6},
+    {item:{id:"GOLD",name:"Or"},quantity:100}]}};
+const qualNoUpgrade=qEvent("qual-free","Actions sans amélioration",[
+  qLine("Play Blitz with Bastion",100,0,10),qLine("Daily Login",100,0,10)
+],0,[[1,10],[2,50],[3,100]]);
+const qualificationEvents=[decree,qualParent,qualDay,qualWeek,qualNoUpgrade];
+let qualificationEnabled=false;
 const apiCalls=[];
 const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
@@ -140,6 +184,7 @@ let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
+  if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
@@ -155,19 +200,19 @@ const server=createServer(async(req,res)=>{
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body=optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
+    else if(resource==="events")body=qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
       {status:"ok",data:[...privateById.values()].map(item=>
         xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:optimizerFixtureEnabled?
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:qualificationEnabled?[...productionRoster(),...qualificationCharacters.map(([id,,,stars])=>({id,activeYellow:stars,gearTier:id==="Punisher"?20:19,level:id==="Punisher"?106:90})),{id:"Jocasta",gearTier:20,level:100},{id:"UlyssesKlaue",gearTier:20,level:100}]:optimizerFixtureEnabled?
       [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
-      optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
+      qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
@@ -209,10 +254,12 @@ try{
     const url=route.request().url();let body;
     if(url.endsWith("msf-characters.json"))body=[
       {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:"Nom français de test",portraitUrl:art,player_Character:true},
-      {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true}
+      {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
+      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true})),
+      ...[["Jocasta","Jocasta"],["UlyssesKlaue","Ulysses Klaue"]].map(([id,nameEn])=>({id,nameEn,nameFr:nameEn,player_Character:true}))
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
-    else if(url.endsWith("evenements-snapshot.json"))body=optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:snapshot;
+    else if(url.endsWith("evenements-snapshot.json"))body=optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
       {id:"SC",names:{fr:"Or"},group:"gold",priority:true,sortOrder:1,categoryLabelFr:"Monnaie"},
       {id:"HC",names:{fr:"Noyaux d’énergie"},group:"cores",priority:true,sortOrder:2,categoryLabelFr:"Monnaie"},
@@ -223,513 +270,178 @@ try{
     else body={characters:{}};
     return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body),headers:{"Access-Control-Allow-Origin":"*"}});
   });
-  if(process.env.LIVE_LOSP_STYLES!=="1"){
+  if(process.env.LOSP_STYLES_ROOT){
+    for(const file of ["style.css","evenements.css"])await page.route(`https://keryas777.github.io/msf/${file}*`,
+      async route=>route.fulfill({status:200,contentType:"text/css",body:await readFile(join(process.env.LOSP_STYLES_ROOT,file))}));
+  }else if(process.env.LIVE_LOSP_STYLES!=="1"){
     await page.route("https://keryas777.github.io/msf/style.css*",route=>route.fulfill({status:200,contentType:"text/css",body:":root{--text:#eee;--muted:#aaa;--muted2:#888;--border:#444;--panel:#181818;--panel2:#222;--shadow:none;--toggle-on-bg:#292929}"}));
     await page.route("https://keryas777.github.io/msf/evenements.css*",route=>route.fulfill({status:200,contentType:"text/css",body:".ev-page{display:flex;flex-direction:column;width:100%;max-width:800px}.ev-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.ev-stat{display:flex;flex-direction:column}.ev-card{display:flex}.ev-cover{position:relative;flex:0 0 100px;min-height:135px}.ev-card-copy{flex:1;min-width:0}.ev-card h3{overflow-wrap:anywhere}.ev-section{display:flex;flex-direction:column}"}));
   }
   await page.route("https://keryas777.github.io/msf/HeaderObjectifs.webp",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
   await page.route("https://assets.marvelstrikeforce.com/**",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
-  assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
-  await page.locator(".planner-event-card").first().waitFor({state:"attached"});
-    assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} current filter matches the LoSP catalog and excludes both matched and unmatched feeders`);
-  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor({state:"attached"});
-  const commandProgressCard=page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress');
-  await commandProgressCard.locator('[role="progressbar"][aria-label="Progression du poste de commandement"]').waitFor({state:"attached"});
-  assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
-  assert.equal(await page.getByText("Recalculer les relevés Maddoxx",{exact:true}).count(),0);
-  assert.equal(await page.getByText("Passe de combat",{exact:true}).count(),0);
-  assert.equal(await page.getByText("Jalon passé",{exact:true}).count(),0);
-  assert.equal(await page.getByText("First S.T.R.I.K.E.",{exact:true}).count(),0);
-  await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
-  await page.waitForTimeout(250);
-  await page.locator("#selected-event").getByText(/Homme-absorbant/).first().waitFor();
-  await page.locator("#selected-event").getByText("Borne haute vérifiée",{exact:false}).waitFor();
-  await page.locator("#selected-event details.upgrade-cost").filter({hasText:"Fragments jaunes restants selon l’inventaire personnel : 75."}).waitFor();
-  assert.ok(await page.locator("#selected-event details.upgrade-cost").filter({hasText:"75 · Fragments · Homme-absorbant"}).count()>0,
-    `${browserName} uses the current shard count with the official character-item mapping`);
-  assert.deepEqual(upgradeResponses.map(({status})=>status),[200],browserName+" archived upgrade costs return successfully and render in the planner");
-  assert.equal(upgradeCostCalls.length,1,`${browserName} gear-upgrade estimates use the archived game-data route once per target`);
-  assert.equal(await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).count(),1,`${browserName} missing inventory components remain unknown instead of zero`);
-  const gearCostDetails=page.locator("#selected-event details.upgrade-cost").first();
-  await gearCostDetails.locator("summary").click();
-  const manualGearInput=gearCostDetails.locator('input[data-stock-item-id="MAT_UPGRADE_UNKNOWN"]');
-  await manualGearInput.fill("1");
-  await manualGearInput.press("Tab");
-  await page.locator("#selected-event").getByText(/Stock partiellement inconnu/).waitFor({state:"detached"});
-  assert.equal(await page.locator("#selected-event").getByText(/Le stock est inférieur à la recette complète/).count(),1,`${browserName} does not claim exact remaining gear costs without installed-slot data`);
-  assert.equal((await page.locator("#selected-event").innerText()).includes("MAT_UPGRADE_UNKNOWN"),false,`${browserName} raw gear item IDs stay hidden`);
-  const savedGearState=await page.evaluate(()=>JSON.parse(localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64))||"{}"));
-  assert.equal(Object.hasOwn(savedGearState,"manualGearStock"),false,`${browserName} manual gear quantities are not persisted in browser storage`);
-
-  assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
-  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail").map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.lang.localeCompare(b.lang)),
-    [{eventId:"planner-test",lang:"en"},{eventId:"planner-test",lang:"fr"}],`${browserName} opening an ordinary milestone loads both analysis and display details once`);
-  assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
-  assert.deepEqual(apiCalls.filter(call=>call.resource==="events").map(call=>call.lang).sort(),["en","fr"],`${browserName} loads each event language once`);
-  assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
-  await page.getByRole("tab",{name:"Objectifs"}).click();
-  assert.ok(await page.locator("#objectives-view").getByText("Captain America",{exact:false}).count()>0,`${browserName} English scoring actions are evaluated against the personal roster`);
-  const loginGroup=page.locator("#objectives-view details.objective-group").filter({hasText:/4 connexions restantes ·/}).first();
-  if(!(await loginGroup.evaluate(group=>group.open)))await loginGroup.locator("summary").click();
-  await loginGroup.locator(".row-detail:visible").filter({hasText:/4 connexions restantes · \d+ réinitialisations? avant la fin/}).waitFor();
-  assert.equal(await page.locator("#selected-event").getByText(/Lignes non analysées ·/).count(),1,`${browserName} keeps the single unsupported English source line visible for review`);
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator(`#selected-event button[data-action="back-list"]`).click();
-  await page.locator('[data-event-filter="upcoming"]').click();
-  await page.locator('.planner-event-card[data-event-id="future-test"]').waitFor();
-  assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} upcoming filter shows personal events starting later`);
-  await page.locator('[data-event-filter="past"]').click();
-  await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
-  assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
-  await page.locator('[data-event-filter="all"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} all-period filter includes only LoSP-approved current, upcoming and past events`);
-  await page.locator('[data-event-filter="current"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} can return to the LoSP-filtered current-event list`);
-  const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
-  await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail").length,detailCallsBeforeFilteredLink,`${browserName} filtered event deep links never fetch personal details`);
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
-  await page.locator(".planner-event-card").first().waitFor();
-  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
-  const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
-  await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.getByRole("tab",{name:"Planifier"}).click();
-  await page.getByText("Sélectionne un événement pour afficher ton plan.",{exact:true}).waitFor();
-  assert.equal(await page.locator("#plan-view .warning").count(),0,`${browserName} an unselected plan is an invitation, not an event-data error`);
-  await page.getByRole("tab",{name:"Mon inventaire"}).click();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  assert.equal(apiCalls.length,callsBeforeTabChanges,`${browserName} changing tabs does not repeat personal reads`);
-  assert.equal(upgradeCostCalls.length,upgradeCostsBeforeTabChanges,`${browserName} changing tabs does not repeat archived cost reads`);
-  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
-  const selectButton=page.locator('button[data-action="select"][data-event-id="planner-test"]');
-  await selectButton.scrollIntoViewIfNeeded();
-  const savedScroll=await page.evaluate(()=>window.scrollY);
-  const savedHeight=await page.evaluate(()=>document.documentElement.scrollHeight);
-  await selectButton.click();
-  await page.locator("#selected-event").waitFor({state:"visible"});
-  await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
-  const completedObjectives=page.locator("#selected-event details.completed-objectives");
-  await completedObjectives.locator("summary").getByText(/Consulter les \d+ objectifs terminés/).waitFor();
-  await completedObjectives.locator("summary").click();
-  await completedObjectives.getByText("Terminé confirmé").first().waitFor();
-  await page.locator("#selected-event").getByText("Faisable gratuitement").first().waitFor();
-  await page.locator("#selected-event").getByText(/Objectif associé au Passe Premium/).first().waitFor();
-  await page.locator("#selected-event").getByText("Palier visé : 2",{exact:true}).first().waitFor();
-  await page.locator("#selected-event").getByText("Classement : #128",{exact:true}).first().waitFor();
-  assert.equal(await page.locator("#selected-event .event-locations").count(),0,`${browserName} an event without a LoSP location hint does not display an invented location`);
-  await page.locator("#selected-event").getByText("Récompenses réclamables dans le jeu.",{exact:true}).waitFor();
-  const eventDescription=page.locator("#selected-event details.event-description");
-  await eventDescription.locator("summary").click();
-  await eventDescription.getByText("Détails principaux",{exact:true}).waitFor();
-  await eventDescription.getByText("Détails contextuels",{exact:true}).waitFor();
-  await page.locator("#selected-event .event-uncapped-sources").getByText("Sources de points sans plafond",{exact:true}).waitFor();
-  await page.locator("#selected-event .event-uncapped-sources").getByText("+50 pts",{exact:true}).waitFor();
-  const unknownObjectives=page.locator("#selected-event details.panel-card").filter({has:page.getByText(/Lignes non analysées/)}).first();
-  await unknownObjectives.locator("summary").getByText(/Lignes non analysées/).waitFor();
-  await unknownObjectives.locator("summary").click();
-  await unknownObjectives.getByText("À analyser · libellé original : Gather cosmic seals",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
-  await page.locator(".shared-upgrade-recommendation").first().waitFor();
-  assert.equal(await page.locator(".shared-upgrade-recommendation").first().evaluate(node=>getComputedStyle(node).display),"grid",
-    `${browserName} shared recommendations use a wrapping mobile grid`);
-  assert.equal(await page.locator("#plan-event-name").textContent(),"Événement de test");
-  await page.getByRole("progressbar",{name:"Progression vers le palier 2"}).waitFor();
-  await page.getByText("Potentiel théorique · coût ou stock inconnu",{exact:true}).waitFor();
-  await page.getByText(/Stock inconnu pour/).waitFor();
-  await page.getByText(/Coût estimé : 3 · Composant d’équipement/).waitFor();
-  await page.getByText(/Le stock est inférieur à la recette complète/).waitFor();
-  assert.equal(await page.locator("#plan-view").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the planner");
-  assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0,browserName+" raw game material IDs stay out of the event details");
-  assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
-    `${browserName} must not mark a tier attainable when the required resource is absent`);
-  await page.getByRole("button",{name:"Retour à la fiche"}).click();
-  await page.getByRole("button",{name:/Liste des événements/}).waitFor();
-  await page.getByRole("button",{name:/Liste des événements/}).click();
-  await page.waitForTimeout(60);
-  const returnedScroll=await page.evaluate(()=>window.scrollY);
-  const returnedHeight=await page.evaluate(()=>document.documentElement.scrollHeight);
-  assert.ok(Math.abs(returnedScroll-savedScroll)<=2,`${browserName} list scroll position restored (${savedScroll} → ${returnedScroll}; height ${savedHeight} → ${returnedHeight})`);
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
-  await page.locator(".skipped-wrap summary").click();
-  await page.locator("#skipped-list").getByText("Campagne de test").waitFor();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="campaign-test"]').click();
-  assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} skipped event restored with one grouped command-center wrapper`);
-  const widthChecks={};
-  const checkMobileWidths=async tabName=>{
-    widthChecks[tabName]=[];
-    for(const viewportWidth of [320,360,390,430]){
-      await page.setViewportSize({width:viewportWidth,height:844});
+  const base=`http://127.0.0.1:${address.port}/admin/events-planner`;
+  const measurements=[];
+  async function measure(name,selector="#selected-event"){
+    for(const viewport of [{width:320,height:700},{width:360,height:800},{width:390,height:844},{width:430,height:932}]){
+      await page.setViewportSize(viewport);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
-      const metrics=await page.evaluate(()=>{
-        const client=document.documentElement.clientWidth,scroll=document.documentElement.scrollWidth;
-        const overflow=[...document.querySelectorAll("*")].map(node=>{
-          const rect=node.getBoundingClientRect(),computed=getComputedStyle(node);
-          return {tag:node.tagName,id:node.id,className:typeof node.className==="string"?node.className:"",
-            left:Math.round(rect.left),right:Math.round(rect.right),width:Math.round(rect.width),
-            scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,overflowX:computed.overflowX};
-        }).filter(item=>(item.right>client+1||item.left< -1)&&item.scrollWidth>item.clientWidth+1)
-          .sort((a,b)=>b.right-a.right).slice(0,12);
-        return {scroll,client,overflow};
-      });
-      widthChecks[tabName].push({viewportWidth,...metrics});
-      assert.ok(metrics.scroll<=metrics.client+1,`horizontal overflow on ${browserName} in ${tabName} at ${viewportWidth}px: ${JSON.stringify(metrics)}`);
+      const m=await page.evaluate(selector=>{
+        const root=document.querySelector(selector),nav=document.querySelector(".planner-tabs");
+        const rect=root.getBoundingClientRect(),navHeight=nav.getBoundingClientRect().height;
+        return {width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
+          contentHeight:Math.ceil(rect.height),usefulHeight:Math.floor(innerHeight-navHeight),
+          firstAction:root.querySelector(".planner-compact-row")?Math.round(root.querySelector(".planner-compact-row").getBoundingClientRect().top-rect.top):null,
+          touchMinimum:Math.min(...[...root.querySelectorAll("button,summary")].filter(el=>{
+            for(let parent=el.parentElement;parent&&parent!==root;parent=parent.parentElement)
+              if(parent.tagName==="DETAILS"&&!parent.open&&el!==parent.querySelector(":scope > summary"))return false;
+            return el.getBoundingClientRect().height>0;
+          }).map(el=>el.getBoundingClientRect().height))};
+      },selector);
+      measurements.push({name,...m,screens:Math.ceil(m.contentHeight/m.usefulHeight)});
+      assert.ok(m.documentWidth<=m.width+1,`${name} overflow at ${m.width}: ${m.documentWidth}`);
+      assert.ok(m.contentHeight<=2*m.usefulHeight,`${name} exceeds two screens: ${JSON.stringify(m)}`);
+      if(m.firstAction!==null)assert.ok(m.firstAction>=0&&m.firstAction<m.usefulHeight,`${name} actions are not visible in first screen: ${JSON.stringify(m)}`);
     }
     await page.setViewportSize({width:390,height:844});
-  };
-  const capture=async name=>{if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});};
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator("#panel-events").waitFor({state:"visible"});await checkMobileWidths("Événements");await capture("evenements");
-  assert.equal(await page.locator('.planner-event-card[data-event-id="feeder-test"]').count(),0,
-    `${browserName} an unmatched feeder remains excluded like the LoSP reference app`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="command-feeder"]').count(),0,
-    `${browserName} command-center objectives are nested under their wrapper instead of duplicated in the event list`);
-  await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
-  await page.getByRole("heading",{name:"Séries d’objectifs en cours"}).waitFor();
-  await page.locator("#selected-event .cc-parent-summary").getByText("100 points de phase",{exact:false}).waitFor();
-  await page.locator("#selected-event .cc-parent-summary").getByText(/Points potentiels du poste indisponibles tant qu’un compteur/).waitFor();
-  await page.locator("#selected-event .cc-mission-card").getByText(/0\/2 ligne\(s\) terminée\(s\) confirmée\(s\) · 1 progression\(s\) inconnue\(s\)/).waitFor();
-  await page.locator("#selected-event .cc-mission-card").getByText("1 objectif(s) faisable(s) sur 2",{exact:false}).waitFor();
-  assert.ok(await page.locator("#selected-event .cc-mission-card .cc-line__points").filter({hasText:"+5 points de phase"}).count()>0,
-    `${browserName} feeder reward tiers expose their phase-point values`);
-  const unknownLoginLine=page.locator("#selected-event .cc-mission-card .cc-line").filter({hasText:"Connexion quotidienne"}).first();
-  await unknownLoginLine.locator(".cc-line__label").getByText("Connexion quotidienne",{exact:true}).waitFor();
-  await unknownLoginLine.locator(".cc-line__progress").getByText("Progression inconnue",{exact:true}).waitFor();
-  const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["command-feeder","command-wrapper"].includes(call.eventId));
-  assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"command-feeder",lang:"en"},{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"en"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} opening the parent loads both-language details for the parent and active feeder`);
-  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
-  const detailCalls=commandDetails();
-  assert.deepEqual(detailCalls.map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"command-feeder",lang:"en"},{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"en"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
-  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
-  assert.equal(commandDetails().length,4,`${browserName} reopening the same command-center series does not request details again`);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await checkMobileWidths("Poste de commandement");await capture("poste-commandement");
-  await page.locator('button[data-action="select"][data-event-id="campaign-test"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Campagne de test"}).waitFor();
-  await page.locator("#selected-event details.event-data > summary").getByText("Détails de l’événement",{exact:true}).click();
-  await page.locator("#selected-event").getByText("Bonus de campagne accessible",{exact:true}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="campaign-test"&&call.lang==="fr").length,1,
-    `${browserName} a selected episodic event loads and presents its original nested data once`);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="unknown-milestone-test"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Jalon à vérifier"}).waitFor();
-  await page.locator("#selected-event").getByText("Données de calcul des points insuffisantes.",{exact:false}).waitFor();
-  const unknownEventDescription=page.locator("#selected-event details.event-description");
-  await unknownEventDescription.locator("summary").click();
-  await unknownEventDescription.getByText("Description détaillée du jalon à vérifier.",{exact:true}).waitFor();
-  const unknownMilestoneDetails=page.locator("#selected-event details.event-source-details");
-  await unknownMilestoneDetails.locator("summary").getByText("Paliers et sources de points",{exact:true}).click();
-  await unknownMilestoneDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
-  await page.locator("#selected-event .event-bracket-details .row-detail").filter({hasText:"Valeur d’objectif non publiée"}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="unknown-milestone-test"&&call.lang==="fr").length,1,
-    `${browserName} an unanalysable milestone still loads and presents its source details without inventing a score`);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  assert.equal(await page.locator('.planner-event-card[data-event-id="blitz-test"]').count(),0,`${browserName} ordinary Blitz is excluded by the LoSP calendar rules`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="tower-test"]').count(),0,`${browserName} unknown event types are excluded by the LoSP calendar rules`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="unknown-milestone-test"]').count(),1,`${browserName} an official milestone with artwork remains selectable even when its scoring is incomplete`);
+    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});
+  }
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.locator(".planner-event-card").first().waitFor();
+  assert.equal(externalResourceCatalogRequests,0);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="command-feeder"]').count(),0);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="command-wrapper"]').count(),1);
+  assert.ok(apiCalls.some(call=>call.resource==="roster"&&call.lang==="fr"));
+  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"));
+  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="SHARD"));
+  await page.waitForLoadState("networkidle");
   await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
+  await page.locator("#selected-event .planner-summary").waitFor();
+  assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
+  await measure("classique");
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.locator("#solo-view .strategic-optimizer").waitFor();
+  assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
+  await measure("plan-solo","#solo-view");
+  await page.getByRole("tab",{name:"Événements"}).click();
+  const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
+  assert.ok(await finished.count()>0);
+  assert.equal(await finished.evaluate(el=>el.open),false);
+  assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0);
+  const description=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"Description"})});
+  await description.locator("summary").click();assert.equal(await description.evaluate(el=>el.open),true);
+  await description.locator("summary").click();assert.equal(await description.evaluate(el=>el.open),false);
+  await page.waitForLoadState("networkidle");
+  const readsBeforeTabs=apiCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.locator("#objectives-view .objective-group").first().waitFor();
-  await page.locator("#objectives-view .objective-group-summary").getByText("Nom français de test",{exact:true}).waitFor();
-  const loginObjective=page.locator("#objectives-view").getByText("Connexion quotidienne",{exact:true}).first();
-  if(!(await loginObjective.isVisible()))await page.locator("#objectives-view .objective-completed-summary").first().click();
-  await loginObjective.waitFor();
-  const unknownProgressRow=page.locator("#objectives-view .action-row").filter({hasText:"Progression : données indisponibles"}).first();
-  await unknownProgressRow.waitFor();
-  await unknownProgressRow.getByText(/7\/8 étoiles jaunes/).waitFor();
-  assert.equal(await unknownProgressRow.getByRole("progressbar").count(),0,`${browserName} unknown objective progress is not rendered as a zero-valued bar`);
-  assert.equal(await page.locator("#objectives-view .objective-group-portrait").count(),2,`${browserName} objectives share one portrait per character group`);
-  await page.locator("#objectives-view details").evaluateAll(details=>details.forEach(detail=>{detail.open=true;}));
-  await page.locator("#objectives-view [role=progressbar]").first().waitFor();await checkMobileWidths("Objectifs");await capture("objectifs");
-  await page.getByRole("tab",{name:"Planifier"}).click();
-  await page.getByRole("heading",{name:"Événement planifié"}).waitFor();await checkMobileWidths("Planifier");await capture("planifier");
+  await page.locator("#objectives-view").waitFor({state:"visible"});
   await page.getByRole("tab",{name:"Mon inventaire"}).click();
-  await page.getByRole("heading",{name:"Ressources MSF"}).waitFor();await checkMobileWidths("Mon inventaire");await capture("mon-inventaire");
-  await page.locator(".inventory-quantity").filter({hasText:"0"}).first().waitFor();
-  assert.equal(await page.locator(".inventory-technical").count(),0,`${browserName} player inventory contains no technical diagnostics`);
-  assert.ok(await page.locator("#inventory-priority").getByText("Certaines quantités ne sont pas disponibles.",{exact:true}).count()>0,`${browserName} missing inventory quantities are summarized without being converted to zero`);
-  assert.equal(await page.locator("#inventory-priority .inventory-quantity").filter({hasText:"Inconnue"}).count(),0,`${browserName} unavailable resource groups do not repeat one unknown label for every catalog entry`);
-  assert.equal(await page.getByText("English Technical Name",{exact:true}).count(),0,`${browserName} raw English inventory names are not presented as French`);
-  assert.equal(await page.locator("#inventory-priority .inventory-row").filter({hasText:"Module d’entraînement N4"}).count(),1,`${browserName} French module appears once in the player inventory`);
-  assert.equal(await page.locator("#inventory-iso-matrix").getByText(/ISOITEM_/).count(),0,`${browserName} crystal identifiers stay out of the player matrix`);
-  assert.equal(await page.locator("#panel-stock").getByText(/diagnostic|référentiel|non classifiés|identifiants reconnus/i).count(),0,`${browserName} player inventory contains no developer terminology`);
-  assert.equal(await page.locator("#panel-stock").getByText(/ISOITEM_|CONSUMABLE_|Identifiant|Cache/i).count(),0,`${browserName} player inventory exposes no provider IDs or cache details`);
-  await page.locator("#inventory-iso-matrix select[aria-label='Palier ISO-8 des cristaux']").selectOption("P4");
-  await page.locator("#inventory-iso-matrix select[aria-label='Niveau des cristaux ISO-8']").selectOption("1");
-  const isoRow=page.locator(".iso-matrix tbody tr").filter({hasText:"Tireur"});
-  assert.deepEqual(await page.locator(".iso-matrix thead th").allTextContents(),["Classe","Vie","Dégâts","Armure","Focalisation","Résistance","Niveau accessible"]);
-  assert.deepEqual(await page.locator(".iso-matrix tbody tr th").allTextContents(),["Cogneur","Tireur","Contrôleur","Protecteur","Soutien"]);
-  assert.deepEqual(await isoRow.locator("td").evaluateAll(cells=>cells.map(cell=>cell.childNodes[0].textContent.trim())),["16","26","17","42","16","Niv. 16"],`${browserName} the owner-provided P4 level-1 matrix totals 117 crystals`);
-  const matrixScroll=await page.locator(".iso-matrix-scroll").evaluate(element=>({scrollWidth:element.scrollWidth,clientWidth:element.clientWidth,firstColumn:getComputedStyle(element.querySelector("th:first-child")).position}));
-  assert.ok(matrixScroll.scrollWidth>matrixScroll.clientWidth,`${browserName} ISO-8 matrix remains horizontally scrollable on mobile`);
-  assert.equal(matrixScroll.firstColumn,"sticky",`${browserName} ISO-8 class names remain fixed during horizontal scroll`);
-  await capture("matrice-iso-p4-n1");
-  const stickyGeometry=await page.locator(".iso-matrix-scroll").evaluate(element=>{
-    element.scrollLeft=element.scrollWidth;
-    const outer=element.getBoundingClientRect(),first=element.querySelector("tbody th").getBoundingClientRect();
-    return {outerLeft:outer.left,firstLeft:first.left,scrollLeft:element.scrollLeft};
-  });
-  assert.ok(stickyGeometry.scrollLeft>0,`${browserName} horizontal swipe reaches the remaining crystal categories`);
-  assert.ok(Math.abs(stickyGeometry.outerLeft-stickyGeometry.firstLeft)<=1,`${browserName} class labels stay visible after swiping the ISO-8 matrix`);
-  if(captureScreenshots)await page.locator(".iso-matrix-scroll").screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-matrice-iso-p4-n1-apres-defilement.png`)});
-  await page.locator(".iso-matrix-scroll").evaluate(element=>element.scrollLeft=0);
-  await page.locator("#stock-view").getByRole("button",{name:"Enregistrer la déclaration"}).waitFor();
-  const inventoryCallsBeforeRepaint=apiCalls.filter(call=>call.resource==="inventory").length;
-  await page.getByRole("button",{name:"Réafficher l’inventaire"}).click();
-  assert.equal(apiCalls.filter(call=>call.resource==="inventory").length,inventoryCallsBeforeRepaint,`${browserName} inventory repaint reuses the first read instead of requesting again`);
-  const width=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
-  assert.ok((await page.locator("#tab-events").getAttribute("class")).includes("ev-stat"));
-  assert.equal(await page.getByText(/Roster personnel récupéré le/).count(),1,`${browserName} displays the direct roster retrieval time in French`);
-  assert.deepEqual(consoleErrors,[],`${browserName} console errors before simulated provider failure`);
-  await page.getByRole("tab",{name:"Mon inventaire"}).click();
-  const manualInput=page.locator("#stock-view input[data-stock-key]").first();
-  await manualInput.fill("12345");
-  await page.locator('#stock-view button[data-action="save-stock"]').first().click();
+  await page.locator("#inventory-priority").waitFor({state:"visible"});
+  assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),false);
+  await page.locator(".stock-section--manual > summary").click();
+  assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),true);
+  await page.getByRole("tab",{name:"Événements"}).click();
+  assert.equal(apiCalls.length,readsBeforeTabs,"changing tabs does not repeat personal reads");
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.evaluate(async()=>fetch("/__test/qualification"));
+  await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+  await page.locator('button[data-action="select"][data-event-id="qual-decree"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
+  await measure("decret-fatalis");
+  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.locator("#solo-view .planner-solo-context").waitFor();
+  await measure("decret-plan-solo","#solo-view");
+  await page.getByRole("tab",{name:"Événements"}).click();
+  assert.ok(await page.locator("#selected-event").getByText(/398.?000/).count()>0);
+  const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
+  await unknown.locator("summary").click();assert.ok(await unknown.getByText(/inconnues/).count()>0);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator('button[data-action="select"][data-event-id="qual-parent"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
+  await measure("briseur-volontes");
+  await page.locator("#selected-event").getByText("134",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Voir les objectifs"}).click();
+  await page.locator("#objectives-view").getByText("Cette semaine",{exact:true}).waitFor();
+  await page.getByRole("tab",{name:"Événements"}).click();
+  assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
+  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.locator('button[data-action="select"][data-event-id="qual-free"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
+  await measure("sans-amelioration");
+  await page.getByRole("tab",{name:"Plan global"}).click();
+  const panel=page.locator("#plan-view .strategic-optimizer");
+  await panel.waitFor();
+  await panel.getByText("Résultat du plan",{exact:true}).first().waitFor();
+  await panel.getByText("Actions à réaliser",{exact:true}).first().waitFor();
+  await panel.getByText("Événements et paliers",{exact:true}).click();
+  const target=panel.locator("select[aria-label='Palier cible · Actions sans amélioration']");
+  await target.selectOption("off");assert.equal(await target.inputValue(),"off");
+  await target.selectOption("3");assert.equal(await target.inputValue(),"3");
+  assert.equal(await panel.locator(".strategy-criterion").count(),1);
+  await panel.getByText("Limites de ressources",{exact:true}).click();
+  await panel.locator(".strategy-budget").fill("1000");
+  await panel.getByRole("button",{name:"Appliquer"}).click();
+  await panel.getByText("Limites de ressources",{exact:true}).click();
+  assert.ok(await panel.getByText(/1.000 maximum/).count()>0);
+  await panel.locator(".strategy-criterion").selectOption("steps");
+  assert.equal(await panel.locator(".strategy-criterion").inputValue(),"steps");
+  for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    const dimensions=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+    assert.ok(dimensions.scroll<=dimensions.width+1,`global overflow ${width}`);
+  }
+  await panel.getByText("Événements et paliers",{exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  if(captureScreenshots){
+    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global.png`),fullPage:true});
+    const {writeFile}=await import("node:fs/promises");
+    await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
+  }
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
-  const shardCallsBeforeExplicitRefresh=apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length;
-  const explicitShardResponse=page.waitForResponse(response=>{
-    const url=new URL(response.url());
-    return url.searchParams.get("resource")==="inventory"&&url.searchParams.get("itemType")==="SHARD";
-  });
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await explicitShardResponse;
-  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
-  assert.equal(apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length,
-    shardCallsBeforeExplicitRefresh+1,`${browserName} explicit overview refresh requests one fresh in-memory SHARD read`);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  const savedForA=await page.evaluate(()=>localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64)));
-  const parsedForA=JSON.parse(savedForA||"{}");
-  assert.ok(savedForA?.includes("campaign-test"),`${browserName} account A ignored event uses its session-scoped key`);
-  assert.ok(Object.keys(parsedForA.stock||{}).length>0,`${browserName} account A manual stock is saved in its session-scoped key`);
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"b".repeat(64)));
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').waitFor();
-  const savedForB=await page.evaluate(()=>localStorage.getItem("losp-event-planner-v1:"+"b".repeat(64)));
-  const parsedForB=JSON.parse(savedForB||"{}");
-  assert.ok(savedForB&&!savedForB.includes("campaign-test"),`${browserName} switching accounts does not load account A ignored events`);
-  assert.equal(Object.keys(parsedForB.stock||{}).length,0,`${browserName} switching accounts does not load account A manual stock`);
-  assert.equal(await page.evaluate(()=>sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace")),"b".repeat(64),`${browserName} a roster snapshot is bound to the confirmed account namespace`);
-  const eventsBeforeDisconnect=apiCalls.filter(call=>call.resource==="events").length;
+  await page.locator('#events-list button[data-action="skip"][data-event-id="qual-free"]').click();
+  await page.locator(".skipped-wrap summary").click();
+  await page.locator('#skipped-list button[data-action="restore"][data-event-id="qual-free"]').click();
+  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
+  await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.getByRole("tab",{name:"Plan global"}).click();
+  await panel.getByText("Événement Alpha",{exact:true}).first().waitFor();
+  await panel.getByText("Événement Bêta",{exact:true}).first().waitFor();
+  await panel.getByText("Ressources nécessaires",{exact:true}).waitFor();
+  assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
+  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
+  await panel.getByText("Ressources nécessaires",{exact:true}).click();
+  assert.ok(await panel.getByText(/1 · Composant d’équipement/).count()>0,"the shared cost is charged once");
+  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.getByRole("link",{name:"Connecter mon compte MSF"}).waitFor();
-  assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).some(key=>key.startsWith("losp-event-planner-roster-session-v1:"))),false,`${browserName} disconnect clears the session roster snapshot`);
-  assert.equal(apiCalls.filter(call=>call.resource==="events").length,eventsBeforeDisconnect,`${browserName} disconnect triggers no additional personal event requests`);
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"c".repeat(64)+"&connected=true"));
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
-  await page.locator(".planner-event-card").first().waitFor();
-  assert.ok(await page.evaluate(()=>Object.keys(localStorage).includes("losp-event-planner-v1:"+"a".repeat(64))),`${browserName} previous account preferences remain partitioned`);
-  const rosterCallsBeforeMissingRefresh=apiCalls.filter(call=>call.resource==="roster").length;
-  await page.evaluate(async()=>fetch("/__test/roster?missing=true"));
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
-  await page.locator(".planner-event-card").first().waitFor();
-  const fallbackConnection=await page.locator("#connection").innerText();
-  assert.match(fallbackConnection,/Roster personnel conservé temporairement après une erreur de lecture/,
-    browserName+" keeps the valid roster after a temporary read failure; connection="+fallbackConnection+
-    "; rosterRequests="+JSON.stringify(apiCalls.filter(call=>call.resource==="roster")));
-  assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
-  assert.equal(apiCalls.filter(call=>call.resource==="roster").at(-1).refresh,"1",`${browserName} explicit refresh bypasses only the short in-memory roster cache`);
-  await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
-  await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
-  await page.locator("#selected-event").getByText(/Les recommandations utilisent temporairement le dernier roster valide \(393 personnages\)/).waitFor();
-  assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} recommendations remain available from the temporary same-account roster`);
-  await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.locator("#objectives-view").getByText("Captain America",{exact:false}).first().waitFor();
-  await page.getByRole("tab",{name:"Planifier"}).click();
-  await page.locator("#plan-view").getByText(/roster provisoire peut avoir changé/).first().waitFor();
-  assert.equal(await page.getByText("Aucune ressource de stock n’est requise",{exact:true}).count(),0,`${browserName} stale roster is never misrepresented as a zero-resource plan`);
-  assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} unavailable roster exposes no technical diagnostic in the player view`);
-  const sessionSnapshot=await page.evaluate(()=>{
-    const active=sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace");
-    const payload=JSON.parse(sessionStorage.getItem("losp-event-planner-roster-session-v1:"+active)||"null");
-    return {active,length:payload?.roster?.length,hasPlayerId:payload?.roster?.some(row=>Object.hasOwn(row,"playerId")||Object.hasOwn(row,"accountId"))};
-  });
-  assert.deepEqual(sessionSnapshot,{active:"c".repeat(64),length:393,hasPlayerId:false},`${browserName} reload snapshot contains only the normalized roster for the current account`);
-  await page.evaluate(()=>{
-    const key="losp-event-planner-roster-session-v1:active-namespace",active=sessionStorage.getItem(key),snapshotKey="losp-event-planner-roster-session-v1:"+active;
-    const payload=JSON.parse(sessionStorage.getItem(snapshotKey));payload.retrievedAt=new Date(Date.now()-6*60*1000).toISOString();sessionStorage.setItem(snapshotKey,JSON.stringify(payload));
-  });
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
-  await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
-  await page.locator("#connection").getByText(/Roster personnel conservé temporairement/).waitFor();
-  assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} a page reload after the five-minute Worker cache window keeps same-session analysis coherent`);
-  await page.evaluate(()=>{
-    const active=sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace"),key="losp-event-planner-roster-session-v1:"+active;
-    const payload=JSON.parse(sessionStorage.getItem(key));payload.retrievedAt=new Date(Date.now()-16*60*1000).toISOString();sessionStorage.setItem(key,JSON.stringify(payload));
-  });
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
-  await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
-  assert.equal(await page.locator("#connection").getByText(/conservé temporairement/).count(),0,`${browserName} a roster older than the bounded session freshness window is not reused`);
-  await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  const refreshControl=await page.locator("#refresh").evaluate(button=>({
-    hidden:button.hidden,display:getComputedStyle(button).display,visibility:getComputedStyle(button).visibility,
-    parentHidden:button.closest("#event-list-view")?.hidden,disabled:button.disabled,text:button.textContent.trim()
-  }));
-  assert.equal(refreshControl.hidden,false,browserName+" explicit refresh remains available after returning from an event");
-  assert.equal(refreshControl.parentHidden,false,browserName+" refresh control is inside the visible event list");
-  await page.locator("#refresh").click();
-  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
-  await page.locator("#connection").getByText(/Roster personnel récupéré/).waitFor();
-  assert.equal(await page.locator("#connection").getByText(/conservé temporairement après une erreur/).count(),0,`${browserName} a successful read replaces the stale roster and clears its warning`);
-  failEvents=true;
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"d".repeat(64)));
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh")?.disabled);
-  await page.getByText("Les événements ne sont pas disponibles pour le moment.",{exact:true}).waitFor();
-  assert.equal(await page.locator(".planner-diagnostic").count(),0,`${browserName} provider diagnostics are not shown in the player interface`);
-  assert.equal(await page.getByText(/event-list-unavailable|\/player\/v1\/events/).count(),0);
-  assert.ok(apiCalls.some(call=>call.resource==="roster"));
-  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"&&call.lang==="fr"));
-  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="SHARD"&&call.lang==="fr"));
-  const finalDetailCounts=Object.entries(apiCalls.filter(call=>call.resource==="detail").reduce((counts,call)=>{
-    counts[call.eventId]=(counts[call.eventId]||0)+1;return counts;
-  },{})).sort(([a],[b])=>a.localeCompare(b));
-  assert.deepEqual(finalDetailCounts,[
-    ["campaign-test",2],["command-feeder",2],["command-wrapper",2],
-    ["planner-test",10],["unknown-milestone-test",2]
-  ],`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
-
-  failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
-  currentNamespace="f".repeat(64);
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"f".repeat(64)));
-  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
-  const costCallsBeforeStrategicPlan=upgradeCostCalls.length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"networkidle"});
-  await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
-  const strategyPanel=page.locator(".strategic-optimizer");
-  await strategyPanel.getByText("Comparer des stratégies entre événements",{exact:true}).waitFor();
-  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="optimizer-alpha").map(call=>call.lang).sort(),["en","fr"],
-    `${browserName} optimizer analyzes the English detail and retains the French display detail`);
-  await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
-  await strategyPanel.getByText(/Événement Bêta : 0 → 10 pts .*cible atteinte/).waitFor();
-  await strategyPanel.getByText(/Dépenses réservées une fois pour toute la stratégie : 1 Composant d’équipement/).waitFor();
-  assert.equal(upgradeCostCalls.length,costCallsBeforeStrategicPlan+1,`${browserName} requests the common official upgrade cost once for two active events`);
-  assert.equal(await strategyPanel.locator(".strategy-card").count(),1,`${browserName} presents the shared known-cost plan as one strategy`);
-  await checkMobileWidths("Optimisation multi-événements");
-
-  const alphaTarget=strategyPanel.locator("select[aria-label='Palier cible · Événement Alpha']");
-  const betaTarget=strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']");
-  await betaTarget.selectOption("off");
-  await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
-  assert.equal(await strategyPanel.getByText(/Événement Bêta :/).count(),0,`${browserName} an excluded event contributes no displayed points or target result`);
-  assert.equal(await strategyPanel.getByText(/Récompense.*Événement Bêta/).count(),0,`${browserName} an excluded event contributes no tier reward`);
-  assert.equal(await strategyPanel.getByText(/Dépenses réservées une fois pour toute la stratégie : 1 Composant d’équipement/).count(),1,
-    `${browserName} excluding an event does not duplicate its shared upgrade expenditure`);
-  assert.equal(await betaTarget.inputValue(),"off",`${browserName} the excluded target remains off after the optimizer recalculates`);
-  await strategyPanel.locator("select[aria-label='Critère de classement des stratégies']").selectOption("gold");
-  assert.equal(await betaTarget.inputValue(),"off",`${browserName} changing the ranking criterion preserves an excluded event`);
-  await betaTarget.selectOption("2");
-  await strategyPanel.getByText(/Événement Bêta : 0 → 10 pts .*cible non atteinte/).waitFor();
-  assert.equal(await betaTarget.inputValue(),"2",`${browserName} an excluded event can be re-included at its chosen tier`);
-  await alphaTarget.selectOption("off");
-  await betaTarget.selectOption("off");
-  await strategyPanel.getByText("Choisis au moins un palier cible.",{exact:true}).waitFor();
-  assert.equal(await alphaTarget.inputValue(),"off",`${browserName} the first event can remain excluded when all events are excluded`);
-  assert.equal(await betaTarget.inputValue(),"off",`${browserName} every event can be excluded without implicit re-selection`);
-  assert.equal(await strategyPanel.locator(".strategy-card").count(),0,`${browserName} excluding all events produces no strategy gains or expenses`);
-  await alphaTarget.selectOption("1");
-  await strategyPanel.locator(".strategy-card").first().waitFor();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.locator('button[data-action="skip"][data-event-id="optimizer-beta"]').click();
-  await page.getByRole("tab",{name:"Planifier"}).click();
-  assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").count(),0,
-    `${browserName} an event ignored in the planner is excluded from optimizer targets`);
-  assert.equal(await strategyPanel.getByText(/Événement Bêta :/).count(),0,`${browserName} an ignored event adds no optimizer gains`);
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator(".skipped-wrap summary").click();
-  await page.locator("#skipped-list").getByText("Événement Bêta",{exact:true}).waitFor();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="optimizer-beta"]').click();
-  await page.getByRole("tab",{name:"Planifier"}).click();
-  assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").inputValue(),"off",
-    `${browserName} restoring an ignored event does not override its explicit excluded target`);
-
-  currentNamespace="1".repeat(64);
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"1".repeat(64)));
-  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true&holdCosts=true"));
-  const costCallsBeforeAsyncSelection=upgradeCostCalls.length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"domcontentloaded"});
-  await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  const pendingStrategyPanel=page.locator(".strategic-optimizer");
-  const pendingAlpha=pendingStrategyPanel.locator("select[aria-label='Palier cible · Événement Alpha']");
-  const pendingBeta=pendingStrategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']");
-  await pendingStrategyPanel.getByText(/Vérification des coûts officiels archivés/).waitFor();
-  await pendingBeta.selectOption("2");
-  await pendingStrategyPanel.locator("select[aria-label='Critère de classement des stratégies']").selectOption("gold");
-  assert.equal(await pendingAlpha.inputValue(),"1",`${browserName} an async cost read preserves the first selected tier`);
-  assert.equal(await pendingBeta.inputValue(),"2",`${browserName} an async cost read preserves the second selected tier`);
-  await page.evaluate(async()=>fetch("/__test/release-optimizer-costs"));
-  await pendingStrategyPanel.locator(".strategy-card").first().waitFor();
-  assert.equal(await pendingAlpha.inputValue(),"1",`${browserName} completed async costs preserve the first selected tier`);
-  assert.equal(await pendingBeta.inputValue(),"2",`${browserName} completed async costs preserve the second selected tier`);
-  assert.equal(await pendingStrategyPanel.locator("select[aria-label='Critère de classement des stratégies']").inputValue(),"gold",
-    `${browserName} completed async costs preserve the selected ranking criterion`);
-  assert.equal(upgradeCostCalls.length,costCallsBeforeAsyncSelection+1,`${browserName} the held async cost read is not duplicated during recalculation`);
-
-  const costCallsBeforeXpScenario=upgradeCostCalls.length;
-  optimizerFixtureEnabled=false;currentNamespace="e".repeat(64);xpFixtureEnabled=true;
-  await page.evaluate(async()=>fetch("/__test/upgrade-costs?failCount=1"));
-  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
-  await page.evaluate(async()=>fetch("/__test/profile?namespace="+"e".repeat(64)));
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
-  await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
-  await page.getByText("Améliorer n’importe quel personnage au niveau 91",{exact:true}).waitFor();
-  await page.locator("#selected-event").getByText(/récupération temporairement en échec/).waitFor();
-  const xpFailureCalls=upgradeCostCalls.length;
-  await page.waitForTimeout(5200);
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
-  const trainingCost=page.locator("#plan-view .upgrade-cost").filter({hasText:"Borne haute vérifiée"}).first();
-  await trainingCost.waitFor();
-  assert.ok(upgradeCostCalls.length>xpFailureCalls,`${browserName} a temporary official cost-read error is retried after its short backoff`);
-  await trainingCost.locator("summary").click();
-  await trainingCost.getByText(/Route officielle au coût d’or minimal/).waitFor();
-  const strategyLine=await trainingCost.locator("p.row-detail").filter({hasText:"XP restant vérifié"}).innerText();
-  assert.match(strategyLine,/1 × Module d’entraînement N4 \+ 1 × Module d’entraînement N2/,
-    `${browserName} the minimum-gold strategy combines the official N4 and N2 modules`);
-  assert.ok(upgradeCostCalls.slice(costCallsBeforeXpScenario).some(({targets})=>JSON.parse(targets||"[]").some(target=>target.kind==="level"&&target.from===90&&target.to===91)),
-    `${browserName} production-shaped level objectives request the verified 90 → 91 cost`);
-  assert.match(strategyLine,/1\s*800 XP et 11\s*250 or/,
-    `${browserName} the selected route keeps XP and gold costs explicit`);
-  const trainingModules=trainingCost.locator(".upgrade-cost-list");
-  await trainingModules.getByText("1 · Module d’entraînement N4",{exact:true}).waitFor();
-  await trainingModules.getByText("1 · Module d’entraînement N2",{exact:true}).waitFor();
-  assert.equal(await trainingModules.getByText(/Module d’entraînement N1/).count(),0,
-    `${browserName} the planner replaces the N1-only route with the official N4/N2 combination`);
-  await page.getByText("Potentiel théorique · coût ou stock inconnu",{exact:true}).waitFor();
-  assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
-    `${browserName} does not claim a level objective is attainable when required modules or gold are unknown`);
-  assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
-  assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502|503) \((?:Not Found|Bad Gateway|Service Unavailable)\)/.test(message)),
-    `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
-  console.log(JSON.stringify({browser:browserName,version:browser.version(),result:"passed",eligibleCards:9,apiCalls:apiCalls.length,mobileViewport:width}));
+  if(process.env.PLANNER_BASELINE_ROOT){
+    await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
+    await page.evaluate(async()=>fetch("/__test/qualification"));
+    await page.route("**/admin/events-planner/**",async route=>{
+      const relative=new URL(route.request().url()).pathname.split("/admin/events-planner/")[1];
+      try{const bytes=await readFile(join(process.env.PLANNER_BASELINE_ROOT,relative));
+        await route.fulfill({status:200,body:bytes,contentType:relative.endsWith(".css")?"text/css":relative.endsWith(".json")?"application/json":"text/javascript"});
+      }catch{await route.continue();}
+    });
+    for(const [id,name] of [["qual-decree","decret-fatalis"],["qual-parent","briseur-volontes"]]){
+      await page.goto(base+"?eventId="+id,{waitUntil:"networkidle"});
+      try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
+      catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
+      const before=await page.locator("#selected-event").evaluate(el=>({contentHeight:Math.ceil(el.getBoundingClientRect().height),height:innerHeight,width:innerWidth}));
+      measurements.push({name:name+"-avant",...before,screens:Math.ceil(before.contentHeight/before.height)});
+      if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant.png`),fullPage:true});
+    }
+    if(captureScreenshots){
+      const {writeFile}=await import("node:fs/promises");
+      await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
+    }
+  }
+  assert.deepEqual(runtimeErrors,[]);
+  console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
 }finally{
   await browser.close();

@@ -45,8 +45,8 @@ function candidateLevers(analyses){
     for(const lever of analysis.strategyLevers||analysis.levers||[]){
       const id=leverId(lever);
       if(!candidates.has(id))candidates.set(id,{id,lever:{...lever},characterId:String(lever.character?.id||""),
-        conflictKey:conflictId(lever),gains:{},unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
-      const candidate=candidates.get(id);
+        conflictKey:conflictId(lever),gains:{},eventIds:new Set(),unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
+      const candidate=candidates.get(id);candidate.eventIds.add(eventId);
       const direct=finiteInt(lever.uncappedPoints)||0;
       if(direct)candidate.gains[eventId]=(candidate.gains[eventId]||0)+direct;
       for(const action of lever.unlockedActions||[])candidate.unlocks.push(`${eventId}:${action.index}`);
@@ -75,6 +75,7 @@ function addPrerequisiteLevers(candidates,getCost){
       byId.set(id,synthetic);candidates.push(synthetic);
     }
     const prerequisite=byId.get(id);
+    prerequisite.eventIds ||= new Set();for(const eventId of candidate.eventIds||[])prerequisite.eventIds.add(eventId);
     if(!prerequisite.enables.includes(candidate.id))prerequisite.enables.push(candidate.id);
   }
   return candidates;
@@ -124,29 +125,83 @@ function costOptions(candidate,candidates){
     if(!dependency.available)return {id:variant.id,label:variantLabel,available:false,reason:dependency.reason};
     const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
     return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
+      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,events:[...(candidate.eventIds||[])]},
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
       enables:[...candidate.unlocks,...dependentOptions]};
   });
 }
 
-function sharedActionKey(action,eventId,group){
-  if(action.kind==="login")return "login:daily";
-  if(action.character?.id)return `fight:${action.character.id}:${action.mode||action.kind}`;
-  if(action.subject?.type==="trait")return `fight:trait:${action.subject.traitId}:${action.mode||action.kind}`;
-  if(action.subject?.type==="any")return `fight:any:${action.mode||action.kind}`;
-  return `event:${eventId}:${group.key}`;
+const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel"};
+const modeLabel=mode=>modeNames[mode]||"Combat";
+function actionModes(action){
+  const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
+    .filter(mode=>typeof mode==="string"&&mode!=="multi"&&mode!=="any");
+  return [...new Set(modes)].sort();
 }
-function sharedActionLabel(action,group){
-  if(action.kind==="login")return "Connexion quotidienne";
-  const modes={blitz:"Blitz",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Conquête"};
-  const subject=action.character?.name||group.character?.name||
-    (action.subject?.type==="trait"?"Combat de trait":action.subject?.type==="any"?"Combat avec un personnage admissible":"Action de combat");
-  const mode=modes[group.mode]||modes[action.mode]||"Combat";
-  return `${mode} · ${subject}`;
+function requirementsEmpty(action){return !Object.values(action.requirements||{}).some(value=>Number.isFinite(value)&&value>0);}
+
+// Chaque ligne est affectée à une seule équipe. Les modes doivent avoir une
+// intersection explicite. Les traits exigent une équipe complète dans le modèle
+// source et restent séparés des personnages nommés.
+function sharedCombatGroups(rows){
+  const groups=[];
+  const ordered=[...rows].sort((a,b)=>{
+    const rank=row=>row.action.kind==="login"?0:row.action.character?.id?1:row.action.subject?.type==="trait"?2:3;
+    return rank(a)-rank(b)||a.eventId.localeCompare(b.eventId)||a.action.index-b.action.index;
+  });
+  for(const row of ordered){
+    const action=row.action,modes=actionModes(action),character=action.character?.id||null;
+    const named=action.subject?.type==="characters"?(action.subject.characters||[]):character?[action.character]:[];
+    const trait=action.subject?.type==="trait"?action.subject.traitId:null;
+    const login=action.kind==="login";
+    const fight=["fight","mode"].includes(action.kind);
+    const any=fight&&!character&&!trait&&(action.subject?.type==="any"||action.kind==="mode")&&requirementsEmpty(action);
+    const canJoin=group=>{
+      if(login||group.login)return login&&group.login;
+      if(!fight||!group.fight)return false;
+      if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
+      if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
+        Boolean(action.subject?.team)===group.team&&
+        JSON.stringify(action.requirements||{})===group.requirements);
+      if(any)return true;
+      if(!named.length)return false;
+      if(named.every(person=>group.characters.has(person.id)))return true;
+      // Un combat à plusieurs personnages est possible avec cinq places.
+      // Les prérequis encore bloqués restent séparés entre personnages.
+      return new Set([...group.characters.keys(),...named.map(person=>person.id)]).size<=5&&!row.requiresAny.length&&!group.blocked;
+    };
+    let group=groups.find(canJoin);
+    if(!group){
+      group={login,fight,modes,trait,team:Boolean(action.subject?.team),
+        requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
+      groups.push(group);
+    }else if(modes.length){
+      group.modes=group.modes.length?group.modes.filter(mode=>modes.includes(mode)):modes;
+    }
+    for(const person of named)group.characters.set(person.id,person);
+    group.blocked ||= row.requiresAny.length>0;
+    group.rows.push(row);
+  }
+  return groups;
+}
+function combatOption(group,index){
+  const characters=[...group.characters.values()];
+  const mode=group.modes[0]||null;
+  const subject=characters.map(character=>character.name||character.id).join(" + ")||
+    (group.trait?"Équipe de trait":"Personnage admissible");
+  const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
+  return {id:`action:${group.login?"login":index}`,label,kind:"action",
+    maxUses:Math.max(...group.rows.map(row=>row.available)),
+    presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
+      events:[...new Set(group.rows.map(row=>row.eventId))]},
+    gainRows:group.rows.map(row=>({eventId:row.eventId,pointsPerUse:row.action.pointsPerAction,
+      capPoints:row.action.phasePoints??Math.min(row.action.remaining,row.available*row.action.pointsPerAction),
+      ...(Number.isSafeInteger(row.action.phasePoints)?{requiredUses:Math.ceil(row.action.remaining/row.action.pointsPerAction),completionPoints:row.action.phasePoints}:{}),
+      requiresAny:row.requiresAny}))};
 }
 
 function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps){
-  const actionsByKey=new Map(),spends=new Map(),unlocks=new Map();
+  const combatRows=[],spends=new Map(),unlocks=new Map();
   for(const candidate of candidates)for(const key of candidate.unlocks){
     if(!unlocks.has(key))unlocks.set(key,[]);
     unlocks.get(key).push(...(candidate.availableOptionIds||[]));
@@ -157,7 +212,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       for(const action of (group.actions||[]).map(index=>actions.get(index)).filter(Boolean)){
         if(!["doable","blocked"].includes(action.status)||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
         const remaining=finiteInt(action.remaining);
-        if(remaining===null||remaining<=0)continue;
+        if(remaining===null||remaining<=0||action.phasePoints===null||action.phasePoints===0)continue;
         let requiresAny=[];
         if(action.status==="blocked"){
           const optionsForAction=unlocks.get(`${eventId}:${action.index}`)||[];
@@ -168,14 +223,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
           finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
         if(available<=0)continue;
         available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
-        const key=sharedActionKey(action,eventId,group);
-        if(!actionsByKey.has(key))actionsByKey.set(key,{id:`action:${key}`,label:sharedActionLabel(action,group),
-          kind:"action",maxUses:0,gainRows:[],lineKeys:new Set()});
-        const option=actionsByKey.get(key),lineKey=`${eventId}:${action.index}`;
-        if(option.lineKeys.has(lineKey))continue;
-        option.lineKeys.add(lineKey);option.maxUses=Math.max(option.maxUses,available);
-        option.gainRows.push({eventId,pointsPerUse:action.pointsPerAction,
-          capPoints:Math.min(remaining,available*action.pointsPerAction),requiresAny});
+        combatRows.push({eventId,action,available,requiresAny});
       }
     }
     for(const action of analysis.actions||[]){
@@ -201,10 +249,10 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       if(bucket.lineKeys.has(lineKey))continue;
       bucket.lineKeys.add(lineKey);bucket.uncapped=true;
       bucket.lines.push({eventId,pointsPerUse:source.pointsPerUnit,
-        capPoints:targetGaps[eventId]*source.pointsPerUnit,requiresAny:[]});
+        capPoints:targetGaps[eventId]+source.pointsPerUnit-1,requiresAny:[]});
     }
   }
-  const options=[...actionsByKey.values()].filter(option=>option.maxUses>0).map(({lineKeys,...option})=>option);
+  const options=sharedCombatGroups(combatRows).map(combatOption);
   for(const [itemId,bucket] of spends){
     const stock=stockFor(itemId);
     if(!stock||!Number.isSafeInteger(stock.quantity)||stock.quantity<0){options.push({id:`spend:${itemId}`,
@@ -224,7 +272,13 @@ export function missingStrategicPrerequisiteLevers(analyses,getCost){
 }
 
 export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
-  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null}={}){
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true}={}){
+  const originalStock=stockFor;
+  stockFor=(id,kind)=>{
+    const value=originalStock(id,kind),budget=finiteInt(budgets[id]);
+    if(!value||finiteInt(value.quantity)===null)return null;
+    return {...value,quantity:budget===null?value.quantity:Math.min(value.quantity,budget)};
+  };
   const valid=(Array.isArray(analyses)?analyses:[]).filter(analysis=>analysis?.supported&&
     ["available","estimated"].includes(analysis.event?.progressState)&&Number.isSafeInteger(analysis.event?.points)&&
     Number.isFinite(analysis.event?.endTime)&&analysis.event.endTime>now);
@@ -252,7 +306,9 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     const goal=event.tiers.find(tier=>tier.tier===maxTier)?.goal??event.tiers[0]?.goal??event.currentPoints;
     return [event.id,Math.max(1,goal-event.currentPoints)];
   }));
-  options.push(...groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps));
+  const actionOptions=groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps);
+  unknownStock+=actionOptions.filter(option=>option.available===false&&option.reason==="unknown-stock").length;
+  options.push(...actionOptions);
   const optionResourceIds=new Set(options.flatMap(option=>[...(option.costs||[]),...(option.costsPerUse||[])].map(item=>item.resource)));
   const relevantResourceMeta=Object.fromEntries([...optionResourceIds].filter(id=>resourceMeta[id]).map(id=>[id,resourceMeta[id]]));
   const stock={};
@@ -268,7 +324,72 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   }
   const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
     maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
+  // Unknown stock is explored separately, using a search ceiling only. It never
+  // becomes a confirmed quantity or a known budget.
+  if(includeConditional&&unknownStock){
+    const ceiling=1_000_000_000_000;
+    const conditionalStock=(id,kind)=>{
+      const known=stockFor(id,kind);
+      if(known)return known;
+      const budget=finiteInt(budgets[id]);
+      return {quantity:budget===null?ceiling:Math.min(ceiling,budget)};
+    };
+    const conditional=buildStrategicOptimization({analyses:included,targets,now,getCost,
+      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets:{},includeConditional:false});
+    result.conditionalStrategies=(conditional.strategies||[]).filter(strategy=>
+      strategy.costs.some(item=>!stockFor(item.resource))).map(strategy=>({...strategy,
+        missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));
+    result.conditionalOptions=conditional.options||[];
+  }else result.conditionalStrategies=[];
+  // Phase rewards for unknown counters can only be shown as an upper-bound
+  // scenario. No unknown counter is converted into a confirmed zero.
+  if(includeConditional){
+    let unknownProgress=false;
+    const conditionalAnalyses=included.map(analysis=>({...analysis,actions:(analysis.actions||[]).map(action=>{
+      if(!Number.isSafeInteger(action.phasePoints)||action.phasePoints<=0||action.status!=="unknown"||
+        action.reason||!Number.isSafeInteger(action.cap)||action.cap<=0||
+        !Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0||
+        !["fight","mode","login"].includes(action.kind))return action;
+      if(action.kind==="login"&&!(action.loginResetWindows>0))return action;
+      unknownProgress=true;
+      const uses=Math.ceil(action.cap/action.pointsPerAction);
+      return {...action,status:"doable",remaining:action.cap,progress:null,assumedUnknownProgress:true,
+        fightsLeft:uses,remainingActions:uses,doablePoints:action.cap};
+    })}));
+    if(unknownProgress){
+      const possible=buildStrategicOptimization({analyses:conditionalAnalyses,targets,now,getCost,
+        stockFor:originalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets,includeConditional:false});
+      const conditionalIds=new Set((possible.options||[]).filter(option=>option.presentation?.conditionalProgress).map(option=>option.id));
+      const confirmed=result.strategies?.[0];
+      const improves=strategy=>strategy.events.some(event=>{
+        const previous=confirmed?.events.find(row=>row.id===event.id);
+        const goal=events.find(row=>row.id===event.id)?.tiers.find(tier=>tier.tier===Number(targets[event.id]))?.goal;
+        return Number.isSafeInteger(goal)&&Math.min(event.pointsAfter,goal)>Math.min(previous?.pointsAfter??event.currentPoints,goal);
+      });
+      result.unknownProgressStrategies=(possible.strategies||[]).filter(strategy=>
+        strategy.selected.some(choice=>conditionalIds.has(choice.id))&&improves(strategy)).slice(0,3);
+      result.unknownProgressOptions=possible.options||[];
+    }
+  }
   result.options=options;
   result.unknown={cost:unknownCost,stock:unknownStock,prerequisite:unknownPrerequisite,insufficientStock,upperBoundShortfall};
   return result;
+}
+
+// Résumé local des actions sans amélioration, selon les mêmes groupes que le plan global.
+export function summarizePlayableActions(analysis){
+  const eventId=String(analysis?.event?.id||"");
+  const rows=(analysis?.actions||[]).filter(action=>action.status==="doable"&&(!Object.hasOwn(action,"phasePoints")||Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0)&&
+    Number.isSafeInteger(action.remaining)&&action.remaining>0&&Number.isSafeInteger(action.pointsPerAction)&&action.pointsPerAction>0)
+    .map(action=>({eventId,action,requiresAny:[],available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
+      action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction))}))
+    .filter(row=>row.available>0);
+  return sharedCombatGroups(rows).map(group=>{
+    const uses=Math.max(...group.rows.map(row=>row.available));
+    const points=group.rows.reduce((sum,row)=>sum+(Number.isSafeInteger(row.action.phasePoints)
+      ? (uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
+      : Math.min(row.action.remaining,uses*row.action.pointsPerAction)),0);
+    return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
+      trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),rows:group.rows.map(row=>row.action)};
+  }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
 }

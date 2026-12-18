@@ -135,3 +135,31 @@ test("expired events and their actions are excluded before combinations are sear
   assert.equal(result.status,"unavailable");
   assert.equal(result.strategies.length,0);
 });
+
+test("compatible named characters and generic fights share one squad and mode",()=>{
+  const a=event("alpha"),b=event("beta"),c=event("gamma");
+  const fight=(id,character,modes)=>({index:0,kind:"fight",mode:modes.length>1?"multi":modes[0],modes,
+    status:"doable",pointsPerAction:10,remaining:30,fightsLeft:3,character,
+    subject:{type:character?"character":"any"},requirements:{}});
+  a.actions=[fight(0,character,["blitz","war"])];
+  b.actions=[fight(0,{id:"B",name:"B"},["blitz"])];
+  c.actions=[fight(0,null,["blitz"])];
+  for(const row of [a,b,c])row.groups=[{key:row.id,actions:[0]}];
+  const result=buildStrategicOptimization({analyses:[a,b,c],targets:{alpha:1,beta:1,gamma:1},now});
+  const actions=result.options.filter(option=>option.kind==="action");
+  assert.equal(actions.length,1);
+  assert.equal(actions[0].presentation.mode,"blitz");
+  assert.deepEqual(actions[0].presentation.characters.map(item=>item.id),["CaptainAmerica","B"]);
+  assert.equal(result.strategies[0].events.filter(item=>item.targetReached).length,3);
+});
+
+test("incompatible modes and unverified trait squads are kept separate",()=>{
+  const a=event("alpha"),b=event("beta"),c=event("gamma");
+  const base={index:0,kind:"fight",status:"doable",pointsPerAction:10,remaining:10,fightsLeft:1};
+  a.actions=[{...base,mode:"blitz",character,subject:{type:"character"}}];
+  b.actions=[{...base,mode:"war",character,subject:{type:"character"}}];
+  c.actions=[{...base,mode:"blitz",subject:{type:"trait",traitId:"Hero",team:true}}];
+  for(const row of [a,b,c])row.groups=[{key:row.id,actions:[0]}];
+  const result=buildStrategicOptimization({analyses:[a,b,c],targets:{alpha:1,beta:1,gamma:1},now});
+  assert.equal(result.options.filter(option=>option.kind==="action").length,3);
+});
