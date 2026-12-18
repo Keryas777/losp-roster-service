@@ -237,7 +237,7 @@ async function ensureUpgradeCosts(levers){
 }
 function upgradeMaterialName(itemId,kind="gearTier"){
   const official=state.itemReferences.get(itemId);
-  if(official?.name)return official.name;
+  if(official?.name&&official.language==="fr")return official.name;
   const known=inventoryItemName({item:{id:itemId}},itemId);
   if(known!=="Ressource à identifier")return known;
   if(/^SHARD_[A-Z0-9:_-]+$/.test(itemId)){
