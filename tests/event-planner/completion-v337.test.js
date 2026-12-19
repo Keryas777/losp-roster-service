@@ -98,3 +98,63 @@ test("unknown roster attributes stay unknown instead of becoming zero or blocked
   assert.equal(result.actions[0].status,"unknown");
   assert.equal(result.actions[0].reason.code,"statUnavailable");
 });
+
+test("Fatalis reference target combines upgrades and cores without crediting unrelated combat points",()=>{
+  const now=1_900_000_000;
+  const e=event([row("Daily Login",24000,12000,1500)],[
+    {description:"Upgrade any character to Gear Tier 21",points:75000},
+    {description:"Upgrade any character Level to 100",points:10000},
+    {description:"Spend Power Cores",points:20}
+  ]);
+  e.endTime=now+8*86400;
+  const chars=[{id:"A",nameEn:"Alpha",traits:[]},{id:"B",nameEn:"Beta",traits:[]}];
+  const r=[{id:"A",level:110,gearTier:20},{id:"B",level:99,gearTier:21}];
+  const analysis=analyzeMilestoneEvent({eventEn:e,eventFr:e,characters:chars,roster:r,now,timeZone:"UTC"});
+  const result=buildStrategicOptimization({analyses:[analysis],targets:{test:61},now,
+    getCost:l=>({status:"known",costQuality:"exact",prerequisite:{status:"met"},
+      costs:l.kind==="gearTier"?[{itemId:"SC",quantity:6000000},{itemId:"MAT",quantity:13}]:
+        [{itemId:"SC",quantity:1575000}]}),
+    stockFor:id=>({quantity:({SC:10000000,MAT:13,HC:100})[id]??0}),
+    resourceFor:key=>key==="CORE"?{itemId:"HC",label:"Noyaux"}:null});
+  const plan=result.strategies[0];
+  assert.ok(plan);
+  assert.equal(plan.events[0].targetReached,true);
+  assert.equal(plan.events[0].pointsAfter,1000000);
+  assert.equal(plan.costs.find(c=>c.resource==="HC").quantity,100);
+  assert.equal(plan.costs.find(c=>c.resource==="MAT").quantity,13);
+});
+
+test("prerequisite level thresholds are cumulative and never counted twice",()=>{
+  const e=event([],[
+    {description:"Upgrade any character Level to 100",points:10000},
+    {description:"Upgrade any character Level to 105",points:20000},
+    {description:"Upgrade any character to Gear Tier 21",points:75000}
+  ]);
+  const analysis=analyzeMilestoneEvent({eventEn:e,eventFr:e,characters:[{id:"A",nameEn:"Alpha",traits:[]}],
+    roster:[{id:"A",level:99,gearTier:20}],now:1_900_000_000});
+  const result=buildStrategicOptimization({analyses:[analysis],targets:{test:61},now:1_900_000_000,
+    getCost:l=>({status:"known",costQuality:"exact",costs:[],prerequisite:l.kind==="gearTier"?
+      {status:"unmet",currentCharacterLevel:99,characterLevel:108}:{status:"met"}}),
+    stockFor:()=>({quantity:100})});
+  const prerequisite=result.options.find(option=>option.id.includes("|level||99|108"));
+  assert.equal(prerequisite.gains.test,30000);
+});
+
+test("partial ISO class costs can be explored only as a conditional plan",()=>{
+  const e=event([], [{description:"Upgrade any character to T4 Level 3 Iso-8",points:75000}]);
+  const analysis=analyzeMilestoneEvent({eventEn:e,eventFr:e,characters:[{id:"A",nameEn:"Alpha",traits:[]}],
+    roster:[{id:"A",iso8:{active:"raider",raider:10}}],now:1_900_000_000});
+  const args={analyses:[analysis],targets:{test:61},now:1_900_000_000,
+    getCost:()=>({status:"known",costScope:"combat-class-only",costs:[{itemId:"ION",quantity:10}]}),
+    stockFor:()=>({quantity:100})};
+  const result=buildStrategicOptimization(args);
+  assert.equal(result.strategies.length,0);
+  assert.equal(result.partialCostStrategies.length,1);
+  assert.equal(result.partialCostStrategies[0].incompleteCosts[0].kind,"iso");
+  assert.equal(buildStrategicOptimization({...args,budgets:{ION:5}}).partialCostStrategies.length,0);
+});
+
+test("unresolved traits remain distinct from unidentified characters",()=>{
+  const result=analyze(event([row("Play Blitz with Acolyte of Doom characters",10,0)]));
+  assert.equal(result.unparsed[0].reason,"unknownTrait");
+});

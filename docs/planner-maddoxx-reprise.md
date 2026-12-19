@@ -96,5 +96,14 @@ Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualificat
 - Le regroupement pouvait afficher le compteur d’une ligne terminée avec l’état d’une autre ligne inconnue. L’analyse vérifiait aussi le sujet avant certains compteurs saturés. La nouvelle règle clôt chaque compteur plafonné fiable avant toute vérification de sujet, de roster ou de coût. Les groupes choisissent désormais une ligne représentative de leur état actif.
 - Les objectifs terminés sont retirés des actions et projections futures. Les données de statistiques absentes restent inconnues. Les traits non résolus disposent d’un état distinct.
 - La fiche utilise une synthèse unique, un accès immédiat au plan, des sections repliées et des listes compactes. Les détails sont construits à l’ouverture. La présélection répartit les candidats par type et mesure l’écart après les actions gratuites.
-- Tests ciblés locaux à cette étape, 191 réussites. Les huit compteurs observés sont reproduits dans `tests/event-planner/completion-v337.test.js`. Les sources officielles archivées consultées ne donnent pas de correspondance confirmée pour le trait Acolyte de Fatalis.
+- Tests ciblés locaux à cette étape, 191 tests réussis. Les huit compteurs observés sont reproduits dans `tests/event-planner/completion-v337.test.js`. Les sources officielles archivées consultées ne donnent pas de correspondance confirmée pour le trait Acolyte de Fatalis.
 - Qualification navigateur représentative, comparaison des tests généraux et publication contrôlée restent à effectuer. Le déploiement actif vérifié au démarrage est V345. Prochaine action, mesurer les pages complètes avec les nouveaux scénarios puis publier le correctif qualifié.
+
+## Qualification structurelle intermédiaire
+
+- Correctif de départ publié sur la branche de travail `0fa5cb2af02f716c3ca7388199a443a7a182d4f8`, arbre vérifié `de51c1eca8118bd33dfdbe753227ec93f93c27cc`.
+- Les scénarios navigateur utilisent 394 personnages, 75 paliers, huit compteurs terminés, sept sources, trois séries du poste et des stocks de qualification. Les données de compte et les coûts de qualification sont simulés.
+- Chromium et WebKit passent à 320, 360, 390 et 430 px. La mesure inclut navigation et pied de page. Les captures comparent le main antérieur avec la nouvelle fiche. Sur Chromium 390 × 844, page Décret 6 258 → 945 px, Briseur 4 068 → 844 px minimum de viewport. Les sections volontairement ouvertes sont exclues.
+- La recherche inclut les coûts ISO partiels dans un scénario conditionnel séparé, avec avertissement sur les cristaux, la matrice et les prérequis. Les seuils de niveau cumulés ne sont comptés qu’une fois.
+- Tests ciblés 195 réussis. Comparaison générale avec main initial `78383cd`, 1 137/1 142 contre 1 115/1 120. Les cinq échecs de collecte différentielle sont identiques. La nouvelle tête main `6946697` contient la fusion #274 du calendrier, à intégrer avant publication.
+- Prochaine action, intégrer le main courant, relancer les qualifications, publier le SHA exact par le workflow contrôlé et vérifier Cloudflare.

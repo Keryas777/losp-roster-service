@@ -3,7 +3,7 @@ import * as msfEventLibrary from './index.js';
 const DAY_SECONDS = 24 * 3600;
 const MAX_LEVERS = 3;
 const MAX_PLAYER_LEVEL = 110;   // niveau de joueur maximal du jeu : plafond du niveau des personnages
-const TRAIT_SQUAD_SIZE = 5;     // hypothèse trait-fight-full-squad : un combat de trait demande 5 personnages du trait
+const TRAIT_SQUAD_SIZE = 5;     // Taille maximale d'une équipe de combat.
 // ISO : niveau de classe continu (iso8[iso8.active]), 5 niveaux par palier ISO. Confirmé sur un roster réel :
 // P3 niv. 4 = raider 14 (hypothèse iso-levels-per-tier).
 const ISO_LEVELS_PER_TIER = 5;
@@ -252,10 +252,17 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             } else {
                 subject = { type: 'trait', traitId: resolved.traitId, team: resolved.team };
                 assumptions.push(HYPOTHESES.traitFightFullSquad);
-                const have = [...rosterById.values()].filter((rosterEntry) => (charactersById.get(rosterEntry.id)?.traits || []).includes(resolved.traitId)
-                    && !unmetRequirement(rosterEntry, parsed.requirements)).length;
+                const entries=[...rosterById.values()];
+                const have=entries.filter(entry=>(charactersById.get(entry.id)?.traits||[]).includes(resolved.traitId)
+                    && !unmetRequirement(entry,parsed.requirements)).length;
+                const incomplete=entries.some(entry=>{
+                    const character=charactersById.get(entry.id);
+                    return !character||character.traitsKnown===false||!Array.isArray(character.traits);
+                });
                 if (!rosterKnown) unmet = { code: 'rosterUnavailable' };
-                else if (have < TRAIT_SQUAD_SIZE) unmet = { code: 'traitShort', have, need: TRAIT_SQUAD_SIZE, traitId: resolved.traitId };
+                else if (incomplete || resolved.team || (have>0&&have<TRAIT_SQUAD_SIZE))
+                    unmet={code:'traitDataUnavailable',have,traitId:resolved.traitId};
+                else if (!have) unmet={code:'traitShort',have,traitId:resolved.traitId};
             }
         } else if (parsed.kind === 'external') {
             unmet = { code: 'external', detail: parsed.reasonCode };
@@ -425,6 +432,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     // Dépenses sans plafond : affichées avec les ressources, jamais additionnées (pas de plafond)
     const uncappedResources = uncapped.filter((method) => ['spend', 'spendEnergy'].includes(method.parsed.kind))
         .map(({ index, label, labelEn, points: pointsPerUnit, parsed }) => ({ index, label, labelEn, pointsPerUnit, ...resourceFields(parsed.resource) }));
+    const upgradeSources = uncapped.filter(method => method.parsed.kind === 'upgrade')
+        .map(({ index, parsed, points:pointsPerAction }) => ({ index, ...parsed, pointsPerAction }));
     // Hors roster : achats, orbes, battle pass, gains, sous-événements, et formes liées au roster sans plafond (rares)
     const offRoster = uncapped.filter((method) => !['unknown', 'upgrade', 'spend', 'spendEnergy'].includes(method.parsed.kind))
         .map(({ label, points: methodPoints }) => ({ label, points: methodPoints }));
@@ -449,6 +458,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         strategyLevers,
         strategyCandidateOverflow: 0,
         uncappedResources,
+        upgradeSources,
         offRoster,
         unparsed,
         loginResetTimeZone: eventLoginActions ? timeZone : null

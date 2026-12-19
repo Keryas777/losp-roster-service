@@ -67,9 +67,11 @@ function addPrerequisiteLevers(candidates,getCost){
     const id=leverId(lever);
     if(!byId.has(id)){
       const gains={};
+      // Level candidates start from the same current level and already
+      // include every crossed threshold. Their gains are cumulative.
       for(const level of candidates.filter(item=>item.characterId===candidate.characterId&&item.kind==="level"&&
         item.lever.from===current&&item.lever.to<=required))for(const [eventId,points] of Object.entries(level.gains))
-          gains[eventId]=(gains[eventId]||0)+points;
+          gains[eventId]=Math.max(gains[eventId]||0,points);
       const synthetic={id,lever,characterId:candidate.characterId,conflictKey:conflictId(lever),gains,unlocks:[],
         enables:[],kind:"level",cost:null,costVariants:null,availableOptionIds:[],available:true,synthetic:true};
       byId.set(id,synthetic);candidates.push(synthetic);
@@ -341,6 +343,31 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
         missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));
     result.conditionalOptions=conditional.options||[];
   }else result.conditionalStrategies=[];
+  // The official class table covers ions only. Explore it separately as a
+  // lower-bound scenario, keeping crystals, matrix and prerequisites unknown.
+  const partialIso=new Map(candidates.filter(candidate=>{
+    const cost=candidate.kind==="iso"?getCost(candidate.lever):null;
+    return cost?.status==="known"&&cost.costScope==="combat-class-only"&&Array.isArray(cost.costs);
+  }).map(candidate=>[candidate.id,candidate]));
+  if(includeConditional&&partialIso.size){
+    const partialGetCost=lever=>{
+      const cost=getCost(lever);
+      return lever.kind==="iso"&&cost?.status==="known"&&cost.costScope==="combat-class-only"
+        ?{...cost,costScope:"complete-iso-upgrade",costQuality:"exact",prerequisite:null}:cost;
+    };
+    const assumedStock=(id,kind)=>{
+      const known=stockFor(id,kind);
+      const budget=finiteInt(budgets[id]);
+      return known||{quantity:budget===null?1_000_000_000_000:budget};
+    };
+    const possible=buildStrategicOptimization({analyses:included,targets,now,getCost:partialGetCost,
+      stockFor:assumedStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets:{},includeConditional:false});
+    result.partialCostStrategies=(possible.strategies||[]).filter(strategy=>
+      strategy.selected.some(choice=>partialIso.has(choice.id))).map(strategy=>({...strategy,
+        incompleteCosts:strategy.selected.filter(choice=>partialIso.has(choice.id)).map(choice=>partialIso.get(choice.id).lever),
+        missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));
+    result.partialCostOptions=possible.options||[];
+  }else result.partialCostStrategies=[];
   // Phase rewards for unknown counters can only be shown as an upper-bound
   // scenario. No unknown counter is converted into a confirmed zero.
   if(includeConditional){

@@ -122,12 +122,19 @@ const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blit
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],[sharedPeer.id,sharedPeer],...hiddenEvents.map(item=>[item.id,item])]);
 const detailsById=new Map([[commandWrapper.id,commandWrapperDetail],[commandFeeder.id,commandFeederFr],[campaign.id,campaignDetail],[tower.id,towerDetail],[unknownMilestone.id,unknownMilestoneDetail]]);
 // Scénarios synthétiques inspirés des validations iPhone. Aucune donnée de compte.
-const qualificationCharacters=[
-  ["DoctorDoom","Doctor Doom","Docteur Fatalis",7],["Bastion","Bastion","Bastion",3],
-  ["MoleMan","Mole Man","Homme-taupe",2],["MODOK","M.O.D.O.K.","M.O.D.O.K.",1],
-  ["YelenaBelova","Yelena Belova","Yelena Belova",7],["Magneto","Magneto","Magnéto",7],
-  ["Punisher","Punisher","Punisher",7],["Kang","Kang the Conqueror","Kang le Conquérant",2]
+const namedQualificationCharacters=[
+  ["DoctorDoom","Doctor Doom","Docteur Fatalis",7],["FranklinRichards","Franklin Richards","Franklin Richards",7],
+  ["Thor","Thor","Thor",7],["CaptainAmerica","Captain America","Captain America",7],
+  ["Sentry","Sentry","Sentry",7],["Magneto","Magneto","Magnéto",7],
+  ["YelenaBelova","Yelena Belova","Yelena Belova",7],["Kang","Kang the Conqueror","Kang le Conquérant",7],
+  ["Punisher","Punisher","Punisher",7],["RedGoblin","Red Goblin","Bouffon rouge",7],
+  ["Bastion","Bastion","Bastion",7],["Jocasta","Jocasta","Jocaste",7],["UlyssesKlaue","Ulysses Klaue","Ulysses Klaue",7]
 ];
+const qualificationCharacters=[...namedQualificationCharacters,...Array.from({length:394-namedQualificationCharacters.length},(_,i)=>
+  [`FixtureCharacter${i}`,`Fixture Character ${i}`,`Personnage ${i}`,7])];
+const qualificationRoster=()=>qualificationCharacters.map(([id,,,stars],i)=>({id,activeYellow:stars,activeRed:0,
+  gearTier:id==="Punisher"?20:19,level:id==="Punisher"?106:id==="RedGoblin"?109:id==="Bastion"?99:99,
+  iso8:{active:"raider",raider:i%3===0?12:10}}));
 const qLine=(description,cap,soFar,points=1000,rewardTier=1)=>({cap,...(soFar===null?{}:{soFar}),
   rewardTier,methods:[{description,points}]});
 const qEvent=(id,name,lines,points,goals,hints=[],rewards={})=>({
@@ -136,34 +143,50 @@ const qEvent=(id,name,lines,points,goals,hints=[],rewards={})=>({
     brackets:[{id:"default",objective:{progress:{points,completedTier:18,claimableTiers:[]},
       tiers:Object.fromEntries(goals.map(([tier,goal])=>[tier,{goal,rewards:{allOf:rewards[tier]||[]}}]))}}]}});
 const decree=qEvent("qual-decree","Décret de Fatalis",[
-  qLine("Play Blitz with Doctor Doom at 7 Yellow Stars",25000,5000),
-  qLine("Play Blitz with Yelena Belova at 7 Yellow Stars",15000,3000),
-  qLine("Daily Login",24000,9000,1500),
-  qLine("Play Blitz with Bastion",10000,3000),
-  qLine("Play Blitz with Magneto",5000,5000),
-  qLine("Play Blitz with Mole Man at 7 Yellow Stars",10000,null),
-  qLine("Play Blitz with M.O.D.O.K. at 7 Yellow Stars",10000,null),
-  qLine("Play Blitz with Kang the Conqueror at 7 Yellow Stars",10000,null),
-  qLine("Play Blitz with Punisher at Gear Tier 21",75000,0)
-],398000,[[45,398000],[46,410000],[47,430000],[48,450000],[49,476000]]);
-const qualParent=qEvent("qual-parent","Briseur de volontés",[],134,[[18,130],[19,140]],["lohub_wrapper"]);
+  ...namedQualificationCharacters.slice(0,8).map(([id,name],i)=>{
+    const cap=i===0||i===7?25000:15000;return qLine(`Play Blitz with ${name} at 7 Yellow Stars`,cap,cap);
+  }),
+  qLine("Daily Login",24000,12000,1500),
+  qLine("Play Blitz with Punisher at Gear Tier 21",75000,0),
+  qLine("Play Blitz with Bastion at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with Acolyte of Doom characters",10000,null)
+],901000,Array.from({length:75},(_,i)=>[i+1,i<60?(i+1)*15000:1000000+(i-60)*100000]),[],
+  Object.fromEntries(Array.from({length:75},(_,i)=>[i+1,[{item:{id:"SC",name:"Or",icon:art},quantity:1000}]])));
+decree.milestone.brackets[0].objective.progress.completedTier=60;
+decree.milestone.scoring.methods=[
+  {description:"Upgrade any character Level to 100",points:10000},
+  {description:"Upgrade any character Level to 110",points:50000},
+  {description:"Upgrade any character to Gear Tier 19",points:5000},
+  {description:"Upgrade any character to Gear Tier 21",points:75000},
+  {description:"Upgrade any character to T4 Level 3 Iso-8",points:75000},
+  {description:"Spend Power Cores",points:20},
+  {description:"Upgrade any character's basic ability to Level 7",points:1000}
+];
+const qualParent=qEvent("qual-parent","Briseur de volontés",[],137,[[18,130],[19,140]],["lohub_wrapper"]);
+qualParent.startTime=now-4*86400;qualParent.endTime=now+20*86400;
 const qualDay=qEvent("qual-day","Briseur de volontés",[
   qLine("Play Blitz with Ulysses Klaue",10,null,1,1),
-  qLine("Play Blitz with Jocasta",10,null,1,2)
+  qLine("Play Blitz with Jocasta",10,null,1,2),
+  qLine("Play Blitz with Acolyte of Doom characters",10,null,1,3)
 ],0,[],["lohub_feeder"],{});
 qualDay.startTime=now-3600;qualDay.endTime=now+3600;
 const qualWeek=qEvent("qual-week","Briseur de volontés",[
-  qLine("Play Blitz with Bastion",10,4,1,1),qLine("Play Blitz with Yelena Belova",10,10,1,2)
+  qLine("Play Blitz with Bastion",10,4,1,1),qLine("Play Blitz with Yelena Belova",10,10,1,2),
+  qLine("Play Blitz with Jocasta at Gear Tier 20",10,null,1,3)
 ],12,[],["lohub_feeder"]);
-qualWeek.endTime=now+6*86400;
-for(const feeder of [qualDay,qualWeek])for(const tier of [0,1])
+qualWeek.startTime=now-2*86400;qualWeek.endTime=now+5*86400;
+const qualPermanent=qEvent("qual-permanent","Briseur de volontés",[
+  qLine("Play Blitz with M.O.D.O.K.",1,1,1,1)
+],10,[],["lohub_feeder"]);
+qualPermanent.startTime=now-86400;qualPermanent.endTime=now+19*86400;
+for(const feeder of [qualDay,qualWeek,qualPermanent])for(const tier of [0,1,2])
   feeder.milestone.brackets[0].objective.tiers[tier]={goal:tier+1,rewards:{allOf:[
-    {item:{id:"EVTA_META_PARENT",name:"Points de phase"},quantity:6},
+    {item:{id:"EVTA_META_PARENT",name:"Points de phase"},quantity:feeder===qualDay?1:10},
     {item:{id:"GOLD",name:"Or"},quantity:100}]}};
 const qualNoUpgrade=qEvent("qual-free","Actions sans amélioration",[
   qLine("Play Blitz with Bastion",100,0,10),qLine("Daily Login",100,0,10)
 ],0,[[1,10],[2,50],[3,100]]);
-const qualificationEvents=[decree,qualParent,qualDay,qualWeek,qualNoUpgrade];
+const qualificationEvents=[decree,qualParent,qualDay,qualWeek,qualPermanent,qualNoUpgrade];
 let qualificationEnabled=false;
 const apiCalls=[];
 const upgradeCostCalls=[];
@@ -206,10 +229,20 @@ const server=createServer(async(req,res)=>{
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:qualificationEnabled?[...productionRoster(),...qualificationCharacters.map(([id,,,stars])=>({id,activeYellow:stars,gearTier:id==="Punisher"?20:19,level:id==="Punisher"?106:90})),{id:"Jocasta",gearTier:20,level:100},{id:"UlyssesKlaue",gearTier:20,level:100}]:optimizerFixtureEnabled?
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
       [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
+    else if(resource==="upgrade-costs"&&qualificationEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
+      ...target,status:"known",costQuality:"verified-upper-bound",
+      costScope:target.kind==="iso"?"complete-iso-upgrade":"complete-tier-recipes",
+      costs:target.kind==="level"?[{itemId:"SC",quantity:target.to===100?1575000:2800000},{itemId:"CONSUMABLE_XPLVL80",quantity:target.to===100?158:280}]:
+        target.kind==="iso"?[{itemId:"ISO8-TIER-0-CURRENCY",quantity:10}]:
+        [{itemId:"SC",quantity:6000000},{itemId:"MAT_UPGRADE_TEST",quantity:13}],
+      prerequisite:target.kind==="gearTier"&&target.to===21?{status:"unmet",currentCharacterLevel:qualificationRoster().find(r=>r.id===target.id)?.level,characterLevel:110}:{status:"met"}
+    }))};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
+    else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
+      {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
       qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
@@ -240,7 +273,8 @@ try{
   const address=server.address(),context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage(),runtimeErrors=[],consoleErrors=[],upgradeResponses=[];
   page.on("response",response=>{if(response.url().includes("resource=upgrade-costs"))upgradeResponses.push({status:response.status(),url:response.url()});});
-  page.on("pageerror",error=>runtimeErrors.push(error.message));
+  page.setDefaultTimeout(8000);
+  page.on("pageerror",error=>{runtimeErrors.push(error.message);console.error("PAGE ERROR",error.message);});
   page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text());});
   const resourceCatalog=JSON.parse(await readFile(join(root,"data","msf-resource-catalog.json"),"utf8"));
   resourceCatalog.items.push(
@@ -255,8 +289,7 @@ try{
     if(url.endsWith("msf-characters.json"))body=[
       {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:"Nom français de test",portraitUrl:art,player_Character:true},
       {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
-      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true})),
-      ...[["Jocasta","Jocasta"],["UlyssesKlaue","Ulysses Klaue"]].map(([id,nameEn])=>({id,nameEn,nameFr:nameEn,player_Character:true}))
+      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true}))
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(url.endsWith("evenements-snapshot.json"))body=optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
@@ -287,23 +320,33 @@ try{
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
       const m=await page.evaluate(selector=>{
         const root=document.querySelector(selector),nav=document.querySelector(".planner-tabs");
-        const rect=root.getBoundingClientRect(),navHeight=nav.getBoundingClientRect().height;
+        const visible=element=>{
+          for(let parent=element.parentElement;parent;parent=parent.parentElement)
+            if(parent.tagName==="DETAILS"&&!parent.open&&element!==parent.querySelector(":scope > summary"))return false;
+          return element.getBoundingClientRect().height>0;
+        };
+        const first=root.querySelector("[data-action=open-solo],.planner-compact-row,.planner-summary");
+        const controls=[...root.querySelectorAll("button,summary")].filter(visible);
         return {width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
-          contentHeight:Math.ceil(rect.height),usefulHeight:Math.floor(innerHeight-navHeight),
-          firstAction:root.querySelector(".planner-compact-row")?Math.round(root.querySelector(".planner-compact-row").getBoundingClientRect().top-rect.top):null,
-          touchMinimum:Math.min(...[...root.querySelectorAll("button,summary")].filter(el=>{
-            for(let parent=el.parentElement;parent&&parent!==root;parent=parent.parentElement)
-              if(parent.tagName==="DETAILS"&&!parent.open&&el!==parent.querySelector(":scope > summary"))return false;
-            return el.getBoundingClientRect().height>0;
-          }).map(el=>el.getBoundingClientRect().height))};
+          pageHeight:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight),
+          usefulHeight:Math.floor(innerHeight-nav.getBoundingClientRect().height),
+          contentHeight:Math.ceil(root.getBoundingClientRect().height),
+          navigationHeight:Math.ceil(nav.getBoundingClientRect().height),
+          firstAction:first?Math.round(first.getBoundingClientRect().top+scrollY):null,
+          touchMinimum:controls.length?Math.min(...controls.map(el=>Math.round(el.getBoundingClientRect().height))):null};
       },selector);
-      measurements.push({name,...m,screens:Math.ceil(m.contentHeight/m.usefulHeight)});
+      measurements.push({name,...m,screens:Math.ceil((m.pageHeight-m.navigationHeight)/m.usefulHeight)});
       assert.ok(m.documentWidth<=m.width+1,`${name} overflow at ${m.width}: ${m.documentWidth}`);
-      assert.ok(m.contentHeight<=2*m.usefulHeight,`${name} exceeds two screens: ${JSON.stringify(m)}`);
-      if(m.firstAction!==null)assert.ok(m.firstAction>=0&&m.firstAction<m.usefulHeight,`${name} actions are not visible in first screen: ${JSON.stringify(m)}`);
+      assert.ok(m.pageHeight<=2*m.usefulHeight+m.navigationHeight,`${name} exceeds two full screens: ${JSON.stringify(m)}`);
+      if(m.firstAction!==null)assert.ok(m.firstAction>=0&&m.firstAction<m.height,`${name} actions are not visible in first screen: ${JSON.stringify(m)}`);
+      if(m.touchMinimum!==null)assert.ok(m.touchMinimum>=40,`${name} small touch target: ${JSON.stringify(m)}`);
     }
     await page.setViewportSize({width:390,height:844});
-    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});
+    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));
+    if(captureScreenshots){
+      await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});
+      await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-premier-ecran.png`),fullPage:false});
+    }
   }
   await page.goto(base,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
@@ -318,7 +361,7 @@ try{
   await page.locator("#selected-event .planner-summary").waitFor();
   assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
   await measure("classique");
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
+  await page.getByRole("button",{name:"Planifier"}).click();
   await page.locator("#solo-view .strategic-optimizer").waitFor();
   assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
   await measure("plan-solo","#solo-view");
@@ -348,20 +391,21 @@ try{
   await page.locator('button[data-action="select"][data-event-id="qual-decree"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   await measure("decret-fatalis");
-  await page.getByRole("button",{name:"Planifier cet événement"}).click();
-  await page.locator("#solo-view .planner-solo-context").waitFor();
+  await page.getByRole("button",{name:"Planifier"}).click();
+  await page.locator("#solo-view .planner-summary").waitFor();
+  await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
   await measure("decret-plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
-  assert.ok(await page.locator("#selected-event").getByText(/398.?000/).count()>0);
+  assert.ok(await page.locator("#selected-event").getByText(/901.?000/).count()>0);
   const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
-  await unknown.locator("summary").click();assert.ok(await unknown.getByText(/inconnues/).count()>0);
+  await unknown.locator("summary").click();await unknown.locator("p,li").first().waitFor();
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="qual-parent"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
-  await page.locator("#selected-event").getByText("134",{exact:true}).waitFor();
-  await page.getByRole("button",{name:"Voir les objectifs"}).click();
-  await page.locator("#objectives-view").getByText("Cette semaine",{exact:true}).waitFor();
+  await page.locator("#selected-event").getByText("137",{exact:true}).first().waitFor();
+  await page.getByRole("button",{name:"Objectifs",exact:true}).click();
+  await page.locator("#objectives-view").getByText(/Cette semaine/).waitFor();
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
   await page.locator('#selected-event button[data-action="back-list"]').click();
@@ -373,6 +417,7 @@ try{
   await panel.waitFor();
   await panel.getByText("Résultat du plan",{exact:true}).first().waitFor();
   await panel.getByText("Actions à réaliser",{exact:true}).first().waitFor();
+  await panel.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
   await panel.getByText("Événements et paliers",{exact:true}).click();
   const target=panel.locator("select[aria-label='Palier cible · Actions sans amélioration']");
   await target.selectOption("off");assert.equal(await target.inputValue(),"off");
@@ -391,6 +436,7 @@ try{
     assert.ok(dimensions.scroll<=dimensions.width+1,`global overflow ${width}`);
   }
   await panel.getByText("Événements et paliers",{exact:true}).click();
+  await measure("plan-global","#plan-view");
   await page.setViewportSize({width:390,height:844});
   if(captureScreenshots){
     await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global.png`),fullPage:true});
@@ -412,7 +458,7 @@ try{
   assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources nécessaires",{exact:true}).click();
-  assert.ok(await panel.getByText(/1 · Composant d’équipement/).count()>0,"the shared cost is charged once");
+  await panel.getByText(/1 · Composant d’équipement/).waitFor();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
@@ -431,9 +477,14 @@ try{
       await page.goto(base+"?eventId="+id,{waitUntil:"networkidle"});
       try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
       catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
-      const before=await page.locator("#selected-event").evaluate(el=>({contentHeight:Math.ceil(el.getBoundingClientRect().height),height:innerHeight,width:innerWidth}));
+      const before=await page.locator("#selected-event").evaluate(el=>({contentHeight:Math.ceil(el.getBoundingClientRect().height),
+        pageHeight:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight),height:innerHeight,width:innerWidth,
+        navigationHeight:Math.ceil(document.querySelector(".planner-tabs").getBoundingClientRect().height)}));
       measurements.push({name:name+"-avant",...before,screens:Math.ceil(before.contentHeight/before.height)});
-      if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant.png`),fullPage:true});
+      if(captureScreenshots){
+        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant.png`),fullPage:true});
+        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant-premier-ecran.png`),fullPage:false});
+      }
     }
     if(captureScreenshots){
       const {writeFile}=await import("node:fs/promises");

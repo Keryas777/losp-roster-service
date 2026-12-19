@@ -306,144 +306,6 @@ function resolvedUpgradeCost(target){
   return resolveYellowStarShardCost(cost,{shardItemId,
     inventory:inventoryWithManualDeclarations()});
 }
-function appendUpgradeCost(parent,lever){
-  if(!["gearTier","iso","level","yellowStars","ability"].includes(lever?.kind))return;
-  const target=upgradeCostTarget(lever);
-  if(!target){parent.append(el("p","warning",lever.kind==="iso"?"Classe ISO-8 active indisponible; coût et faisabilité inconnus.":"Identité du personnage indisponible; coût et faisabilité inconnus."));return;}
-  const cost=resolvedUpgradeCost(target);
-  const isIso=lever.kind==="iso";
-  const labels={iso:"Coût de classe ISO-8",gearTier:"Recette complète d’équipement",
-    level:"Coût d’entraînement",yellowStars:"Coût d’amélioration des étoiles jaunes",
-    ability:"Coût de capacité"};
-  const label=labels[lever.kind]||"Coût d’amélioration";
-  if(!cost){const failure=state.upgradeCostFailures.get(upgradeCostKey(target));
-    parent.append(el("p",failure?"warning":"row-detail",failure?
-      `${label} : récupération temporairement en échec; nouvelle tentative possible après quelques secondes. Les coûts restent inconnus.`:
-      label+" : vérification des données officielles archivées…"));
-    if(isIso)appendIsoMatrixReference(parent,lever);return;}
-  if(cost.status!=="known"){
-    parent.append(el("p","warning",label+" indisponible ou incomplet; la faisabilité reste inconnue."));
-    if(isIso)appendIsoMatrixReference(parent,lever);return;
-  }
-  const materials=Array.isArray(cost.costs)?cost.costs:[];
-  const quality=cost.costQuality;
-  const summaryLabel=quality==="exact"?"Coût exact vérifié":
-    quality==="verified-upper-bound"?"Borne haute vérifiée":
-    quality==="partial"?"Coût partiel vérifié":
-    isIso?"Coût de classe ISO-8 connu":"Coût officiel connu";
-  const details=el("details","upgrade-cost"),summary=el("summary","",summaryLabel+" · "+fmt(materials.length)+(materials.length===1?" matériau":" matériaux"));
-  details.append(summary);
-  details.append(el("p","row-detail",isIso?
-    "Cette table couvre uniquement les ions de la classe de combat. Cristaux, niveaux de matrice, fusions et prérequis restent non qualifiés.":
-    lever.kind==="gearTier"?(cost.costQuality==="exact"?
-      "Les emplacements déjà équipés au palier de départ sont retirés; les emplacements vides et les paliers suivants sont comptés.":
-      "La recette couvre les emplacements des paliers demandés. Sans état des six emplacements du roster, elle constitue une borne haute."):
-    lever.kind==="level"?"La progression XP partielle manque. Les routes combinent les modules officiels; une route n’est marquée couverte que si chaque module et l’or sont explicitement présents dans l’inventaire synchronisé.":
-    lever.kind==="yellowStars"?(cost.costQuality==="exact"?
-      "Le seuil officiel, les fragments explicitement présents dans l’inventaire et le coût en or déterminent le coût restant exact.":
-      "Le coût en or est calculé; les fragments restants forment un intervalle tant que l’identifiant officiel ou le stock explicite du personnage manque."):
-    lever.kind==="ability"?"Les coûts de cette capacité sont exacts pour le rang demandé. Les prérequis de niveau sont vérifiés séparément.":
-    "Coût officiel archivé."));
-  const list=el("ul","upgrade-cost-list"),shortfalls=[];let stockKnown=true,hasManual=false;
-  const consolidated=new Map();
-  for(const item of materials)if(item?.itemId&&Number.isSafeInteger(item.quantity)){
-    const previous=consolidated.get(item.itemId);
-    consolidated.set(item.itemId,{...item,quantity:(previous?.quantity||0)+item.quantity});
-  }
-  let unidentified=0;
-  for(const item of consolidated.values()){
-    const name=upgradeMaterialName(item.itemId,lever.kind);
-    if(name==="Composant d’équipement à identifier")unidentified++;
-    else list.append(el("li","row-detail",fmt(item.quantity)+" · "+name));
-    const stock=upgradeStockValue(item.itemId,lever.kind);
-    if(!stock){
-      stockKnown=false;
-      if(name!=="Composant d’équipement à identifier")list.append(manualStockField(item.itemId,name));
-      continue;
-    }
-    if(stock.source==="declared")hasManual=true;
-    if(stock.quantity<item.quantity)shortfalls.push({name,quantity:item.quantity-stock.quantity});
-  }
-  if(unidentified)list.append(el("li","row-detail",unidentified===1?"1 type de composant à identifier":fmt(unidentified)+" types de composants à identifier"));
-  details.append(list);
-  if(cost.prerequisite?.status==="unmet")details.append(el("p","warning","Prérequis de niveau personnage non atteint : "+fmt(cost.prerequisite.currentCharacterLevel)+"/"+fmt(cost.prerequisite.characterLevel)+"."));
-  if(cost.prerequisite?.status==="unknown")details.append(el("p","warning","Prérequis de niveau personnage non vérifiable; le coût est affiché sans confirmer sa faisabilité."));
-  if(cost.xpRange){
-    const route=cost.selectedXpRoute||cost.xpRoute;
-    const modules=Array.isArray(route?.modules)?route.modules:
-      route?.moduleId?[{moduleId:route.moduleId,moduleCount:route.moduleCount}]:[];
-    const label=modules.length?modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + "):"route officielle indisponible";
-    const gold=Number.isSafeInteger(route?.goldCost)?route.goldCost:
-      Number(route?.moduleCount)*Number(route?.goldPerModule);
-    const mode=cost.trainingRouteMode==="stock-covered"?"Route couverte par le stock synchronisé":
-      cost.trainingRouteMode==="minimum-gold"?"Route officielle au coût d’or minimal; stock à vérifier":"Route haute officielle";
-    details.append(el("p","row-detail","XP restant vérifié : "+fmt(cost.xpRange.minimum)+" à "+fmt(cost.xpRange.maximum)+"; "+mode+" : "+label+", "+fmt(route?.xpGranted)+" XP et "+fmt(gold)+" or."));
-    const seenStrategies=new Set([JSON.stringify(route?.costs||[])]);
-    for(const [key,title] of [["lowestGold","Alternative au coût d’or minimal"],["leastOverfill","Alternative avec le plus faible surplus"]]){
-      const alternative=cost.trainingStrategies?.[key],signature=JSON.stringify(alternative?.costs||[]);
-      if(!alternative||seenStrategies.has(signature))continue;
-      seenStrategies.add(signature);
-      const alternativeLabel=alternative.modules.map(item=>fmt(item.moduleCount)+" × "+upgradeMaterialName(item.moduleId,"level")).join(" + ");
-      details.append(el("p","row-detail",title+" (stock à vérifier) : "+alternativeLabel+", "+fmt(alternative.xpGranted)+" XP et "+fmt(alternative.goldCost)+" or."));
-    }
-  }
-  if(cost.shardRange)details.append(el("p","row-detail",cost.costQuality==="exact"?
-    "Fragments jaunes restants selon l’inventaire personnel : "+fmt(cost.shardRange.minimum)+"." :
-    "Fragments jaunes restants : "+fmt(cost.shardRange.minimum)+" à "+fmt(cost.shardRange.maximum)+"; le stock propre au personnage n’est pas établi."));
-  const shardItemId=cost.yellowStarShardItemId||state.characters.find(item=>item.id===target.id)?.yellowStarShardItemId;
-  if(lever.kind==="yellowStars"&&cost.shardRange&&typeof shardItemId==="string"&&!upgradeStockValue(shardItemId,"yellowStars"))
-    details.append(manualStockField(shardItemId,"Fragments détenus · "+characterNameFr(lever.character)));
-  if(!materials.length)details.append(el("p",isIso?"warning":"ok",isIso?
-    "La classe de combat ne demande aucun ion dans la portion vérifiée; le coût ISO complet reste inconnu.":"Aucun composant n’est requis selon les données officielles."));
-  else if(!stockKnown)details.append(el("p","row-detail",isIso?
-    "Stock d’ions inconnu; il n’est pas assimilé à zéro. La faisabilité ISO complète reste inconnue.":
-    "Stock partiellement inconnu : les quantités synchronisées et celles saisies ici sont comparées. La saisie reste en mémoire pendant cette ouverture uniquement; un composant absent n’est jamais ramené à zéro."));
-  else if(shortfalls.length)details.append(el("p","warning",isIso?
-    "Ions manquants pour le coût de classe connu : "+shortfalls.map(item=>fmt(item.quantity)+" "+item.name).join(" · ")+". Les autres coûts ISO restent inconnus.":
-    lever.kind==="gearTier"&&cost.costQuality==="verified-upper-bound"?"Le stock est inférieur à la recette complète; les emplacements déjà équipés ne sont pas détaillés, donc le coût restant est inconnu.":
-    lever.kind==="gearTier"?"Le stock connu ne couvre pas le coût restant exact des emplacements non équipés.":
-    lever.kind==="level"?"Le stock ne couvre pas cette route officielle pour la borne XP haute; l’XP partielle réelle et la faisabilité exacte restent inconnues.":
-    lever.kind==="yellowStars"&&cost.costQuality!=="exact"?"Le stock d’or connu ne couvre pas le coût officiel de promotion. Le stock de fragments reste distinct et inconnu.":
-    "Le stock connu ne couvre pas le coût exact de cette amélioration."));
-  else if(stockKnown)details.append(el("p",isIso?"warning":"ok",isIso?
-    "Le stock couvre les ions de classe connus; cela ne confirme pas la faisabilité ISO complète.":
-    lever.kind==="level"?(hasManual?"Le stock saisi couvre la borne haute officielle.":"L’inventaire couvre la borne haute officielle.")+
-      " Vérifie aussi que le niveau de joueur autorise cette cible.":
-    lever.kind==="yellowStars"?(cost.costQuality==="exact"?
-      "L’inventaire couvre le coût exact en or et fragments de cette promotion.":
-      "Le stock d’or couvre le coût de promotion, mais les fragments personnels restent inconnus."):
-    cost.prerequisite?.status==="unmet"?"Les ressources sont présentes, mais le prérequis de niveau bloque l’amélioration.":
-    lever.kind==="ability"?cost.prerequisite?.status==="met"?"L’inventaire couvre le coût exact et le prérequis de niveau est satisfait.":
-      "L’inventaire couvre le coût exact, sous réserve de confirmer le prérequis de niveau.":
-    (hasManual?"Le stock saisi couvre la recette complète, qui constitue une borne haute.":"L’inventaire couvre la recette complète, qui constitue une borne haute.")));
-  if(cost.storedAt&&Number.isFinite(Date.parse(cost.storedAt)))details.append(el("p","row-detail","Coûts officiels archivés le "+syncDate.format(new Date(cost.storedAt))+"."));
-  parent.append(details);
-  if(isIso)appendIsoMatrixReference(parent,lever);
-}
-function appendIsoMatrixReference(parent,lever){
-  const target=upgradeCostTargets([lever]).find(item=>item.kind==="isoMatrix");
-  if(!target)return;
-  const cost=state.upgradeCosts.get(upgradeCostKey(target));
-  if(!cost){parent.append(el("p","row-detail","Matrice ISO-8 : vérification des coûts officiels archivés…"));return;}
-  if(cost.status!=="known"){
-    parent.append(el("p","warning","Coût de matrice ISO-8 indisponible; cristaux installés et faisabilité restent inconnus."));return;
-  }
-  const details=el("details","upgrade-cost"),summary=el("summary","","Référence de matrice ISO-8 · niveaux 1 → 4");
-  details.append(summary,el("p","row-detail","Coût cumulé officiel de matrice à partir du niveau 1. Le roster ne transmet pas le niveau de matrice actuellement installé; cette référence ne représente donc pas le coût restant du personnage."));
-  const list=el("ul","upgrade-cost-list");
-  for(const item of cost.costs||[]){
-    const stock=upgradeStockValue(item.itemId,"isoMatrix");
-    list.append(el("li","row-detail",fmt(item.quantity)+" · "+upgradeMaterialName(item.itemId,"isoMatrix")+
-      (stock?" · stock "+fmt(stock.quantity):" · stock inconnu")));
-  }
-  details.append(list);
-  const prerequisite=cost.prerequisite;
-  details.append(el("p",prerequisite?.status==="met"?"row-detail":"warning",
-    prerequisite?.status==="met"?"Prérequis de niveau vérifié : "+fmt(prerequisite.characterLevel)+".":
-    prerequisite?.status==="unmet"?"Prérequis non atteint : niveau "+fmt(prerequisite.currentCharacterLevel)+" / "+fmt(prerequisite.characterLevel)+".":
-    "Prérequis de niveau non vérifiable; les coûts ne confirment pas la faisabilité."));
-  parent.append(details);
-}
 function loadLocal(namespace){
   if(!SESSION_NAMESPACE_RX.test(String(namespace||"")))return;
   state.storageNamespace=namespace;
@@ -502,7 +364,8 @@ async function loadCatalog(){
       id:item.id,...resolveCharacterNames(item,officialCharacters.get(item.id)),
       ...(typeof officialCharacters.get(item.id)?.yellowStarShardItemId==="string"?
         {yellowStarShardItemId:officialCharacters.get(item.id).yellowStarShardItemId}:{}),
-      portrait:item.portraitUrl||null,traits:[...new Set([...(regular[item.id]||[]),...(special[item.id]||[]),...(officialCharacters.get(item.id)?.traits||[])])]
+      portrait:item.portraitUrl||null,traitsKnown:Array.isArray(officialCharacters.get(item.id)?.traits)||Array.isArray(regular[item.id]),
+      traits:[...new Set([...(regular[item.id]||[]),...(special[item.id]||[]),...(officialCharacters.get(item.id)?.traits||[])])]
     }));
   }catch{state.characters=[];state.resourceCatalog=[];}
 }
@@ -762,10 +625,9 @@ function rosterRequirementText(code,reason){
   if(code==="level")return have===null||need===null?"Niveau requis indisponible.":"Niveau : "+have+"/"+need;
   return null;
 }
-function reasonLabel(code){const labels={unknownName:"Personnage non identifié",ambiguousName:"Nom de personnage ambigu",unknownResource:"Ressource non reconnue",unknownIon:"Ion ISO-8 non reconnu",unknownMode:"Mode de jeu non reconnu",unknownForm:"Condition non interprétée",multiMethod:"Plusieurs actions combinées",meta:"Points portés par un sous-événement",earn:"Gain non calculable"};return labels[code]||"Données nécessaires indisponibles";}
+function reasonLabel(code){const labels={unknownName:"Personnage non identifié",unknownTrait:"Trait à identifier",ambiguousName:"Nom de personnage ambigu",unknownResource:"Ressource non reconnue",unknownIon:"Ion ISO-8 non reconnu",unknownMode:"Mode de jeu non reconnu",unknownForm:"Condition non interprétée",multiMethod:"Plusieurs actions combinées",meta:"Points portés par un sous-événement",earn:"Gain non calculable"};return labels[code]||"Données nécessaires indisponibles";}
 function unparsedObjectiveLabel(item){
   if(item?.label&&item?.label!==item?.labelEn)return item.label;
-  if(item?.labelEn)return "À analyser · libellé original : "+stripTags(item.labelEn);
   return "Objectif à vérifier · "+reasonLabel(item?.reason);
 }
 function objectiveGroup(action){
@@ -1172,8 +1034,9 @@ function commandPlanningData(wrapper){
 function compactDetails(parent,title,build){
   const details=el("details","planner-more");details.append(el("summary","",title));
   let built=false;
+  details.buildContent=()=>{if(!built){built=true;build(details);}};
   details.addEventListener("toggle",()=>{
-    if(details.open&&!built){built=true;build(details);}
+    if(details.open)details.buildContent();
   });
   parent.append(details);return details;
 }
@@ -1224,6 +1087,12 @@ function compactSummary(parent,analysis,{phase=false}={}){
   }
   if(reached||gain)block.append(el("p","row-detail",`+${fmt(gain)} pts d’actions identifiées`+
     (reached?` · palier projeté ${reached.tier}`:"")+(event.progressState==="estimated"?" · score estimé":"")));
+  if(phase){
+    const conditional=(analysis.actions||[]).filter(a=>a.status==="unknown"&&a.progressState==="unknown"&&
+      Number.isSafeInteger(a.phasePoints)&&a.phasePoints>0&&["fight","mode","login"].includes(a.kind));
+    const possible=conditional.reduce((sum,a)=>sum+a.phasePoints,0);
+    if(possible)block.append(el("p","row-detail",`Jusqu’à +${fmt(possible)} pt${possible===1?"":"s"} de phase à vérifier`));
+  }
   if(!known)block.append(el("p","row-detail","Le score global reste à vérifier."));
   parent.append(block);
 }
@@ -1231,11 +1100,23 @@ function compactRewards(parent,analysis){
   const tiers=(analysis.tiers||[]).filter(tier=>tier.rewards?.length);
   if(!tiers.length)return;
   compactDetails(parent,"Récompenses et paliers",details=>{
-    for(const tier of tiers){
-      const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts`));
-      for(const reward of tier.rewards)row.append(el("span","row-detail",`${fmt(reward.quantity)} · ${reward.name||"Récompense"}`));
-      details.append(row);
-    }
+    const renderTier=(parent,tier)=>{
+      const score=analysis.event.points,claimable=analysis.event.claimableTiers;
+      const status=Array.isArray(claimable)&&claimable.includes(tier.tier)?"À réclamer":
+        Number.isSafeInteger(score)&&score>=tier.goal?"Atteint":"À venir";
+      const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts · ${status}`));
+      for(const reward of tier.rewards){
+        const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
+        chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+(reward.premium?" · Passe Premium":"")));row.append(chip);
+      }
+      parent.append(row);
+    };
+    const past=tiers.filter(t=>Number.isSafeInteger(analysis.event.points)&&t.goal<=analysis.event.points);
+    const future=tiers.filter(t=>!past.includes(t));
+    for(const tier of future)renderTier(details,tier);
+    if(past.length)compactDetails(details,`Paliers atteints · ${past.length}`,body=>{
+      for(const tier of past)renderTier(body,tier);
+    });
   });
 }
 function compactDescription(parent,event){
@@ -1306,8 +1187,14 @@ function compactEventSections(parent,analysis,{phase=false}={}){
     if(unknown.length)compactObjectiveRows(body,unknown,{phase});
     for(const item of unparsed)body.append(el("p","row-detail",unparsedObjectiveLabel(item)+" · objectif non interprété"));
   });
-  const sources=[...(analysis.uncappedResources||[]).map(x=>x.label),...(analysis.offRoster||[]).map(x=>x.label),
-    ...(analysis.levers||[]).flatMap(x=>(x.crossed||[]).map(c=>c.kind==="iso"?"Améliorer l’ISO-8":`Améliorer : ${upgradeKindLabel(c.kind,c)} ${c.threshold}`))];
+  const sources=[...(analysis.uncappedResources||[]).map(x=>x.resourceLabel?
+    `${x.resourceLabel} · ${fmt(x.pointsPerUnit)} pts par unité`:x.label),
+    ...(analysis.offRoster||[]).map(x=>x.label),
+    ...(analysis.upgradeSources||[]).map(x=>{
+      const target=x.target==="iso"?`P${x.isoTier} niveau ${x.isoLevel}`:
+        x.target==="ability"?`niveau ${x.threshold}`:`${x.threshold}`;
+      return `${upgradeKindLabel(x.target,{...x,ability:x.abilityType})} ${target} · +${fmt(x.pointsPerAction)} pts`;
+    })];
   const unique=[...new Set(sources.filter(Boolean))];
   if(unique.length)compactDetails(parent,`Sources sans plafond · ${unique.length}`,body=>{
     for(const label of unique)body.append(el("p","row-detail",label));
@@ -1327,7 +1214,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   if(image)addSafeImage(header,image,"planner-heading-art");
   header.append(heading);root.append(header);host.append(root);
   const actions=el("div","detail-action-bar planner-detail-actions");
-  const plan=el("button","button","Planifier cet événement");plan.type="button";plan.dataset.action="open-solo";
+  const plan=el("button","button","Planifier");plan.type="button";plan.dataset.action="open-solo";
   const objectives=el("button","button button-secondary","Objectifs");objectives.type="button";objectives.dataset.action="open-objectives";
   const skip=el("button","button button-secondary",state.skipped.has(String(event.id))?"Réintégrer":"Ignorer");
   skip.type="button";skip.dataset.action=state.skipped.has(String(event.id))?"restore":"skip";skip.dataset.eventId=String(event.id);
@@ -1537,7 +1424,7 @@ function strategySettings(panel,individual,rows,targets){
     const option=el("option","",text);option.value=value;select.append(option);
   }
   select.value=state.strategyCriterion;
-  const redraw=()=>{saveLocal();individual?renderSolo():renderPlan();};
+  const redraw=()=>{saveLocal();refreshStrategyView();};
   select.addEventListener("change",()=>{state.strategyCriterion=select.value;redraw();});
   label.append(select);controls.append(label);
   let advanced=settings;
@@ -1558,11 +1445,6 @@ function strategySettings(panel,individual,rows,targets){
       target.addEventListener("change",()=>{
         (individual?state.soloTargets:state.strategyTargets)[id]=target.value;
         state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;redraw();
-        if(!individual){
-          const next=[...document.querySelectorAll("#plan-view .planner-settings details")].find(d=>d.querySelector("select.strategy-target-select[aria-label]"));
-          if(next)next.open=true;
-          [...document.querySelectorAll("#plan-view .planner-target select")].find(s=>s.getAttribute("aria-label")==="Palier cible · "+row.name)?.focus({preventScroll:true});
-        }
       });
       item.append(target);details.append(item);
     }
@@ -1613,22 +1495,47 @@ async function loadStrategyItemReferences(strategies){
       }catch{for(const id of batch)state.itemReferences.set(id,{status:"unknown"});}
     }
   }finally{for(const id of ids)state.itemReferenceRequests.delete(id);}
-  if(changed){if(state.tab==="solo")renderSolo();else if(state.tab==="plan")renderPlan();}
+  if(changed)refreshStrategyView();
+}
+function refreshStrategyView(){
+  if(!["solo","plan"].includes(state.tab))return;
+  const root=$(state.tab==="solo"?"solo-view":"plan-view");
+  const path=detail=>{
+    const parts=[];
+    for(let node=detail;node&&node!==root;node=node.parentElement)
+      if(node.tagName==="DETAILS")parts.unshift(node.querySelector(":scope > summary")?.textContent||"");
+    return parts.join("\u001f");
+  };
+  const opened=new Set([...root.querySelectorAll("details[open]")].map(path));
+  const focused=root.contains(document.activeElement)?document.activeElement?.getAttribute("aria-label"):null;
+  state.tab==="solo"?renderSolo():renderPlan();
+  for(const detail of root.querySelectorAll("details")){
+    if(opened.has(path(detail))){detail.buildContent?.();detail.open=true;}
+  }
+  if(focused)[...root.querySelectorAll("[aria-label]")].find(node=>node.getAttribute("aria-label")===focused)?.focus({preventScroll:true});
 }
 function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
   if(!strategy)return;
   const outcomes=el("section","planner-compact-block");
   outcomes.append(el("h4","",conditional?"Projection conditionnelle":"Résultat du plan"));
-  for(const event of strategy.events.filter(event=>event.pointsGained>0)){
+  const benefited=strategy.events.filter(event=>event.pointsGained>0);
+  const visible=rows.length>1?benefited.filter(event=>event.tiersReached.length):benefited;
+  const resultRow=event=>{
     const row=el("div","planner-result-row");
     row.append(el("strong","",event.name),el("span","row-detail",`${fmt(event.currentPoints)} → ${fmt(event.pointsAfter)} pts`+
-      (event.tiersReached.length?` · palier ${event.reachedTier}`:" · aucun nouveau palier")));
+      (event.tiersReached.length?` · palier ${event.reachedTier}`:` · cible ${event.targetTier} à atteindre`)));
     if(event.tiersReached.some(t=>t.rewards?.length))compactDetails(row,"Récompenses",details=>{
       for(const tier of event.tiersReached)for(const reward of tier.rewards||[])
         details.append(el("p","row-detail",`Palier ${tier.tier} · ${fmt(reward.quantity)} ${rewardNameFr(reward)||"Récompense"}`));
     });
-    outcomes.append(row);
-  }
+    return row;
+  };
+  for(const event of visible)outcomes.append(resultRow(event));
+  const partial=benefited.filter(event=>!visible.includes(event));
+  if(partial.length)compactDetails(outcomes,`Progression sans nouveau palier · ${partial.length}`,details=>{
+    for(const event of partial)details.append(resultRow(event));
+  });
+  if(!benefited.length)outcomes.append(el("p","row-detail","Aucun gain confirmé."));
   panel.append(outcomes);
   const steps=el("section","planner-compact-block"),list=el("ul","planner-compact-list");
   steps.append(el("h4","","Actions à réaliser"));
@@ -1662,7 +1569,20 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
     if(choice.costQuality==="verified-upper-bound")copy.append(el("span","row-detail","Coût à la borne haute"));
     row.append(copy);list.append(row);
   }
-  if(list.childElementCount){steps.append(list);panel.append(steps);}
+  if(list.childElementCount){
+    const remaining=[...list.children].slice(2);
+    for(const row of remaining)row.remove();
+    steps.append(list);
+    if(remaining.length)compactDetails(steps,`Autres actions · ${remaining.length}`,details=>{
+      const extra=el("ul","planner-compact-list");extra.append(...remaining);details.append(extra);
+    });
+    panel.append(steps);
+  }
+  if(strategy.costs.length){
+    const names=strategy.costs.slice(0,2).map(cost=>`${fmt(cost.quantity)} · ${upgradeMaterialName(cost.resource)}`);
+    panel.append(el("p","row-detail planner-cost-preview",names.join(" · ")+(strategy.costs.length>2?` · + ${strategy.costs.length-2} ressources`:"")));
+  }
+  if(strategy.incompleteCosts?.length)panel.append(el("p","warning","ISO-8 à vérifier · seuls les ions de classe connus sont comptés. Cristaux, matrice et prérequis restent à confirmer."));
   if(strategy.costs.length)compactDetails(panel,"Ressources nécessaires",details=>{
     for(const cost of strategy.costs){
       const stock=upgradeStockValue(cost.resource);
@@ -1691,15 +1611,6 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
   const selectedRows=supported.filter(row=>targetStore[String(row.analysis.event.id)]!=="off");
   if(!selectedRows.length){panel.append(el("p","muted","Aucun palier restant sélectionné."));parent.append(panel);return;}
   const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),Number(targetStore[String(row.analysis.event.id)])]));
-  if(individual){
-    const analysis=selectedRows[0].analysis,event=analysis.event;
-    const free=summarizePlayableActions(analysis).reduce((sum,g)=>sum+g.points,0);
-    const tier=analysis.tiers.find(t=>t.tier===targets[String(event.id)]);
-    if(tier){
-      const gap=Math.max(0,tier.goal-event.points-free);
-      if(gap)panel.prepend(el("p","row-detail",`${fmt(gap)} pt${gap===1?"":"s"} restant${gap===1?"":"s"} pour le palier ${tier.tier} après projection sans dépense.`));
-    }
-  }
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
   const stockFor=(id,kind)=>upgradeStockValue(id,kind);
   const scope=JSON.stringify({individual,namespace:state.storageNamespace,targets,roster:state.roster?.map(r=>[r.id,r.level,r.gearTier,r.activeYellow]),limit:state.strategyDiscoveryLimit});
@@ -1726,7 +1637,7 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
       state.strategyCostRequestKey=requestKey;
       ensureUpgradeCosts(levers).finally(()=>{
         if(state.strategyCostRequestKey===requestKey)state.strategyCostRequestKey=null;
-        if(state.tab==="solo")renderSolo();else if(state.tab==="plan")renderPlan();
+        refreshStrategyView();
       });
     }
     panel.append(el("p","row-detail","Vérification des coûts disponibles…"));
@@ -1741,9 +1652,18 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
       for(const strategy of result.strategies.slice(1))appendStrategy(details,strategy,result.options,selectedRows);
     });
   }else if(!missing.length)panel.append(el("p","muted","Aucun plan confirmé avec les données et limites actuelles."));
-  if(result.conditionalStrategies?.length)compactDetails(panel,"Stratégies à vérifier",details=>{
-    for(const strategy of result.conditionalStrategies.slice(0,3))
+  const conditional=result.conditionalStrategies||[];
+  const confirmed=result.strategies?.[0];
+  const usefulConditional=conditional.find(strategy=>strategy.events.some(event=>event.targetReached&&
+    !confirmed?.events.find(row=>row.id===event.id)?.targetReached));
+  if(usefulConditional)appendStrategy(panel,usefulConditional,result.conditionalOptions,selectedRows,{conditional:true});
+  if(conditional.length>(usefulConditional?1:0))compactDetails(panel,"Autres stratégies à vérifier",details=>{
+    for(const strategy of conditional.filter(item=>item!==usefulConditional).slice(0,3))
       appendStrategy(details,strategy,result.conditionalOptions,selectedRows,{conditional:true});
+  });
+  if(result.partialCostStrategies?.length)compactDetails(panel,"ISO-8 · coûts à compléter",details=>{
+    for(const strategy of result.partialCostStrategies.slice(0,2))
+      appendStrategy(details,strategy,result.partialCostOptions,selectedRows,{conditional:true});
   });
   if(result.unknown?.cost||result.unknown?.prerequisite||result.unknown?.insufficientStock||result.unknown?.upperBoundShortfall)
     compactDetails(panel,"Améliorations à vérifier ou bloquées",details=>{
@@ -1782,7 +1702,7 @@ function renderSolo(){
   target.append(el("h2","",displayName(event)));
   if(state.analysis?.supported&&Number.isSafeInteger(state.analysis.event.points)){
     const phase=isCommandCenterWrapper(getEvent(state.selectedId,"en")||event);
-    target.append(el("p","row-detail planner-solo-context",`${fmt(state.analysis.event.points)} ${phase?"points de phase":"points actuels"}`));
+    compactSummary(target,state.analysis,{phase});
   }
   renderStrategicOptimizer(target,{individual:true});
 }
