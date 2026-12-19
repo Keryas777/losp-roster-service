@@ -5,6 +5,7 @@ import {handleEventPlannerApi} from "../src/event-planner-api.js";
 import {PersonalEventProgressCache} from "../src/personal-event-progress.js";
 import {captainSessionKey,plannerSessionKey} from "../src/captain-vault.js";
 import {analyzeMilestoneEvent} from "../public/event-planner/lib/event-analysis.js";
+import {personalEventEligibility} from "../public/event-planner/lib/calendar.js";
 import {observeIdToken,attachOAuthObservationCookie} from "../src/oauth-identity-observation.js";
 import {GAME_ARCHIVE_ROOT} from "../src/game-catalog-archive.js";
 import {plannerGamePathHash} from "../src/event-planner-upgrade-costs.js";
@@ -291,7 +292,7 @@ test("event list follows provider pagination and caches the result",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
     assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("eventInfo"),"full");
-    if(f.calls.length===1){assert.equal(parsed.searchParams.get("page"),null);
+    if(f.calls.length===1){assert.equal(parsed.searchParams.get("page"),"1");assert.equal(parsed.searchParams.get("perPage"),"10000");
       return payload([{...event,id:"000000000000000000000001"},{...event,id:"000000000000000000000002"}],{perPage:2,perTotal:3});}
     assert.equal(parsed.searchParams.get("page"),"2");assert.equal(parsed.searchParams.get("perPage"),"2");
     return payload([{...event,id:"000000000000000000000003"}],{page:2,perPage:2,perTotal:3});
@@ -434,4 +435,79 @@ test("planner cookie session is accepted independently from the captain-cookie n
     key=>key===plannerKey?PERSONAL_SCOPES:"openid offline m3p.f.ar.ros");
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=roster",ORIGIN,plannerCookie),f.env,accessFetcher,1000);
   assert.equal(response.status,200);assert.equal((await response.json()).data[0].id,"PlannerCharacter");
+});
+
+test("production-shaped full event pages without asOf reach the shared eligibility engine in both languages",async()=>{
+  const rows=Array.from({length:109},(_,i)=>({id:(i+1).toString(16).padStart(24,"0"),
+    type:"milestone",startTime:1700000000,endTime:1900000000,name:"Fixture "+i,
+    milestone:{scoring:{methods:[]}}}));
+  const f=setup(url=>{
+    const query=new URL(url).searchParams;
+    assert.equal(query.get("page"),"1");assert.equal(query.get("perPage"),"10000");
+    assert.equal(query.get("eventInfo"),"full");
+    return Response.json({data:rows,meta:{version:1,hashes:{events:"synthetic"},page:1,perPage:10000,perTotal:109}});
+  });
+  const now=Date.now();
+  for(const lang of ["fr","en"]){
+    const res=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang="+lang),f.env,accessFetcher,now);
+    assert.equal(res.status,200);
+    const body=await res.json(),eligibility=personalEventEligibility(body,now);
+    assert.equal(eligibility.status,"complete");assert.equal(eligibility.ids.size,109);
+    assert.equal(body.upstream.asOf,null);
+  }
+  assert.equal(f.calls.length,2);
+});
+
+test("valid previous full caches migrate without a provider call and remain session-bound",async()=>{
+  let failing=false;
+  const f=setup(()=>{if(failing)throw Error("unexpected provider call");
+    return payload([{id:"a".repeat(24)}]);});
+  const now=Date.now(),path="/admin/api/event-planner?resource=events&lang=fr";
+  const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now);
+  assert.equal(first.status,200);
+  const storage=[...f.storageByKey.values()][0],slot="planner:events:fr:full-v2";
+  storage.set("planner:events:fr:full-v1",storage.get(slot));storage.delete(slot);
+  failing=true;
+  const migrated=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now+1);
+  assert.equal((await migrated.json()).cache.hit,true);assert.equal(f.calls.length,1);
+  const other=await handleEventPlannerApi(f.request(path,ORIGIN,OTHER_COOKIE),f.env,accessFetcher,now+1);
+  assert.equal(other.status,502,"another account cannot read the previous selection");
+});
+
+test("manual refresh uses a dated complete fallback only for transient failures within the personal validity window",async()=>{
+  let status=200;
+  const f=setup(()=>status===200?payload([]):Response.json({error:"unavailable"},{status}));
+  const now=Date.now(),path="/admin/api/event-planner?resource=events&lang=fr";
+  let res=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now);
+  let body=await res.json();assert.equal(personalEventEligibility(body,now).ids.size,0);
+  status=503;
+  const warn=console.warn;console.warn=()=>{};
+  try{
+    res=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,now+310000);
+    body=await res.json();assert.equal(res.status,200);assert.equal(body.cache.stale,true);
+    assert.equal(Date.parse(body.retrievedAt),now);
+    res=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,now+310001);
+    assert.equal(res.status,429);
+    status=401;
+    res=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,now+330000);
+    assert.equal(res.status,502,"revoked access must not use a cached selection");
+    status=503;
+    res=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now+901000);
+    assert.equal(res.status,502,"expired selection cannot be presented as complete");
+  }finally{console.warn=warn;}
+});
+
+test("malformed previous caches and incomplete provider pages never become personal eligibility",async()=>{
+  const f=setup(()=>payload([{id:"a".repeat(24)}],{perPage:2,perTotal:3}));
+  const now=Date.now(),path="/admin/api/event-planner?resource=events&lang=fr";
+  const ok=setup(()=>payload([{id:"a".repeat(24)}]));
+  await handleEventPlannerApi(ok.request(path),ok.env,accessFetcher,now);
+  const entry=[...ok.storageByKey.values()][0].get("planner:events:fr:full-v2");
+  await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now);
+  const storage=[...f.storageByKey.values()][0];
+  storage.set("planner:events:fr:full-v1",{...entry,response:{...entry.response,upstream:{...entry.response.upstream,totalVerified:false}}});
+  const warn=console.warn;console.warn=()=>{};
+  try{const res=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now+1);
+    assert.equal(res.status,502);assert.equal((await res.json()).error,"incomplete-pagination");}
+  finally{console.warn=warn;}
 });

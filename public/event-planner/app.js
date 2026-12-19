@@ -1969,7 +1969,7 @@ async function loadOverview({refreshRoster=false}={}){
   const rosterKey=new URLSearchParams({resource:"roster",lang:"fr"}).toString();
   const refreshKey=new URLSearchParams({resource:"roster",lang:"fr",refresh:"1"}).toString();
   if(refreshRoster){
-    for(const lang of ["en","fr"])state.personalRequests.delete(new URLSearchParams({resource:"events",lang}).toString());
+    for(const key of state.personalRequests.keys())if(new URLSearchParams(key).get("resource")==="events")state.personalRequests.delete(key);
     for(const key of state.personalRequests.keys())if(new URLSearchParams(key).get("resource")==="detail")state.personalRequests.delete(key);
     state.details.clear();state.rewardDetails.clear();
     state.personalRequests.delete(rosterKey);state.personalRequests.delete(refreshKey);
@@ -1997,7 +1997,8 @@ async function loadOverview({refreshRoster=false}={}){
   }
   renderConnection(session);
   const [french,english,roster,consumables,isoitems,shards]=await Promise.all([
-    personalApi({resource:"events",lang:"fr"}),personalApi({resource:"events",lang:"en"}),
+    personalApi({resource:"events",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
+    personalApi({resource:"events",lang:"en",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"inventory",itemType:"CONSUMABLE",lang:"fr"}),
     personalApi({resource:"inventory",itemType:"ISOITEM",lang:"fr"}),
@@ -2039,6 +2040,12 @@ async function loadOverview({refreshRoster=false}={}){
   state.inventoryTypes={};
   if(state.inventory){installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);installInventoryResult("SHARD",shards);}
   buildObservations();renderEvents();
+  if(french.cache?.stale){
+    const observed=Date.parse(french.retrievedAt||"");
+    banner(Number.isFinite(observed)?"Dernière sélection personnelle valide du "+
+      new Date(observed).toLocaleString("fr-FR")+". Actualisation temporairement indisponible.":
+      "Dernière sélection personnelle temporairement conservée.","warning");
+  }
   if(state.initialEventId){
     const requestedId=state.initialEventId;state.initialEventId=null;
     const requested=activeEvents().find(event=>String(event.id)===requestedId&&!state.skipped.has(requestedId));

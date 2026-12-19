@@ -1,3 +1,4 @@
+import {qualifyPlannerProduction} from "./planner-production-qualification.js";
 import {reconcileRosterPublications} from "./roster-publication-reconciliation.js";
 import {checkEventReference} from "./event-reference-monitor.js";
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
@@ -246,6 +247,9 @@ async function startLogin(request, env, url, fetchImpl=fetch) {
 
 export default {
   async scheduled(controller, env) {
+    if(controller?.cron==="* * * * *"){
+      try{await qualifyPlannerProduction(env);}catch{console.warn("planner-qualification-unavailable");}
+    }
     // Reuse the existing every-minute Cloudflare trigger; no extra cron.
     // Paris local 00:10, 03:10, ..., 21:10, including DST changes.
     if(controller?.cron==="* * * * *"){
