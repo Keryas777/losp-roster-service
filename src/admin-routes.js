@@ -301,7 +301,7 @@ PUBLIC_SOURCE_ROUTES.map(x=>'<option value="'+x.id+'">'+x.id+'</option>').join('
 '</div><p class="muted">Tous les champs des réponses, y compris les sous-objets, sont consultables en JSON brut.</p>'+
 '<button id="load">Afficher les données</button><p id="status" role="status"></p></section>'+
 '<section id="output">Choisis un compte et une rubrique.</section></main>'+
-'<script src="/admin-navigation.js?v=2" defer></script>'+ 
+'<script src="/admin-navigation.js?v=2" defer></script>'+
 '<script src="/admin-player-links.js" defer></script>'+ 
 '<script src="/admin-collection-dashboard.js" defer></script>'+
 '<script src="/admin-explorer.js" defer></script>'+
@@ -311,7 +311,7 @@ PUBLIC_SOURCE_ROUTES.map(x=>'<option value="'+x.id+'">'+x.id+'</option>').join('
 '<script src="/admin-roster-r2-coverage.js" defer></script>'+ 
 '<script src="/admin-player-extras.js" defer></script>'+
 '<script src="/admin-player-r2-explorer.js" defer></script>'+ 
-'<script src="/admin-events-reference.js?v=2" defer></script>'+ 
+'<script src="/admin-events-reference.js?v=2" defer></script>'+
 '<script src="/admin-player-campaign.js" defer></script>'+
 '<script src="/admin-arena-coverage.js" defer></script>'+
 '<script src="/admin-reward-info-manual.js" defer></script>'+ 
