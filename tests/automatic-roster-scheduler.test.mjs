@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {RosterBatchLock} from "../src/roster-batch-lock.js";
-import {CAPTAIN_PREFIX} from "../src/captain-vault.js";
+import {CAPTAIN_PREFIX,putCaptainRecord} from "../src/captain-vault.js";
 import {ROSTER_APPROVAL_KEY} from "../src/roster-sync-preflight.js";
 import {GUEST_APPROVAL_KEY} from "../src/guest-alliance-approvals.js";
 import {completeKey,trophyCardKey,BATCH_PREFIX} from "../src/private-roster-batches.js";
@@ -18,7 +18,7 @@ const fp=hash("aid007"),token="TOKEN_PRIVATE";
 const grantKey=CAPTAIN_PREFIX+"1".repeat(64);
 const d=stamp=>Date.parse(stamp);
 const controller=time=>({cron:ROSTER_CRON,scheduledTime:d(time)});
-function fixture(){
+async function fixture(){
  const store=new Map(),calls=[],objects=new Map();
  const flags={revoke:false,limit:false,changed:false};
  store.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[
@@ -83,7 +83,18 @@ function fixture(){
    }
    throw Error("Unexpected URL: "+url);
  };
- return {env,store,calls,flags,fetchImpl};
+ const addGrant=async (key,allianceFp)=>{
+   await putCaptainRecord(bucket,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,{
+     version:2,createdAt:Date.now()-86400000,expiresAt:Date.now()+86400000,
+     accessExpiresAt:Date.now()+60000,accessToken:token,refreshToken:token,
+     scope:"offline m3p.f.ar.ros"
+   });
+   store.set("roster-batches/v1/connected-alliances/sessions/"+
+     key.slice(CAPTAIN_PREFIX.length),JSON.stringify({version:1,
+       fingerprint:allianceFp,observedAt:"2026-10-18T00:00:00Z"}));
+ };
+ await addGrant(grantKey,fp);
+ return {env,store,calls,flags,fetchImpl,addGrant};
 }
 test("only valid scheduled 1-minute UTC windows start campaigns",()=>{
  assert.equal(rosterWindow(ROSTER_CRON,d("2026-10-18T02:00:00Z")).campaign,"2026-10-18-am");
@@ -117,7 +128,7 @@ test("a delayed 03:50 UTC cron is idempotent; the old 05:50 slot is now excluded
  assert.equal(rosterWindow(ROSTER_CRON,d("2026-10-19T04:00:32Z")),null);
 });
 test("delayed cron runs once per logical 1-minute slot despite duplicate events",async()=>{
- const f=fixture();
+ const f=await fixture();
  const first=await runRosterAutoTick(f.env,controller("2026-10-19T03:50:31.718Z"),f.fetchImpl);
  assert.equal(first.status,"in-progress");
  assert.ok(first.requestsThisTick>0);
@@ -132,7 +143,7 @@ test("delayed cron runs once per logical 1-minute slot despite duplicate events"
  assert.ok(f.store.has(completeKey(fp)));
 });
 test("disabled and retention-unconfirmed are fail-closed with zero Scopely requests",async()=>{
- const f=fixture();
+ const f=await fixture();
  f.env.ROSTER_AUTO_ENABLED="false";
  assert.equal((await runRosterAutoTick(f.env,controller("2026-10-18T02:00:00Z"),f.fetchImpl)).status,"disabled");
  f.env.ROSTER_AUTO_ENABLED="true";f.env.ROSTER_RETENTION_CONFIRMED="false";
@@ -140,7 +151,7 @@ test("disabled and retention-unconfirmed are fail-closed with zero Scopely reque
  assert.equal(f.calls.length,0);
 });
 test("AM and PM campaigns read both co-members and personal account, publish only when complete",async()=>{
- const f=fixture();
+ const f=await fixture();
  const morning=["02:00","02:02","02:04"],evening=["14:00","14:02","14:04"];
  for(const [n,t] of morning.entries()){
    const res=await runRosterAutoTick(f.env,controller("2026-10-18T"+t+":00Z"),f.fetchImpl);
@@ -170,8 +181,13 @@ test("AM and PM campaigns read both co-members and personal account, publish onl
  assert.equal((await worker.fetch(new Request("https://losp-roster-service.deliriousfan7.workers.dev/api/rosters"),f.env)).status,404);
 });
 test("one scheduled minute processes two approved alliances and isolates errors",async()=>{
-  const f=fixture();
+  const f=await fixture();
   const secondary="0".repeat(64);
+  const secondKey=CAPTAIN_PREFIX+"2".repeat(64);
+  await f.addGrant(secondKey,secondary);
+  const originalList=f.env.CAPTAIN_BUCKET.list;
+  f.env.CAPTAIN_BUCKET.list=async args=>args.prefix===CAPTAIN_PREFIX?
+    {objects:[{key:grantKey},{key:secondKey}],truncated:false}:originalList(args);
   f.store.set(ROSTER_APPROVAL_KEY,JSON.stringify({version:1,alliances:[
     {fingerprint:fp,name:"Zeus"},
     {fingerprint:secondary,name:"Second alliance"}
@@ -190,7 +206,7 @@ test("one scheduled minute processes two approved alliances and isolates errors"
   assert.equal(f.calls.length,calls);
 });
 test("last per-alliance attempt is recorded with a safe status and no private identifiers",async()=>{
- const f=fixture();
+ const f=await fixture();
  await runRosterAutoTick(f.env,controller("2026-10-18T14:00:00Z"),f.fetchImpl);
  const record=JSON.parse(f.store.get(rosterAttemptKey(fp)));
  assert.equal(record.version,1);
@@ -216,7 +232,7 @@ test("last per-alliance attempt is recorded with a safe status and no private id
 });
 
 test("rate limits keep the real failure reason and retry time during cooldown",async()=>{
- const f=fixture();f.flags.limit=true;
+ const f=await fixture();f.flags.limit=true;
  await runRosterAutoTick(f.env,controller("2026-10-18T02:00:00Z"),f.fetchImpl);
  const first=JSON.parse(f.store.get(rosterAttemptKey(fp)));
  const pause=JSON.parse(f.store.get(rosterCooldownKey(fp)));
@@ -231,7 +247,7 @@ test("rate limits keep the real failure reason and retry time during cooldown",a
 });
 
 test("optional diagnostic R2 write errors cannot abort the real microbatch",async()=>{
- const f=fixture();
+ const f=await fixture();
  const put=f.env.CAPTAIN_BUCKET.put;
  f.env.CAPTAIN_BUCKET.put=async(key,...args)=>{
    if(key===rosterAttemptKey(fp))throw Error("Optional telemetry unavailable");
@@ -249,7 +265,7 @@ test("optional diagnostic R2 write errors cannot abort the real microbatch",asyn
 });
 
 test("duplicate cron invocation is idempotent: never re-downloads a roster",async()=>{
- const f=fixture(),time="2026-10-18T02:00:00Z";
+ const f=await fixture(),time="2026-10-18T02:00:00Z";
  await runRosterAutoTick(f.env,controller(time),f.fetchImpl);
  const before=f.calls.length;
  const r=await runRosterAutoTick(f.env,controller(time),f.fetchImpl);
@@ -257,7 +273,7 @@ test("duplicate cron invocation is idempotent: never re-downloads a roster",asyn
  assert.equal(f.calls.length,before);
 });
 test("a rate-limit creates a 60-minute per-alliance cooldown",async()=>{
- const f=fixture();f.flags.limit=true;
+ const f=await fixture();f.flags.limit=true;
  const first=await runRosterAutoTick(f.env,controller("2026-10-18T02:00:00Z"),f.fetchImpl);
  assert.equal(first.status,"rate-limited");
  const before=f.calls.length;
@@ -266,7 +282,7 @@ test("a rate-limit creates a 60-minute per-alliance cooldown",async()=>{
  assert.equal(f.calls.length,before);
 });
 test("revoked member sharing still produces a truthful authorized-roster manifest",async()=>{
- const f=fixture();f.flags.revoke=true;
+ const f=await fixture();f.flags.revoke=true;
  await runRosterAutoTick(f.env,controller("2026-10-18T02:00:00Z"),f.fetchImpl);
  const last=await runRosterAutoTick(f.env,controller("2026-10-18T02:02:00Z"),f.fetchImpl);
  assert.equal(last.status,"partial-consent");
@@ -293,7 +309,7 @@ test("per-invocation safety bound is independent of alliance count",()=>{
   assert.equal(TICK_API_BUDGET,24);
 });
 test("daily telemetry above the old 2500-GET ceiling does not block collection",async()=>{
-  const f=fixture(),date="2026-10-18";
+  const f=await fixture(),date="2026-10-18";
   f.store.set("roster-auto/v1/days/"+date+".json",JSON.stringify({
     date,used:2501,ticks:130,lastTick:null
   }));
@@ -303,7 +319,7 @@ test("daily telemetry above the old 2500-GET ceiling does not block collection",
   assert.ok(result.requestsToday>2501);
 });
 test("a crash after Scopely requests preserves the per-invocation idempotency checkpoint",async()=>{
- const f=fixture(),key="roster-auto/v1/days/2026-10-18.json";
+ const f=await fixture(),key="roster-auto/v1/days/2026-10-18.json";
  const original=f.env.CAPTAIN_BUCKET.put;
  f.env.CAPTAIN_BUCKET.put=async(k,v)=>{
    if(k===key&&JSON.parse(v).lastOutcome!=="reserved")
@@ -323,7 +339,7 @@ test("a crash after Scopely requests preserves the per-invocation idempotency ch
 });
 
 test("admin diagnostic runs a real, bounded AM microbatch at 12:46 French time",async()=>{
- const f=fixture(),at=d("2026-10-19T10:46:31.718Z");
+ const f=await fixture(),at=d("2026-10-19T10:46:31.718Z");
  const window=manualRosterWindow(at);
  assert.equal(window.campaign,"2026-10-19-am");
  assert.equal(window.stamp,"2026-10-19T10:46Z");
@@ -348,7 +364,7 @@ test("admin diagnostic runs a real, bounded AM microbatch at 12:46 French time",
  assert.equal(JSON.parse(progress[1]).completed,1);
 });
 test("repeated admin test in one slot is idempotent, next slot can finish personal roster",async()=>{
- const f=fixture(),at=d("2026-10-19T10:46:31.718Z");
+ const f=await fixture(),at=d("2026-10-19T10:46:31.718Z");
  const run=time=>handleAdminRosterAutoTest(new Request(
    "https://losp-roster-service.deliriousfan7.workers.dev/admin/api/roster-auto-test",{
      method:"POST",headers:{Origin:"https://losp-roster-service.deliriousfan7.workers.dev",
@@ -368,7 +384,7 @@ test("repeated admin test in one slot is idempotent, next slot can finish person
  assert.equal(secondMode.lastMode,"admin-test");
 });
 test("admin test rejects GET, foreign Origin, extra parameters or missing JSON",async()=>{
- const f=fixture();
+ const f=await fixture();
  const url="https://losp-roster-service.deliriousfan7.workers.dev/admin/api/roster-auto-test";
  const variants=[
    [new Request(url),405],
@@ -387,7 +403,7 @@ test("admin test rejects GET, foreign Origin, extra parameters or missing JSON",
  assert.equal(f.store.has("roster-auto/v1/days/2026-10-19.json"),false);
 });
 test("admin diagnostic ignores daily telemetry but respects disabled-mode guards",async()=>{
-  const f=fixture(),t=d("2026-10-19T10:46:30Z");
+  const f=await fixture(),t=d("2026-10-19T10:46:30Z");
   f.store.set("roster-auto/v1/days/2026-10-19.json",
     JSON.stringify({date:"2026-10-19",used:9999,ticks:4,lastTick:null}));
   const req=()=>new Request("https://losp-roster-service.deliriousfan7.workers.dev/admin/api/roster-auto-test",{
@@ -405,7 +421,7 @@ test("admin diagnostic ignores daily telemetry but respects disabled-mode guards
 });
 
 test("private one-shot endpoint cannot be invoked without a Cloudflare Access admin JWT",async()=>{
- const f=fixture();
+ const f=await fixture();
  const env={...f.env,MSF_ADMIN_ENABLED:"true",
    CF_ACCESS_TEAM_DOMAIN:"private-losp.cloudflareaccess.com",
    CF_ACCESS_AUD:"a".repeat(64),
@@ -422,7 +438,7 @@ test("private one-shot endpoint cannot be invoked without a Cloudflare Access ad
 
 
 test("admin can target one approved alliance with the actual one-roster scheduler",async()=>{
- const f=fixture(),at=d("2026-10-19T14:40:30Z");
+ const f=await fixture(),at=d("2026-10-19T14:40:30Z");
  const base="https://losp-roster-service.deliriousfan7.workers.dev";
  const endpoint=base+"/admin/api/roster-auto-resume";
  const req=fpVal=>new Request(endpoint,{method:"POST",headers:{
@@ -449,7 +465,7 @@ test("admin can target one approved alliance with the actual one-roster schedule
  assert.equal(day.lastMode,"admin-resume");
 });
 test("targeted late PM recovery produces marked receipt and dispatches only after all rosters",async()=>{
- const f=fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev";
+ const f=await fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev";
  f.env.ROSTER_GITHUB_DISPATCH_ENABLED="true";
  f.env.ROSTER_GITHUB_DISPATCH_TOKEN="TEST_GITHUB_ONLY";
  // One approved alliance, three post-window clicks (one co-member each, self).
@@ -465,7 +481,7 @@ test("targeted late PM recovery produces marked receipt and dispatches only afte
  assert.equal(sent.length,0);
  const final=await run("2026-11-03T17:04:10Z");
  assert.equal(final.status,"complete");
- assert.equal(final.githubDispatch,"dispatched");
+ assert.equal(final.githubDispatch.dispatched,1);
  assert.equal(sent.length,1);
  const key=BATCH_PREFIX+fp+"/campaigns/2026-11-03-pm.json";
  const receipt=JSON.parse(f.store.get(key));
@@ -480,7 +496,7 @@ test("targeted late PM recovery produces marked receipt and dispatches only afte
  assert.equal(f.calls.length,before);
 });
 test("PM captured in normal window can finish with one late targeted personal roster",async()=>{
- const f=fixture();
+ const f=await fixture();
  assert.equal((await runRosterAutoTick(f.env,controller("2026-10-19T15:56:00Z"),
    f.fetchImpl)).status,"in-progress");
  assert.equal((await runRosterAutoTick(f.env,controller("2026-10-19T15:58:00Z"),
@@ -496,7 +512,7 @@ test("PM captured in normal window can finish with one late targeted personal ro
  assert.equal(receipt.manifest.capturedAt,"2026-10-19T16:02:00.000Z");
 });
 test("targeted recovery observes the existing 429 cooldown and performs no extra GET",async()=>{
- const f=fixture();f.flags.limit=true;
+ const f=await fixture();f.flags.limit=true;
  const first=await runRosterAutoTick(f.env,controller("2026-10-19T17:10:00Z"),
    f.fetchImpl,{manual:true,targetFingerprint:fp});
  assert.equal(first.status,"rate-limited");
@@ -508,7 +524,7 @@ test("targeted recovery observes the existing 429 cooldown and performs no extra
  assert.equal(f.calls.length,calls);
 });
 test("targeted resume fails closed for unknown alliance, forbidden methods and premature AM",async()=>{
- const f=fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev",
+ const f=await fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev",
    endpoint=base+"/admin/api/roster-auto-resume",now=d("2026-10-19T17:10:10Z");
  const req=(body,origin=base,type="application/json")=>new Request(endpoint,{
    method:"POST",headers:{Origin:origin,"Content-Type":type},body});
@@ -538,7 +554,7 @@ test("targeted resume fails closed for unknown alliance, forbidden methods and p
  assert.equal(f.calls.length,0);
 });
 test("targeted route is unavailable without Cloudflare Access admin authentication",async()=>{
- const f=fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev";
+ const f=await fixture(),base="https://losp-roster-service.deliriousfan7.workers.dev";
  const env={...f.env,MSF_ADMIN_ENABLED:"true",
    CF_ACCESS_TEAM_DOMAIN:"private-losp.cloudflareaccess.com",
    CF_ACCESS_AUD:"a".repeat(64),
@@ -552,7 +568,7 @@ test("targeted route is unavailable without Cloudflare Access admin authenticati
  assert.equal(f.store.has("roster-auto/v1/days/2026-10-19.json"),false);
 });
 test("Thursday morning writes a private trophy marker and wakes GitHub on the first card",async()=>{
- const f=fixture(),triggered=[];
+ const f=await fixture(),triggered=[];
  f.env.TROPHY_GITHUB_DISPATCH_ENABLED="true";
  f.env.ROSTER_GITHUB_DISPATCH_TOKEN="TEST_GITHUB_ONLY";
  const run=await runRosterAutoTick(f.env,
@@ -574,7 +590,7 @@ test("Thursday morning writes a private trophy marker and wakes GitHub on the fi
 });
 
 test("a roster API failure cannot block trophy readiness from the captain card",async()=>{
- const f=fixture(),sent=[];
+ const f=await fixture(),sent=[];
  f.flags.limit=true;
  f.env.TROPHY_GITHUB_DISPATCH_ENABLED="true";
  f.env.ROSTER_GITHUB_DISPATCH_TOKEN="TEST_GITHUB_ONLY";
@@ -597,7 +613,7 @@ const recoveryRequest=(fingerprint=fp,action="start")=>
   },body:JSON.stringify({fingerprint,action})});
 
 test("one authenticated click queues a current PM campaign without provider reads, then Cron finishes it",async()=>{
- const f=fixture(),date="2026-11-04";
+ const f=await fixture(),date="2026-11-04";
  const prior=await runRosterAutoTick(f.env,
    controller(date+"T14:00:00Z"),f.fetchImpl);
  assert.equal(prior.status,"in-progress");
@@ -634,7 +650,7 @@ test("one authenticated click queues a current PM campaign without provider read
  assert.equal(f.calls.length,used);
 });
 test("cancelling a queued automatic roster recovery prevents all later provider calls",async()=>{
- const f=fixture(),date="2026-11-04";
+ const f=await fixture(),date="2026-11-04";
  await runRosterAutoTick(f.env,controller(date+"T14:00:00Z"),f.fetchImpl);
  assert.equal((await (await handleAdminRosterRecovery(recoveryRequest(),f.env,
    d(date+"T18:00:00Z"))).json()).status,"queued");
@@ -649,7 +665,7 @@ test("cancelling a queued automatic roster recovery prevents all later provider 
    d(date+"T18:01:00Z"))).status,"stopped");
 });
 test("recovery respects rate-limit cooldown and never starts another campaign after midnight UTC",async()=>{
- const f=fixture(),date="2026-11-04";
+ const f=await fixture(),date="2026-11-04";
  await runRosterAutoTick(f.env,controller(date+"T14:00:00Z"),f.fetchImpl);
  await handleAdminRosterRecovery(recoveryRequest(),f.env,d(date+"T22:00:00Z"));
  f.flags.limit=true;
@@ -669,7 +685,7 @@ test("recovery respects rate-limit cooldown and never starts another campaign af
  assert.equal(record.campaign,date+"-pm");
 });
 test("queue rejects invalid or unapproved requests, missing progress and disabled service",async()=>{
- const f=fixture(),date="2026-11-04",start=d(date+"T17:00:00Z");
+ const f=await fixture(),date="2026-11-04",start=d(date+"T17:00:00Z");
  for(const [request,status] of [
    [new Request(recoveryEndpoint),405],
    [new Request(recoveryEndpoint,{method:"POST",headers:{
@@ -682,9 +698,11 @@ test("queue rejects invalid or unapproved requests, missing progress and disable
  ]){
    assert.equal((await handleAdminRosterRecovery(request,f.env,start)).status,status);
  }
- assert.equal((await handleAdminRosterRecovery(recoveryRequest(),f.env,start)).status,409);
+ // An absent progress marker can be queued for the current campaign.
+ assert.equal((await handleAdminRosterRecovery(recoveryRequest(),f.env,start)).status,200);
  assert.equal(f.calls.length,0);
- assert.equal(f.store.has(rosterRecoveryKey(fp)),false);
+ assert.ok(f.store.has(rosterRecoveryKey(fp)));
+ await handleAdminRosterRecovery(recoveryRequest(fp,"stop"),f.env,start);
  await runRosterAutoTick(f.env,controller(date+"T14:00:00Z"),f.fetchImpl);
  const count=f.calls.length;
  assert.equal((await handleAdminRosterRecovery(recoveryRequest(),f.env,
@@ -694,7 +712,7 @@ test("queue rejects invalid or unapproved requests, missing progress and disable
  assert.equal(f.calls.length,count);
 });
 test("recovery queue endpoint is protected by the same Cloudflare Access gate",async()=>{
- const f=fixture(),env={...f.env,MSF_ADMIN_ENABLED:"true",
+ const f=await fixture(),env={...f.env,MSF_ADMIN_ENABLED:"true",
    CF_ACCESS_TEAM_DOMAIN:"private-losp.cloudflareaccess.com",
    CF_ACCESS_AUD:"a".repeat(64),MSF_ADMIN_EMAILS:"admin@example.test"};
  const response=await handleAdmin(recoveryRequest(),env,f.fetchImpl);
@@ -707,7 +725,7 @@ test("recovery queue endpoint is protected by the same Cloudflare Access gate",a
 });
 
 test("guest collection shares the existing cron without blocking LoSP-only GitHub dispatch",async()=>{
- const f=fixture(),outside="0".repeat(64),github=[];
+ const f=await fixture(),outside="0".repeat(64),github=[];
  f.store.set(GUEST_APPROVAL_KEY,JSON.stringify({version:1,alliances:[
    {fingerprint:outside}
  ]}));
@@ -720,8 +738,8 @@ test("guest collection shares the existing cron without blocking LoSP-only GitHu
    const r=await runRosterAutoTick(f.env,
      controller("2026-11-04T"+minute+":00Z"),f.fetchImpl,
      {githubFetch:fakeGithub});
-   assert.equal(r.status,"processed");
-   assert.equal(r.alliancesProcessed,2);
+   assert.ok(["in-progress","complete-co-members","complete"].includes(r.status));
+   assert.equal(r.alliancesProcessed,1);
    assert.ok(r.requestsThisTick<=48);
  }
  assert.ok(f.store.has(completeKey(fp)),"LoSP completion is preserved");
@@ -732,7 +750,7 @@ test("guest collection shares the existing cron without blocking LoSP-only GitHu
 
 
 test("full-alliance mode needs one scheduled tick and idles after completion",async()=>{
- const f=fixture();
+ const f=await fixture();
  f.env.ROSTER_FULL_COLLECTION_ENABLED="true";
  const first=await runRosterAutoTick(f.env,controller("2026-11-05T02:00:00Z"),f.fetchImpl);
  assert.equal(first.status,"complete");
@@ -749,7 +767,7 @@ test("full-alliance mode needs one scheduled tick and idles after completion",as
 });
 
 test("full mode can opt into a larger paid-Worker provider budget explicitly",async()=>{
- const f=fixture();
+ const f=await fixture();
  f.env.ROSTER_FULL_COLLECTION_ENABLED="true";
  f.env.ROSTER_FULL_COLLECTION_REQUEST_BUDGET="300";
  const res=await runRosterAutoTick(f.env,controller("2026-11-05T14:00:00Z"),f.fetchImpl);

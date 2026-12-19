@@ -46,7 +46,7 @@ async function ready(bucket,fp,slot){
   if(raw.length>64000)return false;
   let record;
   try{record=JSON.parse(raw);}catch{return false;}
-  return guestRosterDispatchReceiptValid(record,fp,slot);
+  return guestRosterDispatchReceiptValid(record,fp,slot,Date.parse(slot.stamp)||Date.now());
 }
 
 export async function dispatchGuestRosterCampaigns(env,slot,fetchGithub=fetch){

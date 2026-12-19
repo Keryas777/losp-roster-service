@@ -1,3 +1,4 @@
+import {collectionEligibility} from "./collection-eligibility.js";
 // Independent AM/PM member-info micro-campaigns on the EXISTING every-minute
 // Cloudflare trigger. Separate invocation from roster cron: never adds GETs
 // to a roster tick or violates its 50-subrequest Worker ceiling.
@@ -18,7 +19,9 @@ export async function runMemberInfoAutoTick(env,scheduledTime,fetchImpl=fetch){
   const stamp=date.toISOString().slice(0,16)+"Z";
   const slot={campaign,stamp};
   try{
-    const approval=await readCollectibleApprovals(env);
+    const eligibility=await collectionEligibility(env,scheduledTime,{remember:true});
+    const approval={status:eligibility.status==="ok"?"configured":eligibility.status,
+      alliances:eligibility.rows.filter(a=>a.collectable)};
     if(approval.status!=="configured"||!approval.alliances.length)
       return {status:"no-approved-alliances"};
     const alliances=approval.alliances.map(a=>a.fingerprint).sort();

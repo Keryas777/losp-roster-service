@@ -1,3 +1,4 @@
+import {reconcileRosterPublications} from "./roster-publication-reconciliation.js";
 import {checkEventReference} from "./event-reference-monitor.js";
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
 import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
@@ -263,6 +264,12 @@ export default {
           ...(reward.members?{members:reward.members}:{})
         }));
       const scheduled=controller.scheduledTime;
+      // Publication recovery is independent of provider collection windows.
+      if(new Date(scheduled).getUTCMinutes()%5===0){
+        const reconciliation=await reconcileRosterPublications(env,scheduled);
+        if(reconciliation.status!=="disabled")console.info("roster-publication-reconciliation",
+          JSON.stringify(reconciliation));
+      }
       if(info.status==="outside-window"&&reward.status==="outside-window"){
         const publication=await dispatchInfoPublication(env,scheduled);
         if(["dispatched","retry-pending"].includes(publication.status))
