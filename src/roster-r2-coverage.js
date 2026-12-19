@@ -1,3 +1,4 @@
+import {collectionEligibility} from "./collection-eligibility.js";
 // Admin-only, read-only view of APPROVED roster snapshots already in R2.
 // No Scopely GET, OAuth refresh, Durable Object lock or storage mutation.
 import {readCollectibleApprovals,readGuestApprovals} from "./guest-alliance-approvals.js";
@@ -121,6 +122,7 @@ async function allianceState(bucket,entry,now,full){
     const sameRun=progressOK&&p.runId===m.runId&&p.membershipDigest===m.membershipDigest;
     Object.assign(manifest,{capturedAt:m.capturedAt,expiresAt:m.expiresAt,
       members:m.total,observedMembers:m.observedMembers,coMembers:m.coMembers,
+      technicalStatus:"complete",
       coverage:m.coverage||"all-members",
       notSharedCount:m.notSharedCount??0,
       matchesCurrentProgress:progressOK?sameRun:null});
@@ -165,13 +167,16 @@ export async function handleRosterR2Coverage(request,env,now=Date.now()){
     const guestKeys=new Map((guestRegistry?.status==="configured"?guestRegistry.alliances:[])
       .filter(a=>guestFingerprints.has(a.fingerprint)&&a.allianceKey)
       .map(a=>[a.fingerprint,a.allianceKey]));
+    const eligibility=await collectionEligibility(env,now);
+    const eligibilityById=new Map(eligibility.rows.map(a=>[a.fingerprint,a.status]));
     const alliances=[];
     for(const item of entries){
       const display=guestNames.has(item.fingerprint)?
         {...item,name:guestNames.get(item.fingerprint)}:
         guestKeys.has(item.fingerprint)?
           {...item,name:guestKeys.get(item.fingerprint)}:item;
-      const state=await allianceState(bucket,display,now,full);
+      const state={...await allianceState(bucket,display,now,full),
+        eligibility:eligibilityById.get(item.fingerprint)||"unavailable"};
       const egr={
         "endgame-revolution-orange":{label:"Orange",color:"#F6952C"},
         "endgame-revolution-red":{label:"Rouge",color:"#ED3946"},

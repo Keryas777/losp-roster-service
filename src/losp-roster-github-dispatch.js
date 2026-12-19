@@ -32,7 +32,7 @@ export async function dispatchLoSPRosterCampaigns(env,slot,fetchGithub=fetch){
       const raw=await item.text();
       if(raw.length>64000){result.awaiting++;continue;}
       const receipt=JSON.parse(raw);
-      if(!guestRosterDispatchReceiptValid(receipt,row.fingerprint,slot)){
+      if(!guestRosterDispatchReceiptValid(receipt,row.fingerprint,slot,Date.parse(slot.stamp)||Date.now())){
         result.awaiting++;continue;
       }
       const response=await fetchGithub(API,{
