@@ -9,8 +9,8 @@ import { CONNECTED_ALLIANCE_PREFIX } from "./connected-alliance-index.js";
 import { validAccountLinkTag, validMembershipVersion } from "./account-link-provenance.js";
 import { API_KEY } from "./player-card.js";
 import { normalizePlannerRoster } from "./personal-roster-normalization.js";
-import { archivedGameItemReference } from "./game-archive-item-search.js";
-import { lookupGameItemReferences,cachedGameItemReference } from "./game-catalog-archive.js";
+import { lookupGameItemReferences } from "./game-catalog-archive.js";
+import {catalogResourceReferences,readResourceReference} from "./msf-resource-reference.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const API="https://api.marvelstrikeforce.com";
@@ -488,7 +488,7 @@ export function publicRoute(route){
 }
 export function publicExplorerCatalog(){
   return {openApiVersion:"beta 0.2.1",source:"https://developer.marvelstrikeforce.com/beta/msf-api.json",
-    endpoints:SCOPELY_PLAYER_ENDPOINTS.map(publicRoute)};
+    endpoints:SCOPELY_PLAYER_ENDPOINTS.map(publicRoute),resourceReferences:catalogResourceReferences()};
 }
 function validatedParams(route,supplied={},page=null){
   if(!isObject(supplied)||Object.keys(supplied).some(key=>!route.params.includes(key)))return null;
@@ -977,8 +977,8 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<div class="toolbar"><label for="category-select">Catégorie à explorer</label><select id="category-select"><option value="">Choisir une catégorie</option></select><button id="load-cache" class="secondary" type="button">Consulter les données disponibles</button><button id="collect-selected" type="button">Explorer les endpoints sélectionnés</button><button id="collect-category" class="secondary" type="button">Explorer cette catégorie</button><button id="collect-all" class="secondary" type="button">Explorer toutes les routes accessibles</button><label class="inline"><input id="single-page" type="checkbox">Première page seulement (résultat partiel)</label><label class="inline"><input id="force-refresh" type="checkbox">Forcer une nouvelle récupération</label><button id="cancel-collect" class="danger" type="button" disabled>Annuler la campagne</button></div>'+ 
     '<button id="clear-results" class="secondary" type="button">Effacer les résultats en mémoire</button><p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
     '<section><h2>Ressources de l’inventaire chargé</h2><p>Consulte les lignes originales avec leur provenance. Les noms proviennent du référentiel officiel archivé ou d’une recherche explicite dans le catalogue Scopely. Une quantité inconnue reste inconnue.</p>'+
-    '<div class="toolbar"><button id="resource-archive" class="secondary" type="button">Associer les noms du catalogue R2</button><button id="resource-fr" class="secondary" type="button">Compléter les noms en français via Scopely</button><button id="resource-en" class="secondary" type="button">Compléter les noms en anglais via Scopely</button><button id="resource-stop" class="danger" type="button">Arrêter la recherche de noms</button><button id="resource-export" class="secondary" type="button">Exporter les lignes en CSV privé</button></div>'+
-    '<div class="search-grid"><label>Identifiant, nom, préfixe ou provenance<input id="resource-query" type="search"></label><label>Quantité exacte<input id="resource-quantity" inputmode="decimal" type="text"></label><label>Fonction<select id="resource-kind"><option value="">Toutes</option><option value="inventory">Objet d’inventaire</option><option value="currency">Monnaie</option><option value="progression">Progression</option><option value="cosmetic">Cosmétique</option><option value="mode">Avantage de mode</option><option value="unknown">Indéterminée</option></select></label></div><p>La recherche de noms porte sur les lignes correspondant aux filtres saisis.</p><p id="resource-status" role="status">Charge d’abord un inventaire.</p><div id="resource-table"></div><div class="toolbar"><button id="resource-prev" class="secondary" type="button">Page précédente</button><button id="resource-next" class="secondary" type="button">Afficher la suite</button></div></section>'+
+    '<div class="toolbar"><button id="resource-archive" class="secondary" type="button">Actualiser les références archivées</button><button id="resource-fr" class="secondary" type="button">Compléter les noms en français via Scopely</button><button id="resource-en" class="secondary" type="button">Compléter les noms en anglais via Scopely</button><button id="resource-stop" class="danger" type="button">Arrêter la recherche de noms</button><button id="resource-export" class="secondary" type="button">Exporter les lignes en CSV privé</button></div>'+
+    '<div class="search-grid"><label>Identifiant, nom, préfixe ou provenance<input id="resource-query" type="search"></label><label>Quantité exacte<input id="resource-quantity" inputmode="decimal" type="text"></label><label>Catégorie<select id="resource-kind"><option value="">Toutes</option></select></label><label>Sous-catégorie<select id="resource-subkind"><option value="">Toutes</option></select></label></div><p id="resource-origin" class="small-note"></p><p id="resource-status" role="status">Charge d’abord un inventaire.</p><div id="resource-table"></div><div class="toolbar"><button id="resource-prev" class="secondary" type="button">Page précédente</button><button id="resource-next" class="secondary" type="button">Afficher la suite</button></div></section>'+
     '<section><h2>Recherche transversale</h2><p>La recherche parcourt les réponses chargées dans cette page. Une correspondance numérique reste une piste à vérifier.</p>'+ 
     '<div class="search-grid"><label>Mode<select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur numérique approximative</option><option value="range">Intervalle numérique</option></select></label>'+ 
     '<label>Valeur<input id="search-value" type="search" inputmode="decimal" placeholder="ex. 1 234 567"></label>'+ 
@@ -988,7 +988,7 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<section><h2>Toutes les données chargées</h2><div class="view-tabs" role="group" aria-label="Représentation"><button data-view="original" class="active">Vue originale</button><button data-view="normalized">Vue normalisée</button><button data-view="comparison">Comparaison</button></div><div id="global-view"></div></section>'+ 
     '</main><script type="module" src="/admin-scopely-explorer.js"></script></body></html>';
   return new Response(html,{headers:{...PRIVATE_HEADERS,"Content-Type":"text/html; charset=utf-8",
-    "X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}});
+    "X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://assets.marvelstrikeforce.com; base-uri 'none'; frame-ancestors 'none'"}});
 }
 
 export async function handleScopelyExplorerConsent(request,env,fetchImpl=fetch,now=Date.now()){
@@ -1079,14 +1079,9 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
     const items=[];
     for(const id of body.ids){
       try{
-        const item=await archivedGameItemReference(env.CAPTAIN_BUCKET,id,now);
-        const localized={};
-        for(const lang of ["fr","en"]){
-          const cached=await cachedGameItemReference(env.CAPTAIN_BUCKET,id,lang,now).catch(()=>null);
-          if(cached)localized[lang]=cached;
-        }
-        items.push(item?{...item,status:"found",localized}:
-          Object.keys(localized).length?{id,status:"found",localized}:{id,status:"not-indexed"});
+        const {archived:item,localized,resource}=await readResourceReference(env.CAPTAIN_BUCKET,id,now);
+        items.push(item?{...item,status:"found",localized,resource}:
+          resource?{id,status:"found",localized,resource}:{id,status:"not-indexed"});
       }catch{items.push({id,status:"archive-unavailable"});}
     }
     return json({status:"complete",items});

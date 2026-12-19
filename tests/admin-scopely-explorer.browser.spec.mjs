@@ -26,7 +26,7 @@ const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,st
 const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",status:"authorized",
   oauthStatus:"active",canReadCache:true,canExploreLive:true,explorerConsentStatus:"active",isCurrentBrowserAccount:false};
 let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
-let nextCatalogMutation=null,playersStatus=200;
+let nextCatalogMutation=null,playersStatus=200,largeInventory=false;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
 <section><button id="load-players">Charger les comptes connectés à Scopely</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
@@ -69,8 +69,9 @@ const server=createServer(async(req,res)=>{
       retrievedAt:new Date().toISOString(),rowCount:1,pageCount:1,totalAnnounced:1,complete:true,
       completeness:"confirmed",bytes:140,pageSizes:[{page:1,requested:100,reported:100,rows:1}],
       pages:[{page:1,httpStatus:200,receivedAt:new Date().toISOString(),payload:{
-        data:[{id:"SC",item:{id:"SC",name:"Gold"},quantity:1234567,unmodeledField:{futureMetric:42}}],
-        meta:{page:1,perPage:100,perTotal:1}}}],normalized:null,normalizationStatus:"no-existing-projection"}));
+        data:largeInventory?Array.from({length:1405},(_,i)=>({item:"GEAR_TEST_"+i,quantity:i})):
+          [{id:"SC",item:{id:"SC",name:"Gold"},quantity:1234567,unmodeledField:{futureMetric:42}}],
+        meta:{page:1,perPage:100,perTotal:largeInventory?1405:1}}}],normalized:null,normalizationStatus:"no-existing-projection"}));
   }
   if(pathname==="/admin/api/scopely-explorer/cache"){
     cacheCalls++;return send(200,"application/json",JSON.stringify({status:"not-requested",endpoint:"personal-inventory",
@@ -141,13 +142,14 @@ try{
   await page.waitForFunction(()=>document.querySelector("#resource-table")?.textContent.includes("Or"));
   await page.locator("#resource-quantity").fill("1 234 567");
   assert.match(await page.locator("#resource-table").textContent(),/1234567/);
-  await page.locator("#resource-kind").selectOption("cosmetic");
-  assert.equal(await page.locator("#resource-table tbody tr").count(),0);
   await page.locator("#resource-kind").selectOption("currency");
-  assert.equal(await page.locator("#resource-table tbody tr").count(),1);
+  assert.equal(await page.locator("#resource-table .resource-entry").count(),1);
+  await page.locator("#resource-query").fill("absent");
+  assert.equal(await page.locator("#resource-table .resource-entry").count(),0);
+  await page.locator("#resource-query").fill("");
   await page.locator("#resource-kind").selectOption("");
   await page.locator("#resource-quantity").fill("0");
-  assert.equal(await page.locator("#resource-table tbody tr").count(),0);
+  assert.equal(await page.locator("#resource-table .resource-entry").count(),0);
   await page.locator("#search-mode").selectOption("exact");
   await page.locator("#search-value").fill("1 234 567");
   await page.getByRole("button",{name:"Rechercher"}).click();
@@ -202,6 +204,27 @@ try{
   await revokeResponse;
   assert.ok(consentWrites.includes(false));
   assert.ok(await consentPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"consent page should fit mobile viewport");
+
+  largeInventory=true;
+  const largePage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await largePage.goto(base+"/admin/scopely-explorer");
+  await largePage.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
+  await largePage.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
+  await largePage.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
+  await largePage.locator('.route-check[data-endpoint="personal-inventory"]').check();
+  await largePage.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
+  await largePage.waitForFunction(()=>document.querySelector("#resource-status")?.textContent.includes("1405 lignes"));
+  assert.equal(await largePage.locator("#resource-table .resource-entry").count(),100);
+  assert.ok(await largePage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+  await largePage.locator("#resource-next").click();
+  assert.match(await largePage.locator("#resource-status").textContent(),/101–200/);
+  await largePage.locator("#resource-query").fill("GEAR_TEST_1404");
+  assert.equal(await largePage.locator("#resource-table .resource-entry").count(),1);
+  const download=largePage.waitForEvent("download");
+  await largePage.locator("#resource-export").click();
+  assert.equal((await download).suggestedFilename(),"ressources-scopely-privees.csv");
+  largeInventory=false;
+  await largePage.close();
 
   playersStatus=403;
   const authPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});

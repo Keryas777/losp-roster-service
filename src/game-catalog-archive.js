@@ -1,3 +1,4 @@
+import {normalizeOfficialResource} from "../public/scopely-resource-types.js";
 // Official MSF developer API: authorized GAME data only (never player paths).
 // Bounded, resumable R2 archive; all responses are private and full JSON bytes.
 // Scope: list roots and discoverable one-ID details; NOT combinatorial shortcuts.
@@ -755,7 +756,8 @@ function referenceSummary(item,id,lang,checkedAt){
     noInv:typeof item.noInv==="boolean"?item.noInv:null,
     noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
     tier:Number.isSafeInteger(item.tier)?item.tier:null,
-    source:"scopely-game-api",language:lang,checkedAt};
+    source:"scopely-game-api",language:lang,checkedAt,
+    resource:normalizeOfficialResource(item,{language:lang,source:"scopely-game-api",checkedAt})};
 }
 // Explicit, read-only game reference lookup. Shares the existing archive
 // lock and daily request budget, and never stores player data or OAuth tokens.

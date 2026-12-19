@@ -1,6 +1,7 @@
 // Private, exact-ID lookup of archived /game/v1/items/{id} responses.
 // No Scopely calls, no R2 writes, no player data or private R2 keys returned.
 import {GAME_ARCHIVE_ROOT} from "./game-catalog-archive.js";
+import {normalizeOfficialResource} from "../public/scopely-resource-types.js";
 
 const ROOT=GAME_ARCHIVE_ROOT,DIFF=ROOT+"diff/";
 const ACTIVE=ROOT+"active.json";
@@ -67,7 +68,7 @@ async function differential(b,path,now){
   const result=await verifiedJSON(b,key,hash,receipt.storedAt,now);
   return result.payload?
     {status:"found",source:"differential",storedAt:receipt.storedAt,
-      checkedAt:receipt.checkedAt,payload:result.payload}:
+      checkedAt:receipt.checkedAt,sha256:hash,payload:result.payload}:
     {issue:result.issue};
 }
 // Fast, verified lookup only. A missing pointer is not proof that the item
@@ -82,7 +83,9 @@ export async function archivedGameItemReference(bucket,id,now=Date.now()){
     noInv:typeof item.noInv==="boolean"?item.noInv:null,
     noDeco:typeof item.noDeco==="boolean"?item.noDeco:null,
     tier:Number.isSafeInteger(item.tier)?item.tier:null,
-    source:"game-archive-r2",checkedAt:result.checkedAt||result.storedAt};
+    source:"game-archive-r2",checkedAt:result.checkedAt||result.storedAt,
+    resource:normalizeOfficialResource(item,{source:"game-archive-r2",
+      checkedAt:result.checkedAt||result.storedAt,sha256:result.sha256})};
 }
 async function initialReceipt(b,receipt,path,run,now){
   if(receipt?.path!==path||receipt.status!==200)return null;
