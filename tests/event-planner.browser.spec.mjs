@@ -407,12 +407,12 @@ try{
   await unknownLoginLine.locator(".cc-line__progress").getByText("Progression inconnue",{exact:true}).waitFor();
   const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["dc18525de31afbbcfe817764","88e0be38efa67c8eee0e642a"].includes(call.eventId));
   assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"},{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"}],`${browserName} opening the parent loads both-language details for the parent and active feeder`);
+    [{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"},{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"}],`${browserName} opening the parent loads both-language details for the parent and active feeder`);
   await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="dc18525de31afbbcfe817764"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
   const detailCalls=commandDetails();
   assert.deepEqual(detailCalls.map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"},{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
+    [{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"},{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('button[data-action="select"][data-event-id="88e0be38efa67c8eee0e642a"]').click();
   await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="dc18525de31afbbcfe817764"]').click();
