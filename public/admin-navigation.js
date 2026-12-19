@@ -16,7 +16,7 @@
       "game-r2-inventory-start","game-orphan-start","game-provenance-start",
       "game-inspect-start","game-schema-start"]},
     {id:"advanced",label:"Outils avancés",targets:[
-      "player-extra-capture","msf-secondary-probe","pid-check","load","output"]}
+      "player-extra-capture","msf-secondary-probe","pid-check","load","output","events-reference-admin"]}
   ];
   const sections=[...main.children].filter(el=>el.tagName==="SECTION");
   const byGroup=new Map(groups.map(g=>[g.id,[]]));
@@ -62,7 +62,8 @@
     section.append(panel);
   }
   const desired=window.location.hash.slice(1);
-  let selected=groups.some(g=>g.id===desired)?desired:"overview";
+  const groupForHash=id=>groups.find(g=>g.id===id||g.targets.includes(id))?.id;
+  let selected=groupForHash(desired)||"overview";
   function select(id,updateHash=true){
     if(!byGroup.has(id))return;
     selected=id;
@@ -92,8 +93,13 @@
   main.before(nav);
   document.body.classList.add("admin-nav-ready");
   select(selected,false);
+  if(desired==="events-reference-admin"){
+    const section=document.getElementById(desired),panel=section?.querySelector("details");
+    if(panel)panel.open=true;
+  }
   window.addEventListener("hashchange",()=>{
     const id=window.location.hash.slice(1);
-    if(byGroup.has(id))select(id,false);
+    const group=groupForHash(id);
+    if(group)select(group,false);
   });
 })();

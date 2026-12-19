@@ -14,7 +14,7 @@ const wrapper={...base,id:hex("a"),locationHints:["lohub_wrapper"],
 const raid={...base,id:hex("b"),locationHints:["lohub_feeder"]};
 const war={...base,id:hex("c"),locationHints:["lohub_feeder"]};
 const extra={...base,id:hex("d"),locationHints:["lohub_feeder"]};
-const catalog={schemaVersion:1,status:"ok",events:[wrapper,raid,war,extra]};
+const catalog={schemaVersion:1,status:"ok",updatedAt:new Date(NOW).toISOString(),events:[wrapper,raid,war,extra]};
 
 test("only eligible public IDs are selected, not personal progression",()=>{
   const privateEvents=[

@@ -34,9 +34,9 @@ const hints=(event,hint)=>Array.isArray(event?.locationHints)&&
   event.locationHints.includes(hint);
 const pageCount=page=>{
   const n=page?.meta?.perTotal;
-  if(!Number.isSafeInteger(n)||n<1||n>PER_PAGE*MAX_PAGES)
+  if(!Number.isSafeInteger(n)||n<0||n>PER_PAGE*MAX_PAGES)
     throw Error("reference-invalid-total");
-  return Math.ceil(n/PER_PAGE);
+  return Math.max(1,Math.ceil(n/PER_PAGE));
 };
 async function providerPage(token,page,fetchImpl){
   const query=new URLSearchParams({lang:"fr",page:String(page),
@@ -63,10 +63,12 @@ async function providerPage(token,page,fetchImpl){
 async function collectPersonalEvents(token,fetchImpl){
   const first=await providerPage(token,1,fetchImpl);
   const total=first.meta.perTotal,count=pageCount(first),events=[];
+  const asOf=first.meta.asOf??null;
+  if(asOf!==null&&(typeof asOf!=="string"||!Number.isFinite(Date.parse(asOf))))throw Error("reference-invalid-as-of");
   for(let n=1;n<=count;n++){
     const page=n===1?first:await providerPage(token,n,fetchImpl);
     if(page.meta.page!==n||page.meta.perPage!==PER_PAGE||
-      page.meta.perTotal!==total||page.data.length!==
+      page.meta.perTotal!==total||(page.meta.asOf??null)!==asOf||page.data.length!==
         Math.min(PER_PAGE,total-(n-1)*PER_PAGE))
       throw Error("reference-incomplete-pagination");
     events.push(...page.data);
@@ -138,6 +140,18 @@ export function selectLevel110Events(catalog,personal,now=Date.now()){
   return {source:"scopely-player-level110-reference",bracket:"85_and_up",
     observedAt:iso(now),eligibleEventIds:ids.sort()};
 }
+// The public contract contains only official IDs and observation metadata.
+// The reference is complete only after every personal page has been verified.
+export function selectPublicEventEligibility(catalog,personal,now=Date.now()){
+  if(!Array.isArray(catalog?.events)||!Array.isArray(personal)||
+    !Number.isFinite(Date.parse(catalog.updatedAt||"")))throw Error("reference-invalid-input");
+  const publicIds=new Set(catalog.events.map(event=>event.id));
+  const ids=personal.map(event=>event?.id);
+  if(ids.some(id=>typeof id!=="string"||!ID.test(id)||!publicIds.has(id))||
+    new Set(ids).size!==ids.length||ids.length>1000)throw Error("reference-catalog-mismatch");
+  return {version:1,source:"scopely-player-events",scope:"player-events",status:"complete",
+    observedAt:iso(now),catalogUpdatedAt:catalog.updatedAt,eligibleEventIds:ids.sort()};
+}
 export async function attachLevel110Reference(catalog,env,fetchImpl=fetch,now=Date.now()){
   const config=await readEventReferenceConfig(env?.CAPTAIN_BUCKET);
   if(!config)return catalog; // Existing public catalogue remains unchanged until opt-in.
@@ -148,7 +162,33 @@ export async function attachLevel110Reference(catalog,env,fetchImpl=fetch,now=Da
   const token=await tokenForKey(env,CAPTAIN_PREFIX+config.session);
   if(!token)throw Error("reference-oauth-expired");
   const personal=await collectPersonalEvents(token,fetchImpl);
-  return {...catalog,objectiveEligibility:selectLevel110Events(catalog,personal,now)};
+  const eventEligibility=selectPublicEventEligibility(catalog,personal,now);
+  // Retain the historical command contract for existing consumers. An empty
+  // verified response is valid for the general contract, with no legacy claim.
+  const hasWrapper=personal.some(event=>live(event,now)&&hints(event,"lohub_wrapper"));
+  const legacy=hasWrapper?{objectiveEligibility:selectLevel110Events(catalog,personal,now)}:{};
+  return {...catalog,...legacy,eventEligibility};
+}
+async function referencePublicationStatus(bucket,fetchImpl){
+  let eligibility=null,publication=null;
+  try{
+    const entry=await bucket.get(GAME_ARCHIVE_ROOT+"events-daily/current.json");
+    const catalog=entry?JSON.parse(await entry.text())?.catalog:null;
+    const ref=catalog?.eventEligibility;
+    if(ref?.version===1&&ref.status==="complete"&&ref.scope==="player-events"&&
+      ref.source==="scopely-player-events"&&Array.isArray(ref.eligibleEventIds))
+      eligibility={status:"complete",observedAt:ref.observedAt,count:ref.eligibleEventIds.length};
+  }catch{}
+  try{
+    const response=await fetchImpl("https://keryas777.github.io/msf/data/evenements-snapshot.json?check="+Date.now(),
+      {cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000)});
+    if(response.ok){
+      const doc=await response.json();
+      if(doc?.source==="verified-daily-game-events"&&Number.isFinite(Date.parse(doc.updatedAt||"")))
+        publication={updatedAt:doc.updatedAt,eligibilityAvailable:doc.eventEligibility?.status==="complete"};
+    }
+  }catch{}
+  return {eligibility:eligibility||{status:"unavailable"},publication};
 }
 export async function manageEventReference(request,env,fetchImpl=fetch,now=Date.now()){
   const bucket=env?.CAPTAIN_BUCKET;
@@ -166,7 +206,8 @@ export async function manageEventReference(request,env,fetchImpl=fetch,now=Date.
           consecutiveFailures:raw.consecutiveFailures,collectionStatus:raw.collectionStatus,
           authStatus:raw.authStatus,storageStatus:raw.storageStatus};
       }catch{}
-      return answer({configured:!!config,health,bracket:config?.bracket||null,
+      const diagnostics=await referencePublicationStatus(bucket,fetchImpl);
+      return answer({configured:!!config,health,...diagnostics,bracket:config?.bracket||null,
         selectedSession:config?.session||null,
         approvedAt:config?.approvedAt||null});
     }catch{return answer({error:"configuration-unavailable"},503);}

@@ -11,7 +11,7 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const art="https://assets.marvelstrikeforce.com/key_art/PlannerTest.webp";
-const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
+const enEvent={id:"a74451b429bea59562612925",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:[],
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Gather cosmic seals",points:13}],cappedScorings:[
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
@@ -50,14 +50,14 @@ const optimizerEvent=(id,name,localized=false)=>({
     }}]
   }
 });
-const optimizerEventsEn=[optimizerEvent("optimizer-alpha","Optimizer Alpha"),optimizerEvent("optimizer-beta","Optimizer Beta")];
-const optimizerEventsFr=[optimizerEvent("optimizer-alpha","Événement Alpha",true),optimizerEvent("optimizer-beta","Événement Bêta",true)];
-const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
+const optimizerEventsEn=[optimizerEvent("56d469103521ff2a7352869c","Optimizer Alpha"),optimizerEvent("f041bf288551f20966bce151","Optimizer Beta")];
+const optimizerEventsFr=[optimizerEvent("56d469103521ff2a7352869c","Événement Alpha",true),optimizerEvent("f041bf288551f20966bce151","Événement Bêta",true)];
+const commandWrapper={id:"88e0be38efa67c8eee0e642a",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
   startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[{id:"default",objective:{
     progress:{points:100,completedTier:1,goalTier:2,claimableTiers:[]},tiers:{1:{goal:100},2:{goal:200}}
   }}]}};
-const commandFeeder={id:"command-feeder",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_feeder"],
+const commandFeeder={id:"dc18525de31afbbcfe817764",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_feeder"],
   startTime:now-1800,endTime:now+43200,milestone:{type:"solo",scoring:{methods:[],cappedScorings:[
     {cap:10,soFar:2,rewardTier:1,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:1}]},
     {cap:10,rewardTier:2,methods:[{description:"Daily Login",points:1}]}
@@ -87,11 +87,11 @@ const commandFeederFr={
 };
 
 const calendarEvent={...enEvent,name:"Événement de test",cardArt:art,popupArt:art};
-const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
+const campaign={id:"e932c0e0883c982a3d676908",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
 const campaignDetail={...campaign,details:"Une mission événementielle à suivre.",episodic:{...campaign.episodic,
   rewards:{daily:{description:"Bonus de campagne accessible",quantity:25}}}};
-const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-1200,endTime:now+2*86400,
+const blitz={id:"af1f446d9d50a8e84ab21487",name:"Blitz de test",type:"blitz",startTime:now-1200,endTime:now+2*86400,
   blitz:{
     scoring:{description:"Règles de classement du Blitz",methods:[{description:"Obtenir des points de Blitz",points:1}],cappedScorings:[
       {cap:10,rewardTier:1,methods:[{description:"Jouer au Blitz avec Captain America",points:1}]}
@@ -102,21 +102,21 @@ const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-120
       {item:{id:"BLITZ_TEST_UNKNOWN"},quantity:1}
     ]}}}}}]
   }};
-const tower={id:"tower-test",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
+const tower={id:"ac28cd3e56f0645c55d9873f",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
 const towerDetail={...tower,details:"Étages et récompenses de la tour.",tower:{floors:[{level:1,gearTier:21,reward:"Récompense du premier étage"}]}};
-const unknownMilestone={id:"unknown-milestone-test",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,cardArt:art,popupArt:art,
+const unknownMilestone={id:"4dfae357c24f3f7e1c96c540",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,cardArt:art,popupArt:art,
   milestone:{brackets:[{id:"default",objective:{progress:{},unpublishedValue:"Valeur d’objectif non publiée"}}]}};
 const unknownMilestoneDetail={...unknownMilestone,details:"Description détaillée du jalon à vérifier."};
-const sharedPeer={id:"shared-peer-test",name:"Événement partenaire",type:"milestone",startTime:now-900,endTime:now+2*86400,
+const sharedPeer={id:"1b6642ea07754a02395f0b71",name:"Événement partenaire",type:"milestone",startTime:now-900,endTime:now+2*86400,
   cardArt:art,popupArt:art,milestone:enEvent.milestone};
-const trial={id:"trial-test",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
+const trial={id:"c774a0957c68ad8a1f92b4aa",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
   cardArt:art,popupArt:art,pickYourPoison:{brackets:[{}]}};
 const hiddenEvents=[
-  {...calendarEvent,id:"past-test",name:"Jalon passé",startTime:now-90000,endTime:now-1000},
-  {...calendarEvent,id:"future-test",name:"Jalon futur",startTime:now+1000,endTime:now+90000},
-  {...calendarEvent,id:"battlepass-test",name:"Passe de combat",type:"battlePass"},
-  {...calendarEvent,id:"onboarding-test",name:"First S.T.R.I.K.E."},
-  {...calendarEvent,id:"feeder-test",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
+  {...calendarEvent,id:"931826e2faa6b87c1ee21973",name:"Jalon passé",startTime:now-90000,endTime:now-1000},
+  {...calendarEvent,id:"246a83b26c71f5fd11630550",name:"Jalon futur",startTime:now+1000,endTime:now+90000},
+  {...calendarEvent,id:"7605987f81a5e2200e0ba37c",name:"Passe de combat",type:"battlePass"},
+  {...calendarEvent,id:"bbaf6198685a3253165eb211",name:"First S.T.R.I.K.E."},
+  {...calendarEvent,id:"0b3e34b39cdbe49792662ba9",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
 ];
 const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,sharedPeer,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],[sharedPeer.id,sharedPeer],...hiddenEvents.map(item=>[item.id,item])]);
@@ -142,7 +142,7 @@ const qEvent=(id,name,lines,points,goals,hints=[],rewards={})=>({
   details:"Description de qualification",milestone:{type:"solo",scoring:{methods:[],cappedScorings:lines},
     brackets:[{id:"default",objective:{progress:{points,completedTier:18,claimableTiers:[]},
       tiers:Object.fromEntries(goals.map(([tier,goal])=>[tier,{goal,rewards:{allOf:rewards[tier]||[]}}]))}}]}});
-const decree=qEvent("qual-decree","Décret de Fatalis",[
+const decree=qEvent("da7b20077d49459c8f4eb522","Décret de Fatalis",[
   ...namedQualificationCharacters.slice(0,8).map(([id,name],i)=>{
     const cap=i===0||i===7?25000:15000;return qLine(`Play Blitz with ${name} at 7 Yellow Stars`,cap,cap);
   }),
@@ -162,20 +162,20 @@ decree.milestone.scoring.methods=[
   {description:"Spend Power Cores",points:20},
   {description:"Upgrade any character's basic ability to Level 7",points:1000}
 ];
-const qualParent=qEvent("qual-parent","Briseur de volontés",[],137,[[18,130],[19,140]],["lohub_wrapper"]);
+const qualParent=qEvent("87773c285b456c4373cda11b","Briseur de volontés",[],137,[[18,130],[19,140]],["lohub_wrapper"]);
 qualParent.startTime=now-4*86400;qualParent.endTime=now+20*86400;
-const qualDay=qEvent("qual-day","Briseur de volontés",[
+const qualDay=qEvent("e752ed2844b4c8e6a36ee2f7","Briseur de volontés",[
   qLine("Play Blitz with Ulysses Klaue",10,null,1,1),
   qLine("Play Blitz with Jocasta",10,null,1,2),
   qLine("Play Blitz with Acolyte of Doom characters",10,null,1,3)
 ],0,[],["lohub_feeder"],{});
 qualDay.startTime=now-3600;qualDay.endTime=now+3600;
-const qualWeek=qEvent("qual-week","Briseur de volontés",[
+const qualWeek=qEvent("618ed7345e053682ebbc6b6c","Briseur de volontés",[
   qLine("Play Blitz with Bastion",10,4,1,1),qLine("Play Blitz with Yelena Belova",10,10,1,2),
   qLine("Play Blitz with Jocasta at Gear Tier 20",10,null,1,3)
 ],12,[],["lohub_feeder"]);
 qualWeek.startTime=now-2*86400;qualWeek.endTime=now+5*86400;
-const qualPermanent=qEvent("qual-permanent","Briseur de volontés",[
+const qualPermanent=qEvent("def76cc192010ac47f49c682","Briseur de volontés",[
   qLine("Play Blitz with M.O.D.O.K.",1,1,1,1)
 ],10,[],["lohub_feeder"]);
 qualPermanent.startTime=now-86400;qualPermanent.endTime=now+19*86400;
@@ -183,11 +183,12 @@ for(const feeder of [qualDay,qualWeek,qualPermanent])for(const tier of [0,1,2])
   feeder.milestone.brackets[0].objective.tiers[tier]={goal:tier+1,rewards:{allOf:[
     {item:{id:"EVTA_META_PARENT",name:"Points de phase"},quantity:feeder===qualDay?1:10},
     {item:{id:"GOLD",name:"Or"},quantity:100}]}};
-const qualNoUpgrade=qEvent("qual-free","Actions sans amélioration",[
+const qualNoUpgrade=qEvent("c9d5e575619404d1fad499a3","Actions sans amélioration",[
   qLine("Play Blitz with Bastion",100,0,10),qLine("Daily Login",100,0,10)
 ],0,[[1,10],[2,50],[3,100]]);
 const qualificationEvents=[decree,qualParent,qualDay,qualWeek,qualPermanent,qualNoUpgrade];
 let qualificationEnabled=false;
+let incompleteEligibility=false;
 const apiCalls=[];
 const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
@@ -207,6 +208,7 @@ let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
+  if(pathname==="/__test/incomplete"){incompleteEligibility=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
@@ -248,6 +250,7 @@ const server=createServer(async(req,res)=>{
       qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
+    if(resource==="events"&&body.status==="ok"){body.resource="events";body.retrievedAt=new Date().toISOString();body.upstream={pages:1,total:body.data.length,totalVerified:!incompleteEligibility};}
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -351,13 +354,13 @@ try{
   await page.goto(base,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="command-feeder"]').count(),0);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="command-wrapper"]').count(),1);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="dc18525de31afbbcfe817764"]').count(),0);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"]').count(),1);
   assert.ok(apiCalls.some(call=>call.resource==="roster"&&call.lang==="fr"));
   assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"));
   assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="SHARD"));
   await page.waitForLoadState("networkidle");
-  await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
+  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
   await page.locator("#selected-event .planner-summary").waitFor();
   assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
   await measure("classique");
@@ -388,7 +391,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/qualification"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-  await page.locator('button[data-action="select"][data-event-id="qual-decree"]').click();
+  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   await measure("decret-fatalis");
   await page.getByRole("button",{name:"Planifier"}).click();
@@ -400,7 +403,7 @@ try{
   const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
   await unknown.locator("summary").click();await unknown.locator("p,li").first().waitFor();
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="qual-parent"]').click();
+  await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
   await page.locator("#selected-event").getByText("137",{exact:true}).first().waitFor();
@@ -409,7 +412,7 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="qual-free"]').click();
+  await page.locator('button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
   await measure("sans-amelioration");
   await page.getByRole("tab",{name:"Plan global"}).click();
@@ -445,9 +448,9 @@ try{
   }
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('#events-list button[data-action="skip"][data-event-id="qual-free"]').click();
+  await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.locator(".skipped-wrap summary").click();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="qual-free"]').click();
+  await page.locator('#skipped-list button[data-action="restore"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
   await page.goto(base,{waitUntil:"networkidle"});
@@ -458,7 +461,7 @@ try{
   assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources nécessaires",{exact:true}).click();
-  await panel.getByText(/1 · Composant d’équipement/).waitFor();
+  await panel.locator(".planner-cost-preview").filter({hasText:"1 · Composant d’équipement"}).waitFor();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
@@ -473,7 +476,7 @@ try{
         await route.fulfill({status:200,body:bytes,contentType:relative.endsWith(".css")?"text/css":relative.endsWith(".json")?"application/json":"text/javascript"});
       }catch{await route.continue();}
     });
-    for(const [id,name] of [["qual-decree","decret-fatalis"],["qual-parent","briseur-volontes"]]){
+    for(const [id,name] of [["da7b20077d49459c8f4eb522","decret-fatalis"],["87773c285b456c4373cda11b","briseur-volontes"]]){
       await page.goto(base+"?eventId="+id,{waitUntil:"networkidle"});
       try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
       catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
@@ -491,6 +494,13 @@ try{
       await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
     }
   }
+  await page.unroute("**/admin/events-planner/**");
+  await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
+  await page.evaluate(async()=>fetch("/__test/incomplete"));
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+  assert.equal(await page.locator(".planner-event-card").count(),0,"incomplete personal eligibility cannot enable planning");
   assert.deepEqual(runtimeErrors,[]);
   console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
