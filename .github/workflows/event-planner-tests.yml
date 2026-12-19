@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "src/event-planner-*.js"
+      - "src/game-events-reference.js"
+      - "src/game-events-daily.js"
+      - "tests/event-calendar-unification.test.mjs"
+      - "tests/fixtures/event-calendar-20261219.json"
       - "src/player-extras-archive.js"
       - "src/player-campaign.js"
       - "src/account-link-provenance.js"
@@ -60,6 +64,7 @@ jobs:
       - name: Test the Maddoxx engine and Worker adapters
         run: >-
           node --test tests/event-planner/*.test.js
+          tests/event-calendar-unification.test.mjs
           tests/event-planner-api.test.mjs
           tests/event-planner-upgrade-costs.test.mjs
           tests/event-planner-character-names.test.mjs

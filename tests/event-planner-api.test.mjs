@@ -290,11 +290,11 @@ test("diagnostics expose no ID-token claims and do not refetch the roster",async
 test("event list follows provider pagination and caches the result",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
-    assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("eventInfo"),null);
+    assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("eventInfo"),"full");
     if(f.calls.length===1){assert.equal(parsed.searchParams.get("page"),null);
-      return payload([{...event,id:"event-0"},{...event,id:"event-1"}],{perPage:2,perTotal:3});}
+      return payload([{...event,id:"000000000000000000000001"},{...event,id:"000000000000000000000002"}],{perPage:2,perTotal:3});}
     assert.equal(parsed.searchParams.get("page"),"2");assert.equal(parsed.searchParams.get("perPage"),"2");
-    return payload([{...event,id:"event-2"}],{page:2,perPage:2,perTotal:3});
+    return payload([{...event,id:"000000000000000000000003"}],{page:2,perPage:2,perTotal:3});
   });
   const first=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_000);
   assert.equal((await first.json()).data.length,3);
@@ -303,7 +303,7 @@ test("event list follows provider pagination and caches the result",async()=>{
 });
 
 test("paginated provider responses fail closed when a short page contradicts the reported total",async()=>{
-  const f=setup(()=>payload([{...event,id:"event-0"}],{page:1,perPage:2,perTotal:3}));
+  const f=setup(()=>payload([{...event,id:"000000000000000000000001"}],{page:1,perPage:2,perTotal:3}));
   const originalWarn=console.warn;console.warn=()=>{};
   try{
     const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher,10_000);
@@ -316,12 +316,12 @@ test("paginated provider responses fail closed when a short page contradicts the
 test("English and French event lists use isolated language caches",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
-    return payload([{...event,id:`event-${parsed.searchParams.get("lang")}`}],{perTotal:1});
+    return payload([{...event,id:parsed.searchParams.get("lang")==="en"?"a".repeat(24):"b".repeat(24)}],{perTotal:1});
   });
   for(const lang of ["en","fr"]){
     const path=`/admin/api/event-planner?resource=events&lang=${lang}`;
     const first=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_000);
-    assert.equal(first.status,200);assert.equal((await first.json()).data[0].id,`event-${lang}`);
+    assert.equal(first.status,200);assert.equal((await first.json()).data[0].id,lang==="en"?"a".repeat(24):"b".repeat(24));
     const cached=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,10_001);
     assert.equal((await cached.json()).cache.hit,true);
   }

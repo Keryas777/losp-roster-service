@@ -28,6 +28,10 @@
       [health.authStatus,health.storageStatus,health.collectionStatus].map(describe).join(', ')+'.'+
       (health.checkedAt?' Contrôle : '+new Date(health.checkedAt).toLocaleString('fr-FR')+'.':'');
   };
+  const date=value=>Number.isFinite(Date.parse(value||''))?new Date(value).toLocaleString('fr-FR'):'inconnue';
+  const diagnostics=config=>' Référentiel général : '+(config.eligibility?.status==='complete'
+    ?config.eligibility.count+' identifiants, collecte '+date(config.eligibility.observedAt)
+    :'indisponible')+'. Catalogue Pages daté du '+(config.publication?date(config.publication.updatedAt):'date indisponible')+'.';
   const refresh=async()=>{
     const config=await request('/admin/api/events-reference');
     const previous=selection.value;
@@ -45,7 +49,8 @@
         option.value=entry.id;
         const rotation=Number.isFinite(entry.lastRotatedAt)?
           new Date(entry.lastRotatedAt).toLocaleString('fr-FR'):'inconnu';
-        option.textContent=entry.playerName+' — '+(entry.allianceName||'Alliance inconnue')+
+        const plain=value=>String(value||'').replace(/<[^>]*>/g,'').trim();
+        option.textContent=plain(entry.playerName)+' — '+(plain(entry.allianceName)||'Alliance inconnue')+
           ' — niveau 110 · dernier renouvellement : '+rotation;
         selection.append(option);found++;
         if(entry.id===(previous||config.selectedSession)){
@@ -56,7 +61,7 @@
       cursor=result.nextCursor;
     }
     if(!chosen)selection.value='';
-    const alert=healthMessage(config.health);
+    const alert=healthMessage(config.health)+diagnostics(config);
     say((config.configured?
       'Référence déjà autorisée (niveau 110). '+(chosen?'Compte sélectionné dans la liste.':'Compte indisponible dans cette liste.')+
         ' La collecte vérifiée se fait avec les événements du compte, sans sa progression.':
@@ -83,13 +88,13 @@
         method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({action:'clear'})
       });
-      say('Référence désactivée. Une publication sans filtrage sera déclenchée par le Cron.');
+      say('Référence désactivée. Le prochain Cron actualisera le catalogue. La sélection commune sera indisponible.');
     }catch(e){say('Désactivation impossible : '+e.message);}
   });
   // Read only the aggregate health report on entry. Listing accounts and
   // querying Scopely remain explicit administrator actions.
   request('/admin/api/events-reference').then(config=>{
-    if(config.health)say(healthMessage(config.health).trim());
+    say((healthMessage(config.health)+diagnostics(config)).trim());
   }).catch(()=>{});
   // Listing accounts only happens when the admin requests it.
 })();

@@ -1,6 +1,5 @@
-// Synchronized counterpart of Keryas777/msf/docs/evenements.js
-// (source blob f4dd7a75a2102f49f91ef54d6621a6107e269510).
-// Update this module and its parity fixture whenever the public rules change.
+// Shared LoSP and Maddoxx event calendar. This is the canonical implementation.
+export const CALENDAR_VERSION=1;
 const GAME_GROUPS=[
   {key:"phases",label:"Phases",icon:"📋"},
   {key:"command",label:"Poste de commandement",icon:"🛡️"},
@@ -12,13 +11,13 @@ const ONBOARDING_MILESTONES=new Set([
   "first s.t.r.i.k.e.","second s.t.r.i.k.e.","third s.t.r.i.k.e.","s.t.r.i.k.e. back",
   "s.t.r.i.k.e. : premier assaut","deuxieme s.t.r.i.k.e.","s.t.r.i.k.e. : troisieme assaut","coup du s.t.r.i.k.e."
 ]);
-const strip=value=>String(value??"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim();
-const cleanImage=url=>typeof url==="string"&&/^https:\/\/assets\.marvelstrikeforce\.com\/(?:key_art|imgs)\/[\w.%-]+\.(?:png|jpg|jpeg|webp)$/i.test(url)?url:"";
-const eventNameKey=value=>strip(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+export const strip=value=>String(value??"").replace(/<[^>]*>/g,"").replace(/\s+/g," ").trim();
+export const cleanImage=url=>typeof url==="string"&&/^https:\/\/assets\.marvelstrikeforce\.com\/(?:key_art|imgs)\/[\w.%-]+\.(?:png|jpg|jpeg|webp)$/i.test(url)?url:"";
+export const eventNameKey=value=>strip(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
   .replace(/[’‘]/g,"'").toLocaleLowerCase("fr");
 const commandNameKey=value=>strip(value).toLocaleLowerCase("en");
-const category=(event,time)=>event.startTime*1000>time?"future":event.endTime*1000<=time?"past":"current";
-const secondary=event=>Array.isArray(event.locationHints)&&(event.locationHints.includes("lohub_feeder")||event.locationHints.includes("mercy_orb"));
+export const category=(event,time)=>event.startTime*1000>time?"future":event.endTime*1000<=time?"past":"current";
+export const secondary=event=>Array.isArray(event.locationHints)&&(event.locationHints.includes("lohub_feeder")||event.locationHints.includes("mercy_orb"));
 const hintsOf=event=>Array.isArray(event?.locationHints)?event.locationHints.filter(hint=>typeof hint==="string"):[];
 function passFeederIds(events){
   const names=(Array.isArray(events)?events:[]).filter(event=>["battlePass","strikePass"].includes(event?.type))
@@ -27,7 +26,7 @@ function passFeederIds(events){
     names.some(name=>strip(event?.name).startsWith(name))).map(event=>String(event.id)));
 }
 
-function isCalendarEvent(event){
+export function isCalendarEvent(event){
   if(!event||typeof event!=="object"||NON_EVENT_TYPES.has(event.type))return false;
   if(event.type==="episodic")return event.episodic?.type==="eventCampaign";
   if(event.type==="pickYourPoison")return true;
@@ -36,22 +35,22 @@ function isCalendarEvent(event){
   if(ONBOARDING_MILESTONES.has(name))return false;
   return !/(?:battle\s*pass|strike\s*pass|s\.t\.r\.i\.k\.e\.\s*pass)/i.test(event.name||"");
 }
-function calendarTierKey(event){
+export function calendarTierKey(event){
   const family=eventNameKey(event.name).replace(/\s*:\s*[ivxlcdm]+$/i,"");
   return [event.type,event.startTime,event.endTime,eventNameKey(event.subName),family].join("|");
 }
-function isTierCollection(event,events){
+export function isTierCollection(event,events){
   if(event.type!=="milestone")return false;
   const key=calendarTierKey(event),family=events.filter(other=>other.type==="milestone"&&calendarTierKey(other)===key);
   return family.length>=3&&family.some(other=>/:\s*[ivxlcdm]+$/i.test(strip(other.name)));
 }
-function isLegacyTrial(event){
+export function isLegacyTrial(event){
   const brackets=event.pickYourPoison?.brackets;
   if(Array.isArray(brackets)&&brackets.length>1)return true;
   const image=cleanImage(event.cardArt).split("/").pop()||"";
   return /(?:^Scourge_|_Scourge_)/i.test(image)&&!/Breaker/i.test(image);
 }
-function calendarGroup(event,events){
+export function calendarGroup(event,events){
   const hints=hintsOf(event);
   if(event.type==="milestone"){
     const name=eventNameKey(event.name);
@@ -67,7 +66,7 @@ function calendarGroup(event,events){
     event.endTime-event.startTime<=MAX_TEMPORARY_CAMPAIGN_DAYS*86400&&strip(event.name))return "events";
   return null;
 }
-function collapseCurrentEvents(items){
+export function collapseCurrentEvents(items){
   const tierKeys=new Set(items.filter(event=>event.type==="milestone"&&!secondary(event)&&
     /:\s*[ivxlcdm]+$/i.test(strip(event.name))).map(calendarTierKey));
   const groups=new Map();
@@ -106,20 +105,74 @@ function foldedCommandCenterFeederIds(events){
   }
   return folded;
 }
-export function installCalendarSnapshot(data){
+const ID=/^[a-f0-9]{24}$/;
+const DAY=86400000;
+const stamp=value=>typeof value==="string"?Date.parse(value):NaN;
+
+// A complete empty response is valid. Missing, stale, malformed and partial
+// responses remain distinct from an authoritative list of zero IDs.
+export function readEventEligibility(value,{now=Date.now(),catalogUpdatedAt=null,catalogIds=null,personal=false}={}){
+  const unavailable=reason=>({status:"unavailable",reason,ids:null,observedAt:null});
+  if(!value)return unavailable("missing");
+  if(value.version!==1||value.source!=="scopely-player-events"||
+    value.scope!=="player-events"||value.status!=="complete")return unavailable("invalid-or-incomplete");
+  const observed=stamp(value.observedAt);
+  if(!Number.isFinite(observed)||observed>now+300000)return unavailable("invalid-date");
+  if(now-observed>(personal?15*60000:48*3600000))return unavailable("stale");
+  if(!personal&&(!Number.isFinite(stamp(catalogUpdatedAt))||
+    value.catalogUpdatedAt!==catalogUpdatedAt||Math.abs(observed-stamp(catalogUpdatedAt))>10*60000))
+    return unavailable("catalog-mismatch");
+  const ids=value.eligibleEventIds;
+  if(!Array.isArray(ids)||ids.length>1000||ids.some(id=>typeof id!=="string"||!ID.test(id)||
+    (catalogIds&&!catalogIds.has(id)))||new Set(ids).size!==ids.length)return unavailable("invalid-ids");
+  return {status:"complete",ids:new Set(ids),observedAt:observed,validUntil:observed+(personal?15*60000:48*3600000)};
+}
+export function personalEventEligibility(response,now=Date.now()){
+  const upstream=response?.upstream,rows=response?.data;
+  if(response?.status!=="ok"||response.resource!=="events"||!Array.isArray(rows)||
+    upstream?.totalVerified!==true||!Number.isSafeInteger(upstream.total)||
+    upstream.total!==rows.length||!Number.isSafeInteger(upstream.pages)||upstream.pages<1||
+    rows.some(row=>typeof row?.id!=="string"||!ID.test(row.id))||
+    new Set(rows.map(row=>row.id)).size!==rows.length)return readEventEligibility(null,{now});
+  return readEventEligibility({version:1,source:"scopely-player-events",scope:"player-events",
+    status:"complete",observedAt:response.retrievedAt,eligibleEventIds:rows.map(row=>row.id)},
+    {now,personal:true});
+}
+export function installCalendarSnapshot(data,now=Date.now()){
   if(!validSnapshot(data))throw new Error("Catalogue d’événements LoSP invalide");
-  const events=data.events.filter(event=>isCalendarEvent(event)),allIds=new Set(data.events.map(event=>event.id));
-  const selection=data.objectiveEligibility,checked=Date.parse(selection?.observedAt||""),published=Date.parse(data.updatedAt||"");
-  const eligible=selection?.source==="scopely-player-level110-reference"&&selection.bracket==="85_and_up"&&
-    Array.isArray(selection.eligibleEventIds)&&selection.eligibleEventIds.length>0&&
-    selection.eligibleEventIds.every(id=>typeof id==="string"&&allIds.has(id))&&
-    new Set(selection.eligibleEventIds).size===selection.eligibleEventIds.length&&
-    Number.isFinite(checked)&&Number.isFinite(published)&&Math.abs(checked-published)<10*60000;
-  return {events,eligibleEventIds:eligible?new Set(selection.eligibleEventIds):null,updatedAt:data.updatedAt||null,
-    pages:data.pages??null,localizationStatus:data.localizationStatus||null};
+  const allIds=new Set(data.events.map(event=>event.id));
+  const eligibility=readEventEligibility(data.eventEligibility,
+    {now,catalogUpdatedAt:data.updatedAt,catalogIds:allIds});
+  return {events:data.events,eligibility,eligibleEventIds:eligibility.ids,
+    updatedAt:data.updatedAt||null,pages:data.pages??null,localizationStatus:data.localizationStatus||null};
+}
+export function eventEligibilityStatus(event,context,now){
+  if(context?.status!=="complete"||!(context.ids instanceof Set)||(Number.isFinite(context.validUntil)&&now>context.validUntil))return "unavailable";
+  if(context.ids.has(event.id))return "eligible";
+  // A future event, or one that started after the observation, cannot be
+  // excluded by its absence from an earlier personal response.
+  if(event.startTime*1000>context.observedAt||event.startTime*1000>now||
+    event.endTime*1000<=context.observedAt)return "undetermined";
+  return "ineligible";
+}
+export function objectiveParent(event,events,allowed=null,groups=null){
+  const groupOf=item=>groups?groups.get(item):calendarGroup(item,events);
+  const group=groupOf(event);
+  if(group==="phases"||group==="command")return !allowed||allowed.has(event.id)?event:null;
+  if(event.type!=="milestone"||!hintsOf(event).includes("lohub_feeder"))return null;
+  return events.find(candidate=>{
+    const group=groupOf(candidate);
+    return (group==="phases"||group==="command")&&(!allowed||allowed.has(candidate.id))&&
+      eventNameKey(candidate.name)===eventNameKey(event.name)&&
+      candidate.startTime<event.endTime&&candidate.endTime>event.startTime;
+  })||null;
+}
+export function objectiveGroup(event,events,allowed=null,groups=null){
+  const parent=objectiveParent(event,events,allowed,groups);
+  return parent?calendarGroup(parent,events):null;
 }
 const finite=value=>typeof value==="number"&&Number.isFinite(value)&&value>=0;
-function playerCompletion(event){
+export function playerCompletion(event){
   const milestones=[event?.milestone,event?.[event?.type],event?.blitz,event?.pickYourPoison].filter(item=>item&&typeof item==="object");
   const brackets=[...(Array.isArray(event?.brackets)?event.brackets:[]),...milestones.flatMap(item=>Array.isArray(item.brackets)?item.brackets:[])];
   const progress=brackets.map(bracket=>bracket?.objective?.progress||bracket?.objective?.contribution)
@@ -139,28 +192,46 @@ function playerCompletion(event){
   }
   return completed===true&&hasClaims?true:completed===false?false:null;
 }
-export function currentCalendarGroups(events,eligibleEventIds=null,now=Date.now(),filter="current"){
-  const list=(Array.isArray(events)?events:[]).filter(isCalendarEvent),foldedFeeders=foldedCommandCenterFeederIds(list);
-  const selected=list.filter(event=>{
+export function selectCalendar({catalog,eligibility,now=Date.now(),mode="current",informative=true}={}){
+  const list=(Array.isArray(catalog)?catalog:[]).filter(isCalendarEvent);
+  const folded=foldedCommandCenterFeederIds(list);
+  const classifications=new Map(list.map(event=>[event,calendarGroup(event,list)]));
+  const groupOf=event=>classifications.get(event)||calendarGroup(event,list);
+  const allowed=new Set(list.filter(event=>eventEligibilityStatus(event,eligibility,now)==="eligible").map(event=>event.id));
+  const matches=event=>{
     const status=category(event,now);
-    const matches=filter==="all"||(filter==="upcoming"&&status==="future")||(filter==="past"&&status==="past")||(filter==="current"&&status==="current");
-    return matches&&!foldedFeeders.has(String(event.id))&&calendarGroup(event,list)&&
-      (!eligibleEventIds||!hintsOf(event).includes("lohub_wrapper")||eligibleEventIds.has(event.id));
+    return mode==="all"||(mode==="current"&&status==="current")||
+      (mode==="upcoming"&&status==="future")||(mode==="past"&&status==="past");
+  };
+  const selected=list.filter(event=>{
+    const status=eventEligibilityStatus(event,eligibility,now);
+    return matches(event)&&!folded.has(String(event.id))&&groupOf(event)&&
+      (status==="eligible"||(informative&&status==="undetermined"&&category(event,now)==="future"));
   });
-  const current=collapseCurrentEvents(selected).map(event=>({...event,calendarStatus:category(event,now),completed:playerCompletion(event)}));
-  const rank=event=>GAME_GROUPS.findIndex(group=>group.key===calendarGroup(event,events));
+  // Classification and relationship checks always see the full catalogue.
+  // Collapse only selected rows, so no excluded variant can be reintroduced.
+  const cards=collapseCurrentEvents(selected).map(event=>({...event,calendarStatus:category(event,now),
+    calendarEligibility:eventEligibilityStatus(event,eligibility,now),completed:playerCompletion(event)}));
+  const rank=event=>GAME_GROUPS.findIndex(group=>group.key===groupOf(event));
   const title=event=>strip(event.name)||"Événement sans titre";
-  current.sort((a,b)=>{
+  cards.sort((a,b)=>{
     const groupOrder=rank(a)-rank(b);if(groupOrder)return groupOrder;
     const completedOrder=Number(a.completed===true)-Number(b.completed===true);if(completedOrder)return completedOrder;
-    if(calendarGroup(a,events)==="events"){
+    if(calendarGroup(a,list)==="events"){
       const byName=title(a).localeCompare(title(b),"fr",{sensitivity:"base"});if(byName)return byName;
     }
     const timeA=a.calendarStatus==="future"?a.startTime*1000-now:a.endTime*1000-now;
     const timeB=b.calendarStatus==="future"?b.startTime*1000-now:b.endTime*1000-now;
     return timeA-timeB||title(a).localeCompare(title(b),"fr");
   });
-  return Object.fromEntries(GAME_GROUPS.map(group=>[group.key,current.filter(event=>calendarGroup(event,events)===group.key)]));
+  const objectiveEvents=list.filter(event=>matches(event)&&allowed.has(event.id)&&
+    objectiveGroup(event,list,allowed,classifications));
+  return {groups:Object.fromEntries(GAME_GROUPS.map(group=>[group.key,cards.filter(event=>calendarGroup(event,list)===group.key)])),
+    objectiveEvents,allowed,eligibilityStatus:eligibility?.status||"unavailable"};
+}
+// Compatibility entry point for callers that already supply a validated context.
+export function currentCalendarGroups(events,eligibility,now=Date.now(),filter="current"){
+  return selectCalendar({catalog:events,eligibility,now,mode:filter}).groups;
 }
 export function mergeCalendarEvent(catalogEvent,personalEvent){
   if(!personalEvent)return catalogEvent;

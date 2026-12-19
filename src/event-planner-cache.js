@@ -88,8 +88,13 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
     const meta=pageData.meta;
     if(meta.page!==undefined&&Number(meta.page)!==page)return {error:"inconsistent-page",status:reply.status,calls:calls.length,
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-page")};
+    if(path==="/player/v1/events"&&
+      (meta.perTotal===undefined&&meta.total===undefined||meta.perPage===undefined||meta.page===undefined))
+      return {error:"incomplete-pagination",status:reply.status,calls:calls.length};
     const reportedPageSize=Number(meta.perPage);
     const pageSize=Number.isSafeInteger(reportedPageSize)&&reportedPageSize>0?reportedPageSize:PAGE_SIZE;
+    if(path==="/player/v1/events"&&page>1&&pageSize!==requestPageSize)
+      return {error:"inconsistent-page",status:reply.status,calls:calls.length};
     requestPageSize=pageSize;
     const total=meta.perTotal??meta.total;
     if(total!==undefined){
@@ -99,12 +104,18 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
         diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-total")};
       expected=Number(total);
     }
+    if(path==="/player/v1/events"&&page>1&&(meta.asOf??null)!==asOf)
+      return {error:"changed-during-pagination",status:reply.status,calls:calls.length};
     if(meta.asOf!==undefined){
       if(typeof meta.asOf!=="string"||(asOf!==null&&asOf!==meta.asOf))return {error:"changed-during-pagination",status:reply.status,calls:calls.length,
         diagnostic:providerDiagnostic(path,requestParams,reply.status,"changed-during-pagination")};
       asOf=meta.asOf;
     }
     rows.push(...pageData.data);
+    if(path==="/player/v1/events"&&(pageData.data.length>pageSize||
+      rows.some(row=>typeof row?.id!=="string"||!/^[a-f0-9]{24}$/.test(row.id))||
+      new Set(rows.map(row=>row.id)).size!==rows.length))
+      return {error:"invalid-event-ids",status:reply.status,calls:calls.length};
     if(expected!==null&&rows.length===expected)return {data:rows,calls:calls.length,pages:page,total:expected,totalVerified:true,asOf};
     if(expected!==null&&rows.length>expected)return {error:"inconsistent-total",status:reply.status,calls:calls.length,
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-total")};
@@ -130,7 +141,7 @@ async function loadResource(input,fetchImpl){
     return {data,calls:result.requests,pages:result.pages,asOf:result.asOf};
   }
   if(resource==="events"){
-    const result=await fetchPaged(input.token,"/player/v1/events",{lang},fetchImpl,8);
+    const result=await fetchPaged(input.token,"/player/v1/events",{lang,eventInfo:"full"},fetchImpl,8);
     if(result.error)return result;
     return {data:result.data,calls:result.calls,pages:result.pages,total:result.total,
       totalVerified:result.totalVerified,asOf:result.asOf};
@@ -208,7 +219,7 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   // character resources, so never read or write it in Durable Object storage.
   const ephemeralInventory=input.resource==="inventory"&&input.itemType==="SHARD";
   const suffix=input.resource==="detail"?input.eventId+":"+input.lang:input.resource==="inventory"?input.itemType:
-    input.resource==="events"?input.lang:"";
+    input.resource==="events"?input.lang+":full-v1":"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
   this.inflight??=new Map();
   if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();

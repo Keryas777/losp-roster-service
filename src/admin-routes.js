@@ -124,7 +124,7 @@ const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'+
 '<button id="player-campaign-refresh" type="button">Voir l’avancement (R2)</button>'+ 
 '<p id="player-campaign-status" role="status">Vérifier le statut de la synchronisation automatique dans R2.</p>'+  
 '<div id="player-campaign-report" class="scroll"></div></section>'+ 
-'<section id="events-reference-admin"><h2>Référence commune des objectifs — niveau 110</h2>'+
+'<section id="events-reference-admin"><h2>Référence commune des événements — niveau 110</h2>'+
 '<p>Sélectionne ton propre compte Scopely connecté. Seuls les identifiants des missions éligibles seront utilisés dans le catalogue public LoSP. La progression, les jetons et le nom du compte ne seront jamais publiés. Cette référence est valable pour les joueurs et invités niveau 110.</p>'+
 '<button type="button" id="events-reference-load">Charger les comptes OAuth</button>'+
 '<label>Compte de référence<select id="events-reference-session"><option value="">Charger les comptes…</option></select></label>'+
@@ -301,7 +301,7 @@ PUBLIC_SOURCE_ROUTES.map(x=>'<option value="'+x.id+'">'+x.id+'</option>').join('
 '</div><p class="muted">Tous les champs des réponses, y compris les sous-objets, sont consultables en JSON brut.</p>'+
 '<button id="load">Afficher les données</button><p id="status" role="status"></p></section>'+
 '<section id="output">Choisis un compte et une rubrique.</section></main>'+
-'<script src="/admin-navigation.js" defer></script>'+ 
+'<script src="/admin-navigation.js?v=2" defer></script>'+ 
 '<script src="/admin-player-links.js" defer></script>'+ 
 '<script src="/admin-collection-dashboard.js" defer></script>'+
 '<script src="/admin-explorer.js" defer></script>'+
@@ -311,7 +311,7 @@ PUBLIC_SOURCE_ROUTES.map(x=>'<option value="'+x.id+'">'+x.id+'</option>').join('
 '<script src="/admin-roster-r2-coverage.js" defer></script>'+ 
 '<script src="/admin-player-extras.js" defer></script>'+
 '<script src="/admin-player-r2-explorer.js" defer></script>'+ 
-'<script src="/admin-events-reference.js" defer></script>'+ 
+'<script src="/admin-events-reference.js?v=2" defer></script>'+ 
 '<script src="/admin-player-campaign.js" defer></script>'+
 '<script src="/admin-arena-coverage.js" defer></script>'+
 '<script src="/admin-reward-info-manual.js" defer></script>'+ 

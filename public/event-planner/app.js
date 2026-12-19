@@ -1,6 +1,6 @@
 import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
-import { installCalendarSnapshot, currentCalendarGroups, enrichCalendarEvents, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
+import { installCalendarSnapshot, selectCalendar, personalEventEligibility, enrichCalendarEvents, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { resolveCharacterNames } from "./lib/character-catalog.js";
 import { buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
@@ -452,7 +452,7 @@ function saveLocal(){
   catch{banner("Les réglages locaux ne peuvent pas être enregistrés dans ce navigateur.","warning");}
 }
 function clearPersonalState(){
-  clearSessionRosterSnapshot();state.storageNamespace=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
+  clearSessionRosterSnapshot();state.storageNamespace=null;state.eligibility=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
   state.recommendationPriority="points";state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();manualInventoryRevision++;
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
@@ -496,7 +496,7 @@ async function loadCalendar(){
     const response=await fetch(CATALOG_BASE+"evenements-snapshot.json",{cache:"no-store",mode:"cors"});
     if(!response.ok)throw new Error("catalog-unavailable");
     const installed=installCalendarSnapshot(await response.json());
-    state.calendarEvents=installed.events;state.eligibleEventIds=installed.eligibleEventIds;state.calendarError=null;
+    state.calendarEvents=installed.events;state.calendarError=null;
     return installed;
   }catch(error){state.calendarEvents=[];state.calendarError=error;return null;}
 }
@@ -510,13 +510,31 @@ function setTab(name){
   if(name==="plan")renderPlan();
   if(name==="stock")renderStock();
 }
-function calendarView(filter="current"){
-  if(state.calendarError)return Object.fromEntries(calendarGroups.map(group=>[group.key,[]]));
-  const enriched=enrichCalendarEvents(state.calendarEvents,state.eventsFr);
-  const groups=currentCalendarGroups(enriched,state.eligibleEventIds,Date.now(),filter);
-  return groups;
+function calendarSelection(filter="current",informative=true){
+  // Classify public metadata first. Personal progress only enriches the result.
+  const selected=selectCalendar({catalog:state.calendarEvents,eligibility:state.eligibility,
+    now:Date.now(),mode:filter,informative});
+  const personal=new Map(state.eventsFr.map(event=>[String(event.id),event]));
+  const enrich=event=>({...mergeCalendarEvent(event,personal.get(String(event.id))),
+    calendarStatus:event.calendarStatus,calendarEligibility:event.calendarEligibility,
+    completed:event.completed,calendarVariantKind:event.calendarVariantKind,
+    ...(event.calendarVariants?{calendarVariants:event.calendarVariants.map(v=>mergeCalendarEvent(v,personal.get(String(v.id))))}:{})});
+  return {...selected,groups:Object.fromEntries(Object.entries(selected.groups).map(([key,rows])=>[key,rows.map(enrich)])),
+    objectiveEvents:selected.objectiveEvents.map(event=>mergeCalendarEvent(event,personal.get(String(event.id))))};
 }
-function activeEvents(){return Object.values(calendarView("current")).flat();}
+function calendarView(filter="current"){return calendarSelection(filter).groups;}
+function activeEvents(){return Object.values(calendarSelection("current",false).groups).flat();}
+function plannerFeederEvents(language){
+  const ids=new Set(calendarSelection("current",false).objectiveEvents.map(event=>String(event.id)));
+  return (language==="en"?state.eventsEn:state.eventsFr).filter(event=>ids.has(String(event.id)));
+}
+function canAnalyze(id){
+  const selection=selectCalendar({catalog:state.calendarEvents,eligibility:state.eligibility,
+    now:Date.now(),mode:"all",informative:false});
+  return selection.allowed.has(String(id))&&
+    (Object.values(selection.groups).flat().some(event=>String(event.id)===String(id))||
+      selection.objectiveEvents.some(event=>String(event.id)===String(id)));
+}
 function localizedCalendarEvent(id,language="fr"){
   const catalog=state.calendarEvents.find(item=>String(item.id)===String(id))||null;
   if(!catalog)return null;
@@ -586,7 +604,7 @@ function effectiveStock(){
   }).filter(([,value])=>value?.value!=null));
 }
 function currentAnalysis(){
-  if(!state.selectedId)return null;
+  if(!state.selectedId||!canAnalyze(state.selectedId))return null;
   const detail=state.details.get(String(state.selectedId))||{};
   const eventEn=detail.en||getEvent(state.selectedId,"en");
   const eventFr=detail.fr||getEvent(state.selectedId,"fr");
@@ -595,7 +613,7 @@ function currentAnalysis(){
 }
 function appendEventCardProgress(copy,event){
   if(isCommandCenterWrapper(event)){
-    const now=Math.floor(Date.now()/1000),wrapperEn=getEvent(event.id,"en")||event,feeders=commandCenterFeeders(wrapperEn,state.eventsEn,now),tiersById={},localizedById={};
+    const now=Math.floor(Date.now()/1000),wrapperEn=getEvent(event.id,"en")||event,feeders=commandCenterFeeders(wrapperEn,plannerFeederEvents("en"),now),tiersById={},localizedById={};
     for(const item of [wrapperEn,...feeders]){
       const id=String(item.id),detail=state.details.get(id)?.fr,tiers=commandCenterTiersFromDetail(detail||getEvent(id,"fr")||item);
       if(tiers)tiersById[id]=tiers;localizedById[id]=detail||getEvent(id,"fr")||item;
@@ -638,7 +656,7 @@ function appendEventCardProgress(copy,event){
 function renderEvents(){
   const groups=calendarView(state.eventFilter),events=Object.values(groups).flat();
   const groupedFeederIds=new Set(events.filter(isCommandCenterWrapper)
-    .flatMap(wrapper=>commandCenterFeeders(wrapper,state.eventsFr).map(feeder=>String(feeder.id))));
+    .flatMap(wrapper=>commandCenterFeeders(wrapper,plannerFeederEvents("fr")).map(feeder=>String(feeder.id))));
   const visible=events.filter(event=>!state.skipped.has(String(event.id))&&!groupedFeederIds.has(String(event.id)));
   const ignored=events.filter(event=>state.skipped.has(String(event.id))).length;
   const filterLabel=({current:"en cours",upcoming:"à venir",past:"terminés",all:"toutes les périodes"})[state.eventFilter]||"en cours";
@@ -679,6 +697,7 @@ function renderEvents(){
       const relativeText=event.completed===true?"Objectifs terminés":eventStatus==="future"?`Commence dans ${dayEnd} j`:eventStatus==="past"?`Terminé depuis ${dayEnd} j`:`Fin dans ${dayEnd} j`;
       const actions=el("div","ev-card-actions"),relative=el("span","ev-relative",relativeText);
       const select=el("button","ev-detail-btn","Analyser  ›");select.type="button";select.dataset.action="select";select.dataset.eventId=id;
+      if(event.calendarEligibility!=="eligible"){select.disabled=true;top.append(el("span","ev-scope","Éligibilité à confirmer"));}
       const skip=el("button","planner-skip-button","Ignorer");skip.type="button";skip.dataset.action="skip";skip.dataset.eventId=id;skip.setAttribute("aria-label","Ignorer "+displayName(event));
       actions.append(relative,select,skip);copy.append(actions);card.append(cover,copy);grid.append(card);
     }
@@ -795,7 +814,7 @@ function loadPersonalDetail(id){
 async function loadCommandCenterDetails(id){
   const key=String(id),wrapperEn=getEvent(key,"en")||getEvent(key,"fr"),wrapperFr=getEvent(key,"fr");
   if(!isCommandCenterWrapper(wrapperEn))return {fr:wrapperFr};
-  const feeders=commandCenterFeeders(wrapperEn,state.eventsEn,Date.now()/1000);
+  const feeders=commandCenterFeeders(wrapperEn,plannerFeederEvents("en"),Date.now()/1000);
   const candidates=[wrapperEn,...feeders];
   const needed=candidates.filter(event=>{
     const loaded=state.details.get(String(event.id))?.fr;
@@ -825,6 +844,7 @@ async function loadSelectedDetail(id){
   return pair;
 }
 async function showSelected(id){
+  if(!canAnalyze(id))return;
   state.listScrollY=window.scrollY;state.selectedId=String(id);state.detailLoading=true;
   const root=$("selected-event");$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();
   const bar=el("div","planner-detail-bar"),back=el("button","planner-back","‹  Liste des événements");
@@ -1133,7 +1153,7 @@ function appendCommandCombatPlan(parent,plan){
 function renderCommandCenterMissions(wrapper){
   const wrapperEn=getEvent(wrapper?.id,"en")||wrapper;
   if(!isCommandCenterWrapper(wrapperEn))return null;
-  const now=Math.floor(Date.now()/1000),all=commandCenterFeeders(wrapperEn,state.eventsEn,now);
+  const now=Math.floor(Date.now()/1000),all=commandCenterFeeders(wrapperEn,plannerFeederEvents("en"),now);
   const visible=all.filter(feeder=>!state.skipped.has(String(feeder.id)));
   const tiersById={},localizedById={};
   for(const item of [wrapperEn,...all]){
@@ -2003,7 +2023,8 @@ async function loadOverview({refreshRoster=false}={}){
     else{state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();}
   }
   renderConnection(session);
-  if(french.error){banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));
+  state.eligibility=personalEventEligibility(french);
+  if(french.error){state.eventsFr=[];state.eventsEn=[];state.selectedId=null;state.analysis=null;state.observations=[];banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));
     if(state.selectedId){state.analysis=currentAnalysis();if(state.tab==="objectives")renderObjectives();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();}
     state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
@@ -2027,6 +2048,7 @@ async function loadOverview({refreshRoster=false}={}){
     else if(state.tab==="plan")renderPlan();
     else if(state.tab==="stock")renderStock();
   }
+  if(state.eligibility?.status!=="complete")banner("Éligibilité personnelle indisponible. Les recommandations sont suspendues.","warning");
   if(state.calendarError)banner("Le catalogue de présentation LoSP est indisponible : les événements personnels non filtrés sont masqués.","warning");
   state.refreshing=false;$("refresh").disabled=false;
 }
