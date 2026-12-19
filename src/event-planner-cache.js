@@ -10,6 +10,17 @@ const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control
 const json=(value,status=200)=>Response.json(value,{status,headers:HEADERS});
 const object=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const requiredScope={events:"m3p.f.pr.act",detail:"m3p.f.pr.act",roster:"m3p.f.pr.ros",inventory:"m3p.f.pr.inv"};
+const PERSONAL_EVENTS_MAX_AGE=15*60_000,EVENT_REFRESH_COOLDOWN=10_000;
+function validEventCache(entry,lang,now){
+  const response=entry?.response,upstream=response?.upstream,rows=response?.data;
+  const observed=Date.parse(response?.retrievedAt||"");
+  return Number.isSafeInteger(entry?.expiresAt)&&response?.status==="ok"&&response.resource==="events"&&response.lang===lang&&
+    Number.isFinite(observed)&&observed<=now+60_000&&now-observed<=PERSONAL_EVENTS_MAX_AGE&&
+    upstream?.totalVerified===true&&Number.isSafeInteger(upstream.total)&&
+    Number.isSafeInteger(upstream.pages)&&upstream.pages>0&&Array.isArray(rows)&&
+    upstream.total===rows.length&&rows.every(row=>typeof row?.id==="string"&&/^[a-f0-9]{24}$/.test(row.id))&&
+    new Set(rows.map(row=>row.id)).size===rows.length;
+}
 function providerCode(body){
   const candidates=[body?.errorCode,body?.error_code,body?.code,
     body?.error,body?.error?.code,body?.error?.errorCode,
@@ -71,12 +82,11 @@ async function providerGet(token,path,params,fetchImpl){
 }
 
 async function fetchPaged(token,path,params,fetchImpl,maxPages){
-  const rows=[],calls=[];let expected=null,asOf=null,requestPageSize=PAGE_SIZE;
+  const rows=[],calls=[];let expected=null,asOf=null,requestPageSize=path==="/player/v1/events"?10000:PAGE_SIZE;
   for(let page=1;page<=maxPages;page++){
-    // Match Maddoxx's working event-list request: let Scopely choose the first
-    // page shape, then follow its returned perPage value for later pages.
-    const defaultFirstPage=path==="/player/v1/events";
-    const requestParams={...params,...(page===1&&defaultFirstPage?{}:{page,perPage:requestPageSize})};
+    // The verified personal archive and reference collector both request an
+    // explicit first page. Follow the effective size returned by Scopely.
+    const requestParams={...params,page,perPage:requestPageSize};
     const reply=await providerGet(token,path,requestParams,fetchImpl);
     calls.push({path,status:reply.status});
     if(reply.error)return {error:reply.error,status:reply.status,calls:calls.length,
@@ -90,11 +100,13 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-page")};
     if(path==="/player/v1/events"&&
       (meta.perTotal===undefined&&meta.total===undefined||meta.perPage===undefined||meta.page===undefined))
-      return {error:"incomplete-pagination",status:reply.status,calls:calls.length};
+      return {error:"incomplete-pagination",status:reply.status,calls:calls.length,
+        diagnostic:providerDiagnostic(path,requestParams,reply.status,"incomplete-pagination")};
     const reportedPageSize=Number(meta.perPage);
     const pageSize=Number.isSafeInteger(reportedPageSize)&&reportedPageSize>0?reportedPageSize:PAGE_SIZE;
     if(path==="/player/v1/events"&&page>1&&pageSize!==requestPageSize)
-      return {error:"inconsistent-page",status:reply.status,calls:calls.length};
+      return {error:"inconsistent-page",status:reply.status,calls:calls.length,
+        diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-page")};
     requestPageSize=pageSize;
     const total=meta.perTotal??meta.total;
     if(total!==undefined){
@@ -105,7 +117,8 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
       expected=Number(total);
     }
     if(path==="/player/v1/events"&&page>1&&(meta.asOf??null)!==asOf)
-      return {error:"changed-during-pagination",status:reply.status,calls:calls.length};
+      return {error:"changed-during-pagination",status:reply.status,calls:calls.length,
+        diagnostic:providerDiagnostic(path,requestParams,reply.status,"changed-during-pagination")};
     if(meta.asOf!==undefined){
       if(typeof meta.asOf!=="string"||(asOf!==null&&asOf!==meta.asOf))return {error:"changed-during-pagination",status:reply.status,calls:calls.length,
         diagnostic:providerDiagnostic(path,requestParams,reply.status,"changed-during-pagination")};
@@ -115,7 +128,8 @@ async function fetchPaged(token,path,params,fetchImpl,maxPages){
     if(path==="/player/v1/events"&&(pageData.data.length>pageSize||
       rows.some(row=>typeof row?.id!=="string"||!/^[a-f0-9]{24}$/.test(row.id))||
       new Set(rows.map(row=>row.id)).size!==rows.length))
-      return {error:"invalid-event-ids",status:reply.status,calls:calls.length};
+      return {error:"invalid-event-ids",status:reply.status,calls:calls.length,
+        diagnostic:providerDiagnostic(path,requestParams,reply.status,"invalid-event-ids")};
     if(expected!==null&&rows.length===expected)return {data:rows,calls:calls.length,pages:page,total:expected,totalVerified:true,asOf};
     if(expected!==null&&rows.length>expected)return {error:"inconsistent-total",status:reply.status,calls:calls.length,
       diagnostic:providerDiagnostic(path,requestParams,reply.status,"inconsistent-total")};
@@ -219,14 +233,20 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
   // character resources, so never read or write it in Durable Object storage.
   const ephemeralInventory=input.resource==="inventory"&&input.itemType==="SHARD";
   const suffix=input.resource==="detail"?input.eventId+":"+input.lang:input.resource==="inventory"?input.itemType:
-    input.resource==="events"?input.lang+":full-v1":"";
+    input.resource==="events"?input.lang+":full-v2":"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
   this.inflight??=new Map();
   if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();
   const task=(async()=>{
     const now=Number.isSafeInteger(input.requestedAt)?input.requestedAt:Date.now();
     let cached=null;
-    if(!ephemeralInventory){try{cached=await this.ctx.storage.get(slot);}catch{return json({error:"cache-unavailable"},503);}}
+    if(!ephemeralInventory){try{
+      cached=await this.ctx.storage.get(slot);
+      if(input.resource==="events"){
+        if(!cached)cached=await this.ctx.storage.get("planner:events:"+input.lang+":full-v1");
+        if(!validEventCache(cached,input.lang,now))cached=null;
+      }
+    }catch{return json({error:"cache-unavailable"},503);}}
     if(input.cacheOnly===true){
       if(ephemeralInventory)return json({error:"cache-miss",calls:0},404);
       if(!cached||!Number.isSafeInteger(cached.expiresAt)||cached.expiresAt<=now)
@@ -235,10 +255,36 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     }
     if(cached&&Number.isSafeInteger(cached.expiresAt)&&cached.expiresAt>now&&!input.refresh)
       return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
+    if(input.resource==="events"&&input.refresh){
+      const refreshKey=slot+":last-refresh";
+      try{
+        const last=await this.ctx.storage.get(refreshKey);
+        if(Number.isSafeInteger(last)&&now-last<EVENT_REFRESH_COOLDOWN){
+          if(cached&&cached.expiresAt>now)
+            return json({...cached.response,cache:{hit:true,refreshDeferred:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
+          return json({error:"refresh-too-soon"},429);
+        }
+        await this.ctx.storage.put(refreshKey,now);
+      }catch{return json({error:"cache-unavailable"},503);}
+    }
     const loaded=await loadResource({...input,previous:cached?.response},fetchImpl);
     if(loaded.error){
       const diagnostic=loaded.diagnostic||null;
       if(diagnostic)console.warn("event-planner-provider-failure",JSON.stringify({resource:input.resource,...diagnostic}));
+      if(input.resource==="events"&&[401,403,464].includes(loaded.status)){
+        try{
+          await this.ctx.storage.delete(slot);
+          await this.ctx.storage.delete("planner:events:"+input.lang+":full-v1");
+        }catch{return json({error:"cache-unavailable"},503);}
+      }
+      // Only a recent, complete selection belonging to this same session and
+      // language can be used after a transient failure. Never mask revoked access.
+      if(input.resource==="events"&&cached&&
+        ![401,403,464].includes(loaded.status)&&
+        !["expired-oauth","scope-or-access-denied"].includes(loaded.error)){
+        return json({...cached.response,cache:{hit:true,stale:true,
+          expiresAt:new Date(cached.expiresAt).toISOString()}});
+      }
       return json({error:loaded.error,upstreamStatus:loaded.status??null,calls:loaded.calls||0,
         ...(diagnostic?{diagnostic}:{})},loaded.error==="rate-limited"?429:loaded.status===400?400:502);
     }

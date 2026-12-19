@@ -208,6 +208,7 @@ let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
+  if(pathname==="/__test/events-failure"){failEvents=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/incomplete"){incompleteEligibility=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
@@ -505,6 +506,21 @@ try{
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
   assert.equal(await page.locator(".planner-event-card").count(),0,"incomplete personal eligibility cannot enable planning");
+  await page.evaluate(async()=>fetch("/__test/incomplete?enabled=false"));
+  await page.evaluate(async()=>fetch("/__test/events-failure"));
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.getByText("Le compte est connecté, mais la liste des événements n’est pas disponible.").waitFor();
+  await page.evaluate(async()=>fetch("/__test/events-failure?enabled=false"));
+  const beforeRefresh=apiCalls.length;
+  await page.getByRole("button",{name:"Actualiser"}).click();
+  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+  assert.ok(await page.locator(".planner-event-card").count()>0,"a connected session recovers after refresh");
+  assert.deepEqual(apiCalls.slice(beforeRefresh).filter(call=>call.resource==="events")
+    .map(call=>[call.lang,call.refresh]).sort(),[["en","1"],["fr","1"]]);
+  await page.reload({waitUntil:"networkidle"});
+  assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
+  await page.getByRole("tab",{name:"Objectifs"}).click();
+  await page.locator("#objectives-view").waitFor({state:"visible"});
   assert.deepEqual(runtimeErrors,[]);
   console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
