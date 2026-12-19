@@ -11,7 +11,7 @@ const browserType=browserName==="chromium"?chromium:webkit;
 const root=resolve(new URL("../public/event-planner/",import.meta.url).pathname);
 const now=Math.floor(Date.now()/1000);
 const art="https://assets.marvelstrikeforce.com/key_art/PlannerTest.webp";
-const enEvent={id:"planner-test",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
+const enEvent={id:"a74451b429bea59562612925",name:"Planner Test",type:"milestone",startTime:now-3600,endTime:now+86400,
   details:"<color=#ffffff>Primary event details</color>",popupDetails:"Additional popup details",apiClaimable:true,locationHints:[],
   milestone:{type:"solo",scoring:{methods:[{description:"Upgrade any character to Gear Tier 21",points:50},{description:"Gather cosmic seals",points:13}],cappedScorings:[
     {cap:5,soFar:5,isPremium:true,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:5}]},
@@ -50,14 +50,14 @@ const optimizerEvent=(id,name,localized=false)=>({
     }}]
   }
 });
-const optimizerEventsEn=[optimizerEvent("optimizer-alpha","Optimizer Alpha"),optimizerEvent("optimizer-beta","Optimizer Beta")];
-const optimizerEventsFr=[optimizerEvent("optimizer-alpha","Événement Alpha",true),optimizerEvent("optimizer-beta","Événement Bêta",true)];
-const commandWrapper={id:"command-wrapper",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
+const optimizerEventsEn=[optimizerEvent("56d469103521ff2a7352869c","Optimizer Alpha"),optimizerEvent("f041bf288551f20966bce151","Optimizer Beta")];
+const optimizerEventsFr=[optimizerEvent("56d469103521ff2a7352869c","Événement Alpha",true),optimizerEvent("f041bf288551f20966bce151","Événement Bêta",true)];
+const commandWrapper={id:"88e0be38efa67c8eee0e642a",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_wrapper"],
   startTime:now-3600,endTime:now+86400,
   milestone:{type:"solo",scoring:{methods:[],cappedScorings:[]},brackets:[{id:"default",objective:{
     progress:{points:100,completedTier:1,goalTier:2,claimableTiers:[]},tiers:{1:{goal:100},2:{goal:200}}
   }}]}};
-const commandFeeder={id:"command-feeder",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_feeder"],
+const commandFeeder={id:"dc18525de31afbbcfe817764",name:"Poste de commandement de test",type:"milestone",locationHints:["lohub_feeder"],
   startTime:now-1800,endTime:now+43200,milestone:{type:"solo",scoring:{methods:[],cappedScorings:[
     {cap:10,soFar:2,rewardTier:1,methods:[{description:"Play Blitz with Captain America at 7 Yellow Stars",points:1}]},
     {cap:10,rewardTier:2,methods:[{description:"Daily Login",points:1}]}
@@ -87,11 +87,11 @@ const commandFeederFr={
 };
 
 const calendarEvent={...enEvent,name:"Événement de test",cardArt:art,popupArt:art};
-const campaign={id:"campaign-test",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
+const campaign={id:"e932c0e0883c982a3d676908",name:"Campagne de test",type:"episodic",startTime:now-1200,endTime:now+2*86400,
   cardArt:art,popupArt:art,episodic:{type:"eventCampaign",ids:["campaign-id"]}};
 const campaignDetail={...campaign,details:"Une mission événementielle à suivre.",episodic:{...campaign.episodic,
   rewards:{daily:{description:"Bonus de campagne accessible",quantity:25}}}};
-const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-1200,endTime:now+2*86400,
+const blitz={id:"af1f446d9d50a8e84ab21487",name:"Blitz de test",type:"blitz",startTime:now-1200,endTime:now+2*86400,
   blitz:{
     scoring:{description:"Règles de classement du Blitz",methods:[{description:"Obtenir des points de Blitz",points:1}],cappedScorings:[
       {cap:10,rewardTier:1,methods:[{description:"Jouer au Blitz avec Captain America",points:1}]}
@@ -102,21 +102,21 @@ const blitz={id:"blitz-test",name:"Blitz de test",type:"blitz",startTime:now-120
       {item:{id:"BLITZ_TEST_UNKNOWN"},quantity:1}
     ]}}}}}]
   }};
-const tower={id:"tower-test",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
+const tower={id:"ac28cd3e56f0645c55d9873f",name:"Tour de test",type:"tower",startTime:now-1200,endTime:now+2*86400,tower:{floors:[]}};
 const towerDetail={...tower,details:"Étages et récompenses de la tour.",tower:{floors:[{level:1,gearTier:21,reward:"Récompense du premier étage"}]}};
-const unknownMilestone={id:"unknown-milestone-test",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,cardArt:art,popupArt:art,
+const unknownMilestone={id:"4dfae357c24f3f7e1c96c540",name:"Jalon à vérifier",type:"milestone",startTime:now-1200,endTime:now+2*86400,cardArt:art,popupArt:art,
   milestone:{brackets:[{id:"default",objective:{progress:{},unpublishedValue:"Valeur d’objectif non publiée"}}]}};
 const unknownMilestoneDetail={...unknownMilestone,details:"Description détaillée du jalon à vérifier."};
-const sharedPeer={id:"shared-peer-test",name:"Événement partenaire",type:"milestone",startTime:now-900,endTime:now+2*86400,
+const sharedPeer={id:"1b6642ea07754a02395f0b71",name:"Événement partenaire",type:"milestone",startTime:now-900,endTime:now+2*86400,
   cardArt:art,popupArt:art,milestone:enEvent.milestone};
-const trial={id:"trial-test",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
+const trial={id:"c774a0957c68ad8a1f92b4aa",name:"Épreuve de test",type:"pickYourPoison",startTime:now-1200,endTime:now+3*86400,
   cardArt:art,popupArt:art,pickYourPoison:{brackets:[{}]}};
 const hiddenEvents=[
-  {...calendarEvent,id:"past-test",name:"Jalon passé",startTime:now-90000,endTime:now-1000},
-  {...calendarEvent,id:"future-test",name:"Jalon futur",startTime:now+1000,endTime:now+90000},
-  {...calendarEvent,id:"battlepass-test",name:"Passe de combat",type:"battlePass"},
-  {...calendarEvent,id:"onboarding-test",name:"First S.T.R.I.K.E."},
-  {...calendarEvent,id:"feeder-test",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
+  {...calendarEvent,id:"931826e2faa6b87c1ee21973",name:"Jalon passé",startTime:now-90000,endTime:now-1000},
+  {...calendarEvent,id:"246a83b26c71f5fd11630550",name:"Jalon futur",startTime:now+1000,endTime:now+90000},
+  {...calendarEvent,id:"7605987f81a5e2200e0ba37c",name:"Passe de combat",type:"battlePass"},
+  {...calendarEvent,id:"bbaf6198685a3253165eb211",name:"First S.T.R.I.K.E."},
+  {...calendarEvent,id:"0b3e34b39cdbe49792662ba9",name:"Jalon secondaire",locationHints:["lohub_feeder"]}
 ];
 const snapshot={events:[calendarEvent,commandWrapper,commandFeeder,campaign,blitz,tower,unknownMilestone,trial,sharedPeer,...hiddenEvents],updatedAt:new Date().toISOString(),pages:1,locale:"fr",localizationStatus:"verified"};
 const privateById=new Map([[enEvent.id,enEvent],[commandWrapper.id,commandWrapper],[commandFeeder.id,commandFeeder],[campaign.id,campaign],[blitz.id,blitz],[tower.id,tower],[unknownMilestone.id,unknownMilestone],[trial.id,trial],[sharedPeer.id,sharedPeer],...hiddenEvents.map(item=>[item.id,item])]);
@@ -170,6 +170,10 @@ const server=createServer(async(req,res)=>{
       optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
+    if(resource==="events"&&body.status==="ok"){
+      body.resource="events";body.retrievedAt=new Date().toISOString();
+      body.upstream={pages:1,total:body.data.length,totalVerified:true};
+    }
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -229,13 +233,13 @@ try{
   }
   await page.route("https://keryas777.github.io/msf/HeaderObjectifs.webp",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
   await page.route("https://assets.marvelstrikeforce.com/**",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=a74451b429bea59562612925`,{waitUntil:"networkidle"});
   assert.equal(externalResourceCatalogRequests,0,`${browserName} resource catalog loads from the Worker assets, not unpublished MSF Pages`);
   await page.locator(".planner-event-card").first().waitFor({state:"attached"});
     assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} current filter matches the LoSP catalog and excludes both matched and unmatched feeders`);
-  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor({state:"attached"});
-  const commandProgressCard=page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress');
+  await page.locator('.planner-event-card[data-event-id="a74451b429bea59562612925"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor({state:"attached"});
+  await page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor({state:"attached"});
+  const commandProgressCard=page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"] .event-card__progress');
   await commandProgressCard.locator('[role="progressbar"][aria-label="Progression du poste de commandement"]').waitFor({state:"attached"});
   assert.equal(await page.getByRole("tab",{name:"Mon inventaire"}).count(),1);
   assert.equal(await page.getByText("Recalculer les relevés Maddoxx",{exact:true}).count(),0);
@@ -265,7 +269,7 @@ try{
 
   assert.equal(await page.locator("#event-list-view").isHidden(),true,`${browserName} direct eventId link opens the matching event fiche`);
   assert.deepEqual(apiCalls.filter(call=>call.resource==="detail").map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.lang.localeCompare(b.lang)),
-    [{eventId:"planner-test",lang:"en"},{eventId:"planner-test",lang:"fr"}],`${browserName} opening an ordinary milestone loads both analysis and display details once`);
+    [{eventId:"a74451b429bea59562612925",lang:"en"},{eventId:"a74451b429bea59562612925",lang:"fr"}],`${browserName} opening an ordinary milestone loads both analysis and display details once`);
   assert.equal(apiCalls.filter(call=>call.resource==="events"&&call.lang==="en").length,1,`${browserName} loads one English scoring source for objective classification`);
   assert.deepEqual(apiCalls.filter(call=>call.resource==="events").map(call=>call.lang).sort(),["en","fr"],`${browserName} loads each event language once`);
   assert.ok(apiCalls.filter(call=>call.resource==="roster").every(call=>call.lang==="fr"),`${browserName} roster is only addressed in French`);
@@ -278,24 +282,24 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(`#selected-event button[data-action="back-list"]`).click();
   await page.locator('[data-event-filter="upcoming"]').click();
-  await page.locator('.planner-event-card[data-event-id="future-test"]').waitFor();
+  await page.locator('.planner-event-card[data-event-id="246a83b26c71f5fd11630550"]').waitFor();
   assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} upcoming filter shows personal events starting later`);
   await page.locator('[data-event-filter="past"]').click();
-  await page.locator('.planner-event-card[data-event-id="past-test"]').waitFor();
+  await page.locator('.planner-event-card[data-event-id="931826e2faa6b87c1ee21973"]').waitFor();
   assert.equal(await page.locator(".planner-event-card").count(),1,`${browserName} completed-period filter shows ended events`);
   await page.locator('[data-event-filter="all"]').click();
   assert.equal(await page.locator(".planner-event-card").count(),8,`${browserName} all-period filter includes only LoSP-approved current, upcoming and past events`);
   await page.locator('[data-event-filter="current"]').click();
   assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} can return to the LoSP-filtered current-event list`);
   const detailCallsBeforeFilteredLink=apiCalls.filter(call=>call.resource==="detail").length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=future-test`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=246a83b26c71f5fd11630550`,{waitUntil:"networkidle"});
   await page.getByText("Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré.",{exact:false}).waitFor();
   assert.equal(apiCalls.filter(call=>call.resource==="detail").length,detailCallsBeforeFilteredLink,`${browserName} filtered event deep links never fetch personal details`);
   await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
-  await page.locator('.planner-event-card[data-event-id="planner-test"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor();
-  await page.locator('.planner-event-card[data-event-id="command-wrapper"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="a74451b429bea59562612925"] .event-card__progress').getByText("10 / 20 pts",{exact:true}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"] .event-card__progress').getByText("Palier 1 · 100 pts",{exact:true}).waitFor();
+  await page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"] .event-card__progress').getByRole("progressbar",{name:"Progression du poste de commandement"}).waitFor();
   const callsBeforeTabChanges=apiCalls.length,upgradeCostsBeforeTabChanges=upgradeCostCalls.length;
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.getByRole("tab",{name:"Planifier"}).click();
@@ -306,7 +310,7 @@ try{
   assert.equal(apiCalls.length,callsBeforeTabChanges,`${browserName} changing tabs does not repeat personal reads`);
   assert.equal(upgradeCostCalls.length,upgradeCostsBeforeTabChanges,`${browserName} changing tabs does not repeat archived cost reads`);
   await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
-  const selectButton=page.locator('button[data-action="select"][data-event-id="planner-test"]');
+  const selectButton=page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]');
   await selectButton.scrollIntoViewIfNeeded();
   const savedScroll=await page.evaluate(()=>window.scrollY);
   const savedHeight=await page.evaluate(()=>document.documentElement.scrollHeight);
@@ -355,10 +359,10 @@ try{
   const returnedScroll=await page.evaluate(()=>window.scrollY);
   const returnedHeight=await page.evaluate(()=>document.documentElement.scrollHeight);
   assert.ok(Math.abs(returnedScroll-savedScroll)<=2,`${browserName} list scroll position restored (${savedScroll} → ${returnedScroll}; height ${savedHeight} → ${returnedHeight})`);
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
+  await page.locator('button[data-action="skip"][data-event-id="e932c0e0883c982a3d676908"]').click();
   await page.locator(".skipped-wrap summary").click();
   await page.locator("#skipped-list").getByText("Campagne de test").waitFor();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="campaign-test"]').click();
+  await page.locator('#skipped-list button[data-action="restore"][data-event-id="e932c0e0883c982a3d676908"]').click();
   assert.equal(await page.locator(".planner-event-card").count(),6,`${browserName} skipped event restored with one grouped command-center wrapper`);
   const widthChecks={};
   const checkMobileWidths=async tabName=>{
@@ -385,11 +389,11 @@ try{
   const capture=async name=>{if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}.png`),fullPage:true});};
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator("#panel-events").waitFor({state:"visible"});await checkMobileWidths("Événements");await capture("evenements");
-  assert.equal(await page.locator('.planner-event-card[data-event-id="feeder-test"]').count(),0,
+  assert.equal(await page.locator('.planner-event-card[data-event-id="0b3e34b39cdbe49792662ba9"]').count(),0,
     `${browserName} an unmatched feeder remains excluded like the LoSP reference app`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="command-feeder"]').count(),0,
+  assert.equal(await page.locator('.planner-event-card[data-event-id="dc18525de31afbbcfe817764"]').count(),0,
     `${browserName} command-center objectives are nested under their wrapper instead of duplicated in the event list`);
-  await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
+  await page.locator('button[data-action="select"][data-event-id="88e0be38efa67c8eee0e642a"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
   await page.getByRole("heading",{name:"Séries d’objectifs en cours"}).waitFor();
   await page.locator("#selected-event .cc-parent-summary").getByText("100 points de phase",{exact:false}).waitFor();
@@ -401,28 +405,28 @@ try{
   const unknownLoginLine=page.locator("#selected-event .cc-mission-card .cc-line").filter({hasText:"Connexion quotidienne"}).first();
   await unknownLoginLine.locator(".cc-line__label").getByText("Connexion quotidienne",{exact:true}).waitFor();
   await unknownLoginLine.locator(".cc-line__progress").getByText("Progression inconnue",{exact:true}).waitFor();
-  const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["command-feeder","command-wrapper"].includes(call.eventId));
+  const commandDetails=()=>apiCalls.filter(call=>call.resource==="detail"&&["dc18525de31afbbcfe817764","88e0be38efa67c8eee0e642a"].includes(call.eventId));
   assert.deepEqual(commandDetails().map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"command-feeder",lang:"en"},{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"en"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} opening the parent loads both-language details for the parent and active feeder`);
-  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
+    [{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"},{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"}],`${browserName} opening the parent loads both-language details for the parent and active feeder`);
+  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="dc18525de31afbbcfe817764"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Poste de commandement de test"}).waitFor();
   const detailCalls=commandDetails();
   assert.deepEqual(detailCalls.map(({eventId,lang})=>({eventId,lang})).sort((a,b)=>a.eventId.localeCompare(b.eventId)),
-    [{eventId:"command-feeder",lang:"en"},{eventId:"command-feeder",lang:"fr"},{eventId:"command-wrapper",lang:"en"},{eventId:"command-wrapper",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
+    [{eventId:"88e0be38efa67c8eee0e642a",lang:"en"},{eventId:"88e0be38efa67c8eee0e642a",lang:"fr"},{eventId:"dc18525de31afbbcfe817764",lang:"en"},{eventId:"dc18525de31afbbcfe817764",lang:"fr"}],`${browserName} the individual series view reuses the parent-loaded detail`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="command-wrapper"]').click();
-  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="command-feeder"]').click();
+  await page.locator('button[data-action="select"][data-event-id="88e0be38efa67c8eee0e642a"]').click();
+  await page.locator('#selected-event button[data-action="select-feeder"][data-event-id="dc18525de31afbbcfe817764"]').click();
   assert.equal(commandDetails().length,4,`${browserName} reopening the same command-center series does not request details again`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await checkMobileWidths("Poste de commandement");await capture("poste-commandement");
-  await page.locator('button[data-action="select"][data-event-id="campaign-test"]').click();
+  await page.locator('button[data-action="select"][data-event-id="e932c0e0883c982a3d676908"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Campagne de test"}).waitFor();
   await page.locator("#selected-event details.event-data > summary").getByText("Détails de l’événement",{exact:true}).click();
   await page.locator("#selected-event").getByText("Bonus de campagne accessible",{exact:true}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="campaign-test"&&call.lang==="fr").length,1,
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="e932c0e0883c982a3d676908"&&call.lang==="fr").length,1,
     `${browserName} a selected episodic event loads and presents its original nested data once`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  await page.locator('button[data-action="select"][data-event-id="unknown-milestone-test"]').click();
+  await page.locator('button[data-action="select"][data-event-id="4dfae357c24f3f7e1c96c540"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Jalon à vérifier"}).waitFor();
   await page.locator("#selected-event").getByText("Données de calcul des points insuffisantes.",{exact:false}).waitFor();
   const unknownEventDescription=page.locator("#selected-event details.event-description");
@@ -432,13 +436,13 @@ try{
   await unknownMilestoneDetails.locator("summary").getByText("Paliers et sources de points",{exact:true}).click();
   await unknownMilestoneDetails.locator("details.event-bracket-details > summary").getByText("Objectifs",{exact:true}).click();
   await page.locator("#selected-event .event-bracket-details .row-detail").filter({hasText:"Valeur d’objectif non publiée"}).waitFor();
-  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="unknown-milestone-test"&&call.lang==="fr").length,1,
+  assert.equal(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="4dfae357c24f3f7e1c96c540"&&call.lang==="fr").length,1,
     `${browserName} an unanalysable milestone still loads and presents its source details without inventing a score`);
   await page.locator('#selected-event button[data-action="back-list"]').click();
-  assert.equal(await page.locator('.planner-event-card[data-event-id="blitz-test"]').count(),0,`${browserName} ordinary Blitz is excluded by the LoSP calendar rules`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="tower-test"]').count(),0,`${browserName} unknown event types are excluded by the LoSP calendar rules`);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="unknown-milestone-test"]').count(),1,`${browserName} an official milestone with artwork remains selectable even when its scoring is incomplete`);
-  await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
+  assert.equal(await page.locator('.planner-event-card[data-event-id="af1f446d9d50a8e84ab21487"]').count(),0,`${browserName} ordinary Blitz is excluded by the LoSP calendar rules`);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="ac28cd3e56f0645c55d9873f"]').count(),0,`${browserName} unknown event types are excluded by the LoSP calendar rules`);
+  assert.equal(await page.locator('.planner-event-card[data-event-id="4dfae357c24f3f7e1c96c540"]').count(),1,`${browserName} an official milestone with artwork remains selectable even when its scoring is incomplete`);
+  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view .objective-group").first().waitFor();
@@ -500,7 +504,7 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').click();
+  await page.locator('button[data-action="skip"][data-event-id="e932c0e0883c982a3d676908"]').click();
   const shardCallsBeforeExplicitRefresh=apiCalls.filter(call=>call.resource==="inventory"&&call.itemType==="SHARD").length;
   const explicitShardResponse=page.waitForResponse(response=>{
     const url=new URL(response.url());
@@ -515,14 +519,14 @@ try{
   await page.locator("#event-list-view").waitFor({state:"visible"});
   const savedForA=await page.evaluate(()=>localStorage.getItem("losp-event-planner-v1:"+"a".repeat(64)));
   const parsedForA=JSON.parse(savedForA||"{}");
-  assert.ok(savedForA?.includes("campaign-test"),`${browserName} account A ignored event uses its session-scoped key`);
+  assert.ok(savedForA?.includes("e932c0e0883c982a3d676908"),`${browserName} account A ignored event uses its session-scoped key`);
   assert.ok(Object.keys(parsedForA.stock||{}).length>0,`${browserName} account A manual stock is saved in its session-scoped key`);
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"b".repeat(64)));
   await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.locator('button[data-action="skip"][data-event-id="campaign-test"]').waitFor();
+  await page.locator('button[data-action="skip"][data-event-id="e932c0e0883c982a3d676908"]').waitFor();
   const savedForB=await page.evaluate(()=>localStorage.getItem("losp-event-planner-v1:"+"b".repeat(64)));
   const parsedForB=JSON.parse(savedForB||"{}");
-  assert.ok(savedForB&&!savedForB.includes("campaign-test"),`${browserName} switching accounts does not load account A ignored events`);
+  assert.ok(savedForB&&!savedForB.includes("e932c0e0883c982a3d676908"),`${browserName} switching accounts does not load account A ignored events`);
   assert.equal(Object.keys(parsedForB.stock||{}).length,0,`${browserName} switching accounts does not load account A manual stock`);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace")),"b".repeat(64),`${browserName} a roster snapshot is bound to the confirmed account namespace`);
   const eventsBeforeDisconnect=apiCalls.filter(call=>call.resource==="events").length;
@@ -548,7 +552,7 @@ try{
     "; rosterRequests="+JSON.stringify(apiCalls.filter(call=>call.resource==="roster")));
   assert.equal(apiCalls.filter(call=>call.resource==="roster").length,rosterCallsBeforeMissingRefresh+1,`${browserName} explicit refresh makes one same-origin roster request`);
   assert.equal(apiCalls.filter(call=>call.resource==="roster").at(-1).refresh,"1",`${browserName} explicit refresh bypasses only the short in-memory roster cache`);
-  await page.locator('button[data-action="select"][data-event-id="planner-test"]').click();
+  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
   await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
   await page.locator("#selected-event").getByText(/Les recommandations utilisent temporairement le dernier roster valide \(393 personnages\)/).waitFor();
   assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} recommendations remain available from the temporary same-account roster`);
@@ -568,7 +572,7 @@ try{
     const key="losp-event-planner-roster-session-v1:active-namespace",active=sessionStorage.getItem(key),snapshotKey="losp-event-planner-roster-session-v1:"+active;
     const payload=JSON.parse(sessionStorage.getItem(snapshotKey));payload.retrievedAt=new Date(Date.now()-6*60*1000).toISOString();sessionStorage.setItem(snapshotKey,JSON.stringify(payload));
   });
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=a74451b429bea59562612925`,{waitUntil:"networkidle"});
   await page.locator("#selected-event").getByText("Personnages : 393",{exact:true}).waitFor();
   await page.locator("#connection").getByText(/Roster personnel conservé temporairement/).waitFor();
   assert.ok(await page.locator("#selected-event").getByText("Captain America",{exact:false}).count()>0,`${browserName} a page reload after the five-minute Worker cache window keeps same-session analysis coherent`);
@@ -576,7 +580,7 @@ try{
     const active=sessionStorage.getItem("losp-event-planner-roster-session-v1:active-namespace"),key="losp-event-planner-roster-session-v1:"+active;
     const payload=JSON.parse(sessionStorage.getItem(key));payload.retrievedAt=new Date(Date.now()-16*60*1000).toISOString();sessionStorage.setItem(key,JSON.stringify(payload));
   });
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=a74451b429bea59562612925`,{waitUntil:"networkidle"});
   await page.locator("#selected-event").getByText("Personnages : indisponible",{exact:true}).waitFor();
   assert.equal(await page.locator("#connection").getByText(/conservé temporairement/).count(),0,`${browserName} a roster older than the bounded session freshness window is not reused`);
   await page.evaluate(async()=>fetch("/__test/roster?missing=false"));
@@ -608,22 +612,22 @@ try{
     counts[call.eventId]=(counts[call.eventId]||0)+1;return counts;
   },{})).sort(([a],[b])=>a.localeCompare(b));
   assert.deepEqual(finalDetailCounts,[
-    ["campaign-test",2],["command-feeder",2],["command-wrapper",2],
-    ["planner-test",10],["unknown-milestone-test",2]
-  ],`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
+    ["e932c0e0883c982a3d676908",2],["dc18525de31afbbcfe817764",2],["88e0be38efa67c8eee0e642a",2],
+    ["a74451b429bea59562612925",10],["4dfae357c24f3f7e1c96c540",2]
+  ].sort(([a],[b])=>a.localeCompare(b)),`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
 
   failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
   currentNamespace="f".repeat(64);
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"f".repeat(64)));
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   const costCallsBeforeStrategicPlan=upgradeCostCalls.length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=56d469103521ff2a7352869c`,{waitUntil:"networkidle"});
   await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   await page.getByRole("heading",{name:"Événement planifié"}).waitFor();
   const strategyPanel=page.locator(".strategic-optimizer");
   await strategyPanel.getByText("Comparer des stratégies entre événements",{exact:true}).waitFor();
-  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="optimizer-alpha").map(call=>call.lang).sort(),["en","fr"],
+  assert.deepEqual(apiCalls.filter(call=>call.resource==="detail"&&call.eventId==="56d469103521ff2a7352869c").map(call=>call.lang).sort(),["en","fr"],
     `${browserName} optimizer analyzes the English detail and retains the French display detail`);
   await strategyPanel.getByText(/Événement Alpha : 0 → 10 pts .*cible atteinte/).waitFor();
   await strategyPanel.getByText(/Événement Bêta : 0 → 10 pts .*cible atteinte/).waitFor();
@@ -657,7 +661,7 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.locator('button[data-action="skip"][data-event-id="optimizer-beta"]').click();
+  await page.locator('button[data-action="skip"][data-event-id="f041bf288551f20966bce151"]').click();
   await page.getByRole("tab",{name:"Planifier"}).click();
   assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").count(),0,
     `${browserName} an event ignored in the planner is excluded from optimizer targets`);
@@ -665,7 +669,7 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator(".skipped-wrap summary").click();
   await page.locator("#skipped-list").getByText("Événement Bêta",{exact:true}).waitFor();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="optimizer-beta"]').click();
+  await page.locator('#skipped-list button[data-action="restore"][data-event-id="f041bf288551f20966bce151"]').click();
   await page.getByRole("tab",{name:"Planifier"}).click();
   assert.equal(await strategyPanel.locator("select[aria-label='Palier cible · Événement Bêta']").inputValue(),"off",
     `${browserName} restoring an ignored event does not override its explicit excluded target`);
@@ -674,7 +678,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"1".repeat(64)));
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true&holdCosts=true"));
   const costCallsBeforeAsyncSelection=upgradeCostCalls.length;
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=optimizer-alpha`,{waitUntil:"domcontentloaded"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=56d469103521ff2a7352869c`,{waitUntil:"domcontentloaded"});
   await page.locator("#selected-event h2").filter({hasText:"Événement Alpha"}).waitFor();
   await page.getByRole("button",{name:"Planifier cet événement"}).click();
   const pendingStrategyPanel=page.locator(".strategic-optimizer");
@@ -698,7 +702,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/upgrade-costs?failCount=1"));
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.evaluate(async()=>fetch("/__test/profile?namespace="+"e".repeat(64)));
-  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=planner-test`,{waitUntil:"networkidle"});
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner?eventId=a74451b429bea59562612925`,{waitUntil:"networkidle"});
   await page.locator("#selected-event h2").filter({hasText:"Événement de test"}).waitFor();
   await page.getByText("Améliorer n’importe quel personnage au niveau 91",{exact:true}).waitFor();
   await page.locator("#selected-event").getByText(/récupération temporairement en échec/).waitFor();

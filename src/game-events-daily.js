@@ -6,7 +6,7 @@
 import {API_KEY} from "./player-card.js";
 import {appToken,GAME_ARCHIVE_ROOT,GAME_ARCHIVE_DAILY_LIMIT} from "./game-catalog-archive.js";
 import {buildDailyPublicEvents,enrichDailyEventRewards,DAILY_EVENTS_KEY} from "./public-events.js";
-import {attachLevel110Reference} from "./game-events-reference.js";
+import {attachLevel110Reference,readEventReferenceConfig} from "./game-events-reference.js";
 
 const ROOT=GAME_ARCHIVE_ROOT+"events-daily/";
 const STATE=ROOT+"state.json";
@@ -133,6 +133,9 @@ function needsRefresh(state,dirty,now){
 
 // A failed collection leaves the last fully verified R2 object untouched.
 // The daily key is replaced atomically after all EN pages pass validation.
+async function needsEligibilityMigration(state,bucket){
+  return state?.eligibilityVersion!==1&&!!(await readEventReferenceConfig(bucket));
+}
 export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now()){
   if(env?.GAME_EVENTS_DAILY_ENABLED==="false")return {status:"disabled"};
   if(!env?.CAPTAIN_BUCKET?.get||!env.CAPTAIN_BUCKET.put||
@@ -143,7 +146,8 @@ export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now())
   try{
     const current=await read(bucket,STATE);
     const dirty=await read(bucket,EVENTS_DIRTY_KEY);
-    const forced=needsRefresh(current,dirty,now);
+    const migration=await needsEligibilityMigration(current,bucket);
+    const forced=needsRefresh(current,dirty,now)||migration;
     if(!forced&&!due)
       return {status:"not-due"};
     if(!forced&&completedInDailySlot(current,date))
@@ -157,7 +161,8 @@ export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now())
     // Re-read after the lock: another Cron invocation may have completed.
     const state=await read(bucket,STATE);
     const committedDirty=await read(bucket,EVENTS_DIRTY_KEY);
-    const forceNow=needsRefresh(state,committedDirty,now);
+    const migrating=await needsEligibilityMigration(state,bucket);
+    const forceNow=needsRefresh(state,committedDirty,now)||migrating;
     if(!forceNow&&completedInDailySlot(state,date))
       return {status:"up-to-date",checkedAt:state.checkedAt};
     if(!forceNow&&!due)
@@ -165,7 +170,8 @@ export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now())
     if(state?.date===date&&Number.isFinite(Date.parse(state.attemptAt||""))&&
        now-Date.parse(state.attemptAt)<(state.retryAfterMs||RETRY))
       return {status:"cooldown"};
-    await write(bucket,STATE,{date,status:"running",attemptAt:iso(now)});
+    await write(bucket,STATE,{date,status:"running",attemptAt:iso(now),
+      eligibilityVersion:state?.eligibilityVersion??null});
     try{
       const token=await appToken(env,fetchImpl,now);
       if(!token)throw Error("app-oauth-unavailable");
@@ -206,7 +212,8 @@ export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now())
       // The state is marked completed ONLY after the atomic catalogue PUT.
       await write(bucket,STATE,{date,status:"completed",attemptAt:iso(now),
         checkedAt:iso(now),dirtyAt:committedDirty?.changedAt||null,
-        trigger:forceNow?"differential":"daily",
+        eligibilityVersion:1,
+        trigger:migrating?"eligibility-contract":forceNow?"differential":"daily",
         lastChangedAt:catalog.lastChangedAt,
         count:catalog.count,pages:catalog.pages,locale:catalog.locale});
       return {status:"completed",count:catalog.count,pages:catalog.pages,
@@ -215,7 +222,7 @@ export async function runGameDailyEventsTick(env,fetchImpl=fetch,now=Date.now())
       const reason=String(error?.message||"events-daily-error");
       const retryAfterMs=["provider-rate-limited","reference-provider-rate-limited"].includes(reason)?60*60000:RETRY;
       await write(bucket,STATE,{date,status:"failed",attemptAt:iso(now),
-        retryAfterMs,reason});
+        retryAfterMs,reason,eligibilityVersion:state?.eligibilityVersion??null});
       return {status:"failed",reason};
     }
   }catch{return {status:"unavailable"};}

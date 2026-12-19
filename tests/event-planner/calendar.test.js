@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {installCalendarSnapshot,currentCalendarGroups,enrichCalendarEvents,mergeCalendarEvent} from "../../public/event-planner/lib/calendar.js";
 
 const NOW=Date.parse("2026-11-24T12:00:00Z"),ART="https://assets.marvelstrikeforce.com/key_art/calendar.webp";
+const context=events=>({status:"complete",observedAt:NOW,ids:new Set(events.map(e=>e.id))});
 const base=(id,extra={})=>({id,name:id,type:"milestone",startTime:NOW/1000-3600,endTime:NOW/1000+86400,
   cardArt:ART,popupArt:ART,...extra});
 
@@ -31,26 +32,26 @@ test("planner calendar mirrors the LoSP catalog inclusion rules and current wind
     {...base("multi-trial"),type:"pickYourPoison",pickYourPoison:{brackets:[{},{}]}},
     {...base("unknown"),type:"tower"}
   ];
-  const groups=currentCalendarGroups(events,null,NOW);
+  const groups=currentCalendarGroups(events,context(events),NOW);
   assert.deepEqual(groups.phases.map(event=>event.id),["phase"]);
   assert.deepEqual(groups.command.map(event=>event.id),["wrapper"]);
   assert.deepEqual(groups.events.map(event=>event.id),["campaign","trial"]);
-  assert.deepEqual(currentCalendarGroups(events,null,NOW,"upcoming").phases.map(event=>event.id),["future"]);
-  assert.deepEqual(currentCalendarGroups(events,null,NOW,"past").phases.map(event=>event.id),["past"]);
-  const all=currentCalendarGroups(events,null,NOW,"all").phases;
+  assert.deepEqual(currentCalendarGroups(events,context(events),NOW,"upcoming").phases.map(event=>event.id),["future"]);
+  assert.deepEqual(currentCalendarGroups(events,context(events),NOW,"past").phases.map(event=>event.id),["past"]);
+  const all=currentCalendarGroups(events,context(events),NOW,"all").phases;
   assert.ok(all.some(event=>event.calendarStatus==="future"));
   assert.ok(all.some(event=>event.calendarStatus==="past"));
 });
 
-test("the public eligibility snapshot is applied only to command events",()=>{
-  const updatedAt=new Date(NOW).toISOString(),events=[base("phase"),base("allowed",{locationHints:["lohub_wrapper"]}),base("not-allowed",{locationHints:["lohub_wrapper"]})];
-  const installed=installCalendarSnapshot({events,updatedAt,objectiveEligibility:{source:"scopely-player-level110-reference",bracket:"85_and_up",
-    observedAt:updatedAt,eligibleEventIds:["phase","allowed"]}});
-  const groups=currentCalendarGroups(installed.events,installed.eligibleEventIds,NOW);
-  assert.deepEqual(groups.phases.map(event=>event.id),["phase"]);
-  assert.deepEqual(groups.command.map(event=>event.id),["allowed"]);
+test("the public eligibility snapshot applies to phases and command events",()=>{
+  const phase="a".repeat(24),allowed="b".repeat(24),excluded="c".repeat(24);
+  const updatedAt=new Date(NOW).toISOString(),events=[base(phase),base(allowed,{locationHints:["lohub_wrapper"]}),base(excluded)];
+  const installed=installCalendarSnapshot({events,updatedAt,eventEligibility:{version:1,source:"scopely-player-events",
+    scope:"player-events",status:"complete",observedAt:updatedAt,catalogUpdatedAt:updatedAt,eligibleEventIds:[phase,allowed]}},NOW);
+  const groups=currentCalendarGroups(installed.events,installed.eligibility,NOW);
+  assert.deepEqual(groups.phases.map(event=>event.id),[phase]);
+  assert.deepEqual(groups.command.map(event=>event.id),[allowed]);
 });
-
 test("four active ORBE ÉCHO personal records cannot bypass the LoSP catalog filter",()=>{
   const ids=["6aee31c0aba9eda13c26925b","6b1c5641a49acc825ca16b32","6940734c91b064b1e3c9361e","69388a4d00b316d59262ff47","692766cc24d677a53357b5f1"];
   const records=ids.map((id,index)=>base(id,{name:"ORBE ÉCHO",locationHints:["mercy_orb"],
@@ -104,7 +105,7 @@ test("known completed events sort after actionable events while missing claim st
   const open=base("open",{name:"A open",milestone:{brackets:[{objective:{progress:{points:5,goal:10,claimableTiers:[],claimableTiersPremium:[]}}}]}});
   const completed=base("done",{name:"B done",milestone:{brackets:[{objective:{progress:{points:10,goal:10,claimableTiers:[],claimableTiersPremium:[]}}}]}});
   const uncertain=base("uncertain",{name:"C uncertain",milestone:{brackets:[{objective:{progress:{points:10,goal:10}}}]}});
-  const groups=currentCalendarGroups([completed,uncertain,open],null,NOW);
+  const groups=currentCalendarGroups([completed,uncertain,open],context([completed,uncertain,open]),NOW);
   assert.deepEqual(groups.phases.map(event=>event.id),["open","uncertain","done"]);
   assert.equal(groups.phases[0].completed,false);
   assert.equal(groups.phases[1].completed,null);
