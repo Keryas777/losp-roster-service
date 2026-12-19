@@ -126,7 +126,7 @@ const upgradeCostCalls=[];
 let externalResourceCatalogRequests=0;
 const captureScreenshots=process.env.CAPTURE_SCREENSHOTS==="1";
 if(captureScreenshots)await mkdir(resolve("artifacts","planner-tabs"),{recursive:true});
-let failEvents=false;
+let failEvents=false,incompleteEligibility=false;
 let failRoster=false;
 let failUpgradeCostCount=0;
 const productionRoster=()=>[
@@ -140,6 +140,7 @@ let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
+  if(pathname==="/__test/incomplete"){incompleteEligibility=true;res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
@@ -172,7 +173,7 @@ const server=createServer(async(req,res)=>{
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="events"&&body.status==="ok"){
       body.resource="events";body.retrievedAt=new Date().toISOString();
-      body.upstream={pages:1,total:body.data.length,totalVerified:true};
+      body.upstream={pages:1,total:body.data.length,totalVerified:!incompleteEligibility};
     }
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
@@ -730,6 +731,11 @@ try{
   await page.getByText("Potentiel théorique · coût ou stock inconnu",{exact:true}).waitFor();
   assert.equal(await page.locator("#plan-view").getByText("Atteignable avec les données connues",{exact:true}).count(),0,
     `${browserName} does not claim a level objective is attainable when required modules or gold are unknown`);
+  await page.evaluate(async()=>fetch("/__test/incomplete"));
+  await page.goto(`http://127.0.0.1:${address.port}/admin/events-planner`,{waitUntil:"networkidle"});
+  await page.getByText("Éligibilité personnelle indisponible ou périmée. Actualise les événements pour reprendre la planification.").waitFor();
+  assert.match(await page.locator("#event-count").textContent(),/indisponible/);
+  assert.equal(await page.locator(".planner-event-card").count(),0);
   assert.deepEqual(runtimeErrors,[],`${browserName} page errors`);
   assert.ok(consoleErrors.every(message=>/Failed to load resource: the server responded with a status of (404|502|503) \((?:Not Found|Bad Gateway|Service Unavailable)\)/.test(message)),
     `${browserName} only expected HTTP failure responses are logged during simulated unavailable-data checks`);
