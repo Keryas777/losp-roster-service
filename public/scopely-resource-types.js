@@ -126,3 +126,17 @@ export function mergeResourceReferences(...references){
   },{});
   return out.id?out:null;
 }
+
+// The presence of an identifier or a guessed prefix alone is not a match.
+export function resourceIdentification(reference){
+  const r=reference||{},names=r.names||{};
+  const named=Boolean(names.fr||names.en||names.archived);
+  const evidenced=Boolean(named||r.image||r.directCost?.length||r.flatCost?.length||r.characterId);
+  const missing=[];
+  if(!names.fr)missing.push("Nom français indisponible");
+  if(!names.en)missing.push("Nom anglais non confirmé");
+  if(!officialResourceImage(r.image))missing.push("Illustration officielle indisponible");
+  const functionKnown=Boolean(r.descriptions?.fr||r.descriptions?.en||r.descriptions?.archived);
+  if(!functionKnown)missing.push("Fonction à confirmer");
+  return {status:!evidenced?"Inconnue des références":missing.length?"Partiellement identifiée":"Identifiée",missing};
+}

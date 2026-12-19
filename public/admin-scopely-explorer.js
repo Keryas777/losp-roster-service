@@ -1,4 +1,4 @@
-import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences} from "./scopely-resource-types.js";
+import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences,resourceIdentification} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
   results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false,
@@ -201,6 +201,9 @@ function renderResources(){
     node("small",RESOURCE_LABELS[ref.category]||"Indéterminé",title);
     node("span",quantityLabel(row),summary,"resource-quantity");
     const body=node("div",null,detail,"resource-details");
+    const identification=resourceIdentification(ref);
+    node("p","Identification · "+identification.status,body);
+    if(identification.missing.length)node("p",identification.missing.join(" · "),body);
     for(const [label,value] of [["Identifiant",row.id],["Nom anglais",names.en],["Nom archivé",names.archived],
       ["Sous-catégorie",RESOURCE_LABELS[ref.subcategory]||ref.subcategory],["Identification",ref.basis],
       ["Description",ref.descriptions?.fr||ref.descriptions?.en||ref.descriptions?.archived],
