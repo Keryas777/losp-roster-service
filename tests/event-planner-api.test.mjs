@@ -513,3 +513,17 @@ test("malformed previous caches and incomplete provider pages never become perso
     assert.equal(res.status,502);assert.equal((await res.json()).error,"incomplete-pagination");}
   finally{console.warn=warn;}
 });
+
+test("Scopely omits pagination fields without an explicit first page",async()=>{
+  const rows=Array.from({length:109},(_,i)=>({id:(i+1).toString(16).padStart(24,"0")}));
+  const provider=url=>{
+    const params=new URL(url).searchParams;
+    return Response.json({data:rows,meta:{version:1,hashes:{events:"synthetic"},perTotal:109,
+      ...(params.has("page")?{page:1,perPage:10000}:{})}});
+  };
+  const f=setup(provider);
+  const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=events&lang=fr"),f.env,accessFetcher);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).data.length,109);
+  assert.equal(f.calls[0].url.searchParams.get("page"),"1");
+});

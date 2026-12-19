@@ -465,6 +465,9 @@ try{
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources nécessaires",{exact:true}).click();
   await panel.locator(".planner-cost-preview").filter({hasText:"1 · Composant d’équipement"}).waitFor();
+  // Finish the detail requests before changing the simulated account or
+  // navigating. WebKit reports canceled in-flight fetches as CORS errors.
+  await page.waitForLoadState("networkidle");
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
@@ -517,6 +520,7 @@ try{
   assert.ok(await page.locator(".planner-event-card").count()>0,"a connected session recovers after refresh");
   assert.deepEqual(apiCalls.slice(beforeRefresh).filter(call=>call.resource==="events")
     .map(call=>[call.lang,call.refresh]).sort(),[["en","1"],["fr","1"]]);
+  await page.waitForLoadState("networkidle");
   await page.reload({waitUntil:"networkidle"});
   assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
   await page.getByRole("tab",{name:"Objectifs"}).click();

@@ -288,6 +288,9 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
       return json({error:loaded.error,upstreamStatus:loaded.status??null,calls:loaded.calls||0,
         ...(diagnostic?{diagnostic}:{})},loaded.error==="rate-limited"?429:loaded.status===400?400:502);
     }
+    if(input.resource==="events")console.info("event-planner-availability",JSON.stringify({
+      status:"complete",lang:input.lang,pages:loaded.pages,total:loaded.total
+    }));
     const expiresAt=now+CACHE_MS;
     const response={status:"ok",resource:input.resource,...(input.lang?{lang:input.lang}:{}),
       ...(input.eventId?{eventId:input.eventId}:{}),...(input.itemType?{itemType:input.itemType}:{}),
