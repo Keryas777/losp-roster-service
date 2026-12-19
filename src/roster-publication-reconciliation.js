@@ -101,7 +101,12 @@ export async function reconcileRosterPublications(env,now,fetchImpl=fetch){
   let acquired=false;
   try{
     const locked=await lease("acquire");
-    if(!locked.ok)return {status:"busy"};
+    if(!locked.ok){
+      const detail=await locked.json().catch(()=>({}));
+      return detail.status==="busy"
+        ? {status:"busy",lock:{holder:detail.holder,ageMs:detail.ageMs,expiresAt:detail.expiresAt}}
+        : {status:"lock-unavailable"};
+    }
     acquired=true;
     const [approval,guests]=await Promise.all([readCollectibleApprovals(env),readGuestApprovals(env)]);
     if(approval.status!=="configured")return {status:"registry-unavailable"};
@@ -131,6 +136,8 @@ export async function reconcileRosterPublications(env,now,fetchImpl=fetch){
     // Rotate two alliances each five-minute tick. The outbox survives restarts.
     const start=(Math.floor(now/300000)*2)%entries.length;
     for(let i=0;i<Math.min(2,entries.length);i++){
+      const renewed=await lease("renew");
+      if(!renewed.ok)return {...result,status:"lock-expired"};
       const entry=entries[(start+i)%entries.length],fp=entry.fingerprint;
       try{
         const keys=await campaignKeys(bucket,fp);
