@@ -614,7 +614,7 @@ try{
   assert.deepEqual(finalDetailCounts,[
     ["e932c0e0883c982a3d676908",2],["dc18525de31afbbcfe817764",2],["88e0be38efa67c8eee0e642a",2],
     ["a74451b429bea59562612925",10],["4dfae357c24f3f7e1c96c540",2]
-  ],`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
+  ].sort(([a],[b])=>a.localeCompare(b)),`${browserName} ordinary details are fetched once per fresh page or player session and reused within it`);
 
   failEvents=false;failRoster=false;currentConnected=true;xpFixtureEnabled=false;optimizerFixtureEnabled=true;
   currentNamespace="f".repeat(64);
