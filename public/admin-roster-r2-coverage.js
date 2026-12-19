@@ -80,6 +80,15 @@
       card.className="health-card";
       const p=alliance.progress,m=alliance.manifest;
       title(card,alliance.name,alliance.displayColor,alliance.displaySuffix);
+      if(alliance.eligibility)line(card,"Connexion : "+
+        ({"connected":"Connectée","awaiting-connection":"En attente de connexion",
+          "connection-unavailable":"Connexion à rétablir"}[alliance.eligibility]||"Indisponible")+".");
+      if(alliance.publication)line(card,"Publication : "+
+        ({verified:"Vérifiée",dispatched:"Déclenchée, vérification en attente",
+          triggering:"Déclenchement à confirmer","retry-pending":"Nouvel essai prévu",
+          failed:"Échec à examiner","not-observed":"Aucune preuve de reprise"}[alliance.publication.status]||
+          "État inconnu")+
+        (alliance.publication.nextAt?" · prochain essai "+date(alliance.publication.nextAt):"")+".");
       line(card,"Collecte : "+(label[p.status]||p.status)+
         (p.campaign?" ("+p.campaign+")":""));
       const t=alliance.automation||{};

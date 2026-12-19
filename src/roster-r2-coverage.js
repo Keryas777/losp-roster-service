@@ -116,6 +116,18 @@ async function allianceState(bucket,entry,now,full){
     if(full)progress.files=await checkFiles(bucket,fp,p.runId,
       p.completed,p.selfCompleted===true);
   }
+  // Publication state is private metadata. Missing state is not success.
+  let publication={status:"not-observed"};
+  if(progressOK&&/^\d{4}-\d{2}-\d{2}-(am|pm)$/.test(p.campaign||"")){
+    const record=await r2JSON(bucket,BATCH_PREFIX+fp+"/publication-state/"+p.campaign+".json");
+    if(record.state==="present"&&record.value?.version===1){
+      const v=record.value;
+      publication={status:typeof v.status==="string"?v.status:"unknown",
+        attempts:Number.isSafeInteger(v.attempts)?v.attempts:0,
+        ...(Number.isFinite(v.nextAt)?{nextAt:new Date(v.nextAt).toISOString()}:{}),
+        ...(v.reason==="inconsistent-checkpoint"?{reason:v.reason}:{})};
+    }
+  }
   const manifest={status:manifestObject.state==="missing"?"missing":
     !manifestOK?"invalid":Date.parse(m.expiresAt)<=now?"expired":"valid"};
   if(manifestOK){
@@ -137,7 +149,7 @@ async function allianceState(bucket,entry,now,full){
     automationState(bucket,fp,now),readRosterRecoveryStatus(bucket,fp,now)
   ]);
   return {name:entry.name,fingerprint:fp,approved:true,
-    progress,manifest,automation,recovery};
+    progress,manifest,publication,automation,recovery};
 }
 export async function handleRosterR2Coverage(request,env,now=Date.now()){
   if(request.method!=="GET")return respond({error:"method-not-allowed"},405);
