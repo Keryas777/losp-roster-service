@@ -351,6 +351,7 @@ try{
       await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-premier-ecran.png`),fullPage:false});
     }
   }
+  await page.waitForLoadState("networkidle");
   await page.goto(base,{waitUntil:"networkidle"});
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
@@ -453,6 +454,7 @@ try{
   await page.locator('#skipped-list button[data-action="restore"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
+  await page.waitForLoadState("networkidle");
   await page.goto(base,{waitUntil:"networkidle"});
   await page.getByRole("tab",{name:"Plan global"}).click();
   await panel.getByText("Événement Alpha",{exact:true}).first().waitFor();
@@ -477,6 +479,7 @@ try{
       }catch{await route.continue();}
     });
     for(const [id,name] of [["da7b20077d49459c8f4eb522","decret-fatalis"],["87773c285b456c4373cda11b","briseur-volontes"]]){
+      await page.waitForLoadState("networkidle");
       await page.goto(base+"?eventId="+id,{waitUntil:"networkidle"});
       try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
       catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
@@ -497,6 +500,7 @@ try{
   await page.unroute("**/admin/events-planner/**");
   await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
   await page.evaluate(async()=>fetch("/__test/incomplete"));
+  await page.waitForLoadState("networkidle");
   await page.goto(base,{waitUntil:"networkidle"});
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);

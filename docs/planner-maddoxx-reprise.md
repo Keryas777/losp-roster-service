@@ -119,3 +119,10 @@ Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualificat
 - Tests généraux locaux 1 147/1 152. Les cinq échecs de synchronisation différentielle sont identiques sur main `6946697` (1 123/1 128). Les tests ciblés incluent la saturation, les objectifs non plafonnés, les coûts conditionnels, les traits et le partage.
 - Limites persistantes, l’association officielle du trait Acolyte de Fatalis et certains noms de composants ne sont pas confirmés. Les coûts ISO incomplets et les heures de réinitialisation sans source restent conditionnels ou estimés. Les mesures automatisées ne remplacent pas Safari iPhone physique.
 - Prochaine action, terminer la qualification WebKit et les workflows distants, intégrer la correction via une PR technique distincte, publier le SHA qualifié et vérifier la version active.
+
+### Comparaison avec la version publiée V337
+
+- La référence V337 exacte est `694d1fc0b61227fccdfbbbd30d650331ef04d4c6`. La comparaison 6 258 → 945 px ci-dessus porte sur l’ancien main divergent `78383cd`, et non sur V337. Elle ne représente donc pas une réduction de la vue V337 par défaut.
+- Avec les mêmes données de qualification à 390 × 844, la vue V337 repliée de Décret occupe 844 px de page contre 945 px après correction. Le bouton de planification passe du bas de fiche au premier écran. Ouvrir les détails V337 de Décret produit une capture de 5 976 px. Les états ouverts et repliés ne sont pas directement comparables.
+- La vue V337 repliée de Briseur occupe 844 px, tout comme la nouvelle vue. Les mesures portent sur les données simulées, sans reproduire exactement les 16 captures de la session physique.
+- La qualification WebKit sur GitHub a détecté des requêtes interrompues lors des navigations du banc de test. Le banc attend désormais la fin des requêtes avant de changer de page. Requalification distante nécessaire.
