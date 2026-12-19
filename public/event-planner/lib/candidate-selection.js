@@ -1,10 +1,10 @@
 // Cost discovery is bounded. Unknown costs are ranked using structural hints only.
-export function selectCostCandidates(rows,{targets={},keyFor,getCost=()=>null,stockFor=()=>null,limit=72}={}){
+export function selectCostCandidates(rows,{targets={},freeGains={},keyFor,getCost=()=>null,stockFor=()=>null,limit=72}={}){
   const byKey=new Map(),eventGaps={};
   for(const row of rows){
     const analysis=row.analysis,id=String(analysis.event.id);
     const tier=analysis.tiers.find(t=>t.tier===Number(targets[id]));
-    eventGaps[id]=Math.max(1,(tier?.goal??analysis.event.points)-(analysis.event.points||0));
+    eventGaps[id]=Math.max(1,(tier?.goal??analysis.event.points)-(analysis.event.points||0)-(freeGains[id]||0));
     for(const lever of analysis.strategyLevers||analysis.levers||[]){
       const key=keyFor(lever);if(!key)continue;
       if(!byKey.has(key))byKey.set(key,{key,lever,events:new Map()});
@@ -30,7 +30,7 @@ export function selectCostCandidates(rows,{targets={},keyFor,getCost=()=>null,st
       }
     }
     const gaps=[...c.events].map(([id,gain])=>({gap:eventGaps[id],gain}));
-    const nearest=Math.min(...gaps.map(({gap,gain})=>Math.max(0,gain-gap)/gap));
+    const nearest=Math.min(...gaps.map(({gap,gain})=>Math.abs(gain-gap)/gap));
     const steps=Math.max(1,Number(c.lever.steps)||c.lever.to-c.lever.from||1);
     c.rank={availability:items?(shortage?3:unknown?1:0):2,shortage,unknown,unmet:Number(unmet),
       nearest,steps,coverage:gaps.length,pressure:items&&!unknown?pressure:Infinity,dimensions:items?.filter(i=>i.quantity>0).length??Infinity};
@@ -56,8 +56,11 @@ export function selectCostCandidates(rows,{targets={},keyFor,getCost=()=>null,st
     }
     return a.key.localeCompare(b.key);
   };
-  // Interleave distinct views so a single kind or a large gain cannot monopolize discovery.
-  const queues=["near","cheap","shared"].map(mode=>[...candidates].sort((a,b)=>compare(a,b,mode)));
+  // Give each upgrade kind a turn, then alternate ranking views within it.
+  // This keeps high-scoring gear candidates from excluding levels or ISO.
+  const kinds=[...new Set(candidates.map(candidate=>candidate.group))].sort();
+  const queues=kinds.flatMap(kind=>["near","cheap","shared"].map(mode=>candidates
+    .filter(candidate=>candidate.group===kind).sort((a,b)=>compare(a,b,mode))));
   const selected=new Set();
   for(let offset=0;selected.size<limit&&selected.size<candidates.length;offset++){
     let added=false;

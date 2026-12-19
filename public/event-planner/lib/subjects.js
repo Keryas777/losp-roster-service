@@ -36,7 +36,7 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
         if (subject.type === 'any') return { type: 'any' };
         if (subject.type === 'team' || subject.type === 'trait') {
             const traitId = findTrait(subject.name);
-            return traitId ? { type: 'trait', traitId, team: subject.type === 'team' } : { type: 'unknown', reasonCode: 'unknownName' };
+            return traitId ? { type: 'trait', traitId, team: subject.type === 'team' } : { type: 'unknown', reasonCode: 'unknownTrait' };
         }
         const ids = byName.get(cleanText(subject.name).toLowerCase()) || [];
         if (ids.length > 1) return { type: 'unknown', reasonCode: 'ambiguousName' };
