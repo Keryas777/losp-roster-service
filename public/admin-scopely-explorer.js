@@ -1,3 +1,4 @@
+import {resourceKind,quantityLabel} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
   results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false,
@@ -126,7 +127,7 @@ export function inventoryResourceRows(entries){
         const item=row?.item,id=typeof item==="string"?item:own(item)?item.id:null;
         if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))continue;
         const quantity=Object.hasOwn(row,"quantity")?row.quantity:null;
-        rows.push({id,quantity,source:source.provenance||entry.source,
+        rows.push({id,quantity,quantityState:!Object.hasOwn(row,"quantity")?"unexposed":quantity===null?"unknown":quantity===0?"zero":"known",source:source.provenance||entry.source,
           endpoint:page.endpoint||entry.route.path,retrievedAt:page.receivedAt||source.retrievedAt||entry.retrievedAt||null,
           itemType:entry.data.itemType||null});
       }
@@ -145,11 +146,12 @@ function resetResourceView(){
 function filteredResourceRows(){
   const q=($("#resource-query")?.value||"").trim().toLocaleLowerCase("fr");
   const rawQty=($("#resource-quantity")?.value||"").trim(),qty=normalizeNumericInput(rawQty);
+  const kind=$("#resource-kind")?.value||"";
   return currentResourceRows().filter(row=>{
     const names=state.resourceNames.get(row.id)||{};
     const hay=[row.id,row.id.split(/[_-]/)[0],row.source,row.endpoint,row.itemType,
       names.archive?.name,names.fr?.name,names.en?.name].join(" ").toLocaleLowerCase("fr");
-    return (!q||hay.includes(q))&&(!rawQty||qty!==null&&row.quantity!==null&&
+    return (!kind||resourceKind(row.id,names.fr||names.en||names.archive,row.itemType).kind===kind)&&(!q||hay.includes(q))&&(!rawQty||qty!==null&&row.quantity!==null&&
       normalizeNumericInput(row.quantity)===qty);
   });
 }
@@ -161,12 +163,12 @@ function renderResources(){
   if(page.length){
     const wrap=node("div",null,root,"table-disclosure"),table=node("table",null,wrap,"data-table");
     const head=node("tr",null,node("thead",null,table));
-    for(const label of ["Identifiant","Préfixe","Nom FR","Nom EN","Nom archivé","Quantité","Provenance"])node("th",label,head);
+    for(const label of ["Identifiant","Préfixe","Nom FR","Nom EN","Nom archivé","Fonction","Quantité","Provenance"])node("th",label,head);
     const body=node("tbody",null,table);
     for(const row of page){
       const names=state.resourceNames.get(row.id)||{},tr=node("tr",null,body);
       for(const value of [row.id,row.id.split(/[_-]/)[0],names.fr?.name||"Inconnu",names.en?.name||"Inconnu",
-        names.archive?.name||"Inconnu",row.quantity===null||row.quantity===undefined?"Inconnue":String(row.quantity),
+        names.archive?.name||"Inconnu",resourceKind(row.id,names.fr||names.en||names.archive,row.itemType).label,quantityLabel(row),
         [row.source,row.itemType||"global",row.retrievedAt||"date inconnue"].join(" · ")])
         node("td",value,tr);
     }
@@ -216,7 +218,9 @@ async function enrichResources(mode){
       if(!current()||!response)return;
       for(const item of response.items||[]){
         const names=state.resourceNames.get(item.id)||{};
-        names[mode]=item;state.resourceNames.set(item.id,names);
+        names[mode]=item;
+        for(const lang of ["fr","en"])if(item.localized?.[lang])names[lang]=item.localized[lang];
+        state.resourceNames.set(item.id,names);
       }
       done+=(response.items||[]).length;
       status.textContent=`Recherche ${mode} · ${done}/${ids.length} références examinées.`;
@@ -234,9 +238,9 @@ function exportResources(){
   const rows=currentResourceRows();if(!rows.length)return;
   const cell=value=>{let s=value===null||value===undefined?"":String(value);
     if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const lines=[["id","nom_fr","nom_en","nom_archive","quantite","provenance","endpoint","date","itemType"]];
+  const lines=[["id","nom_fr","nom_en","nom_archive","fonction","etat_quantite","quantite","provenance","endpoint","date","itemType"]];
   for(const r of rows){const n=state.resourceNames.get(r.id)||{};
-    lines.push([r.id,n.fr?.name,n.en?.name,n.archive?.name,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
+    lines.push([r.id,n.fr?.name,n.en?.name,n.archive?.name,resourceKind(r.id,n.fr||n.en||n.archive,r.itemType).label,r.quantityState,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(cell).join(";")).join("\r\n")],
     {type:"text/csv;charset=utf-8"}));
   const link=document.createElement("a");link.href=url;link.download="ressources-scopely-privees.csv";link.click();
@@ -761,7 +765,7 @@ function bind(){
   for(const mode of ["archive","fr","en"])$("#resource-"+mode)?.addEventListener("click",()=>enrichResources(mode));
   $("#resource-stop")?.addEventListener("click",()=>state.resourceController?.abort());
   $("#resource-export")?.addEventListener("click",exportResources);
-  for(const id of ["resource-query","resource-quantity"])$("#"+id)?.addEventListener("input",()=>{
+  for(const id of ["resource-query","resource-quantity","resource-kind"])$("#"+id)?.addEventListener("input",()=>{
     state.resourceOffset=0;renderResources();});
   $("#resource-next")?.addEventListener("click",()=>{state.resourceOffset+=100;renderResources();});
   $("#resource-prev")?.addEventListener("click",()=>{state.resourceOffset=Math.max(0,state.resourceOffset-100);renderResources();});

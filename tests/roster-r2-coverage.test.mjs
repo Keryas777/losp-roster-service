@@ -296,7 +296,7 @@ test("R2 admin keeps targeted resume buttons enabled after initial load and re-r
      completed:20,eligibleCoMembers:23,remaining:3,observedMembers:24,
      noShareCount:0,personalRosterCollected:false},
    manifest:{status:"missing"},automation:{status:"missing"}};
- const report={status:"ok",alliances:[alliance]};
+ const report={status:"ok",checkedAt:"2026-11-03T17:00:00Z",alliances:[alliance]};
  const requests=[];
  const fetch=async(url,options={})=>{
    requests.push({url,options});
@@ -447,7 +447,7 @@ test("paginated guest directory uses latest entry; incomplete listing cannot mis
 
 test("guest MSF color markup renders as a clean safe name in the R2 admin card",async()=>{
   const js=await readFile(new URL("../public/admin-roster-r2-coverage.js",import.meta.url),"utf8");
-  const start=js.indexOf("  const title=(card,value)=>{");
+  const start=js.indexOf("  const title=(card,value,");
   const end=js.indexOf("\n  function render(",start);
   assert.ok(start>=0&&end>start);
   const node=tag=>({tag,style:{},children:[],append(...items){this.children.push(...items);}});
@@ -471,8 +471,9 @@ test("admin R2 controls use clean guest names in buttons and statuses",async()=>
   assert.equal(format("LoSP <#E10D17>Kronos"),"LoSP Kronos");
   assert.equal(format("  <color=red> Invités </color>  "),"Invités");
   assert.equal(format("LoSP Zeus"),"LoSP Zeus");
-  assert.equal(js.split("plainAllianceName(alliance.name)").length-1,4,
-    "Manual action, auto recovery and their statuses must share the formatter");
+  assert.ok(js.includes("const displayName=alliance=>plainAllianceName(alliance.name)"));
+  assert.ok(js.split("displayName(alliance)").length-1>=4,
+    "Manual action, auto recovery and their statuses share the formatter");
   assert.doesNotMatch(js,/String\(alliance\.name\)\.replace\(/);
 });
 

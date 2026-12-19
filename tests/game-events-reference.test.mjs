@@ -91,6 +91,6 @@ test("reference is off by default; complete consented collection is public-IDs-o
     body:JSON.stringify({action:"clear"})
   }),env,fetchImpl,realNow+1000);
   assert.equal(del.status,200);
-  assert.equal(stored.has(EVENT_REFERENCE_CONFIG_KEY),false);
+  assert.deepEqual(JSON.parse(stored.get(EVENT_REFERENCE_CONFIG_KEY)),{version:2,state:"cleared"});
   assert.ok(calls.every(url=>url.includes("/player/v1/")));
 });

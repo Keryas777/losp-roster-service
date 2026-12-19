@@ -45,6 +45,11 @@ jobs:
         run: node tests/admin-scopely-explorer.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
+      - name: Test reference health on a mobile viewport
+        if: always()
+        run: node tests/event-reference.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}
       - name: Upload mobile tab captures
         if: always()
         uses: actions/upload-artifact@v4

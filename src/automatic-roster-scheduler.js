@@ -1,3 +1,5 @@
+import {collectionRetry} from "./collection-retry-policy.js";
+import {collectionEligibility} from "./collection-eligibility.js";
 // Opt-in private roster scheduler. No public snapshots, WebApp pushes or Sheets writes.
 import {captainConfigReady} from "./captain-vault.js";
 import {readCollectibleApprovals} from "./guest-alliance-approvals.js";
@@ -197,7 +199,10 @@ export async function runRosterAutoTick(env,controller,fetchImpl=fetch,options={
       return {status:"invalid-budget-state"};
     const d=raw||{date:slot.date,used:0,ticks:0,lastTick:null};
     // Daily request counts are telemetry, not an undocumented Scopely quota.
-    const approval=await readCollectibleApprovals(env);
+    const eligibility=await collectionEligibility(env,timestamp,{remember:true});
+    const approval={status:eligibility.status==="ok"?"configured":eligibility.status,
+      alliances:eligibility.rows.filter(a=>a.collectable),
+      lospAlliances:eligibility.rows.filter(a=>a.collectable&&a.kind==="losp")};
     if(approval.status!=="configured"||!approval.alliances.length)
       return {status:"no-approved-alliances"};
     const alliances=approval.alliances.map(a=>a.fingerprint).sort();
@@ -231,7 +236,9 @@ export async function runRosterAutoTick(env,controller,fetchImpl=fetch,options={
     if(new Set(alliances).size!==alliances.length||
        alliances.includes(GLOBAL_LOCK))return {status:"invalid-approvals"};
     // Invalid/unapproved selections must never consume a slot or query Scopely.
-    if(target&&!alliances.includes(target))return {status:"alliance-not-approved"};
+    if(target&&!alliances.includes(target))return {status:
+      eligibility.rows.some(a=>a.fingerprint===target)?
+        "approved-alliance-unavailable":"alliance-not-approved"};
     if(d.lastTick===slot.stamp)return {status:"already-processed"};
     // Idempotency checkpoint. Per-day counts are telemetry, not a daily limit.
     await write(bucket,dayKey(slot.date),{
@@ -275,10 +282,13 @@ export async function runRosterAutoTick(env,controller,fetchImpl=fetch,options={
             result.status.slice(0,65):"unavailable";
         }catch{outcome="unavailable";statusCode=503;}
         if(statusCode!==200&&outcome!=="busy"&&outcome!=="already-processed-tick"){
-          retryAt=new Date(timestamp+(outcome==="rate-limited"?60:20)*MINUTE)
-            .toISOString();
-          await write(bucket,pauseKey(fp),{
-            until:retryAt,reason:outcome==="rate-limited"?"429":"error"
+          const decision=collectionRetry(outcome,timestamp,slot.campaign);
+          retryAt=decision.retryAt;
+          // A 429 cooldown still applies across the window boundary.
+          const until=outcome==="rate-limited"?
+            new Date(timestamp+60*MINUTE).toISOString():retryAt;
+          if(until)await write(bucket,pauseKey(fp),{
+            until,reason:outcome==="rate-limited"?"429":"error",disposition:decision.status
           });
         }else await bucket.delete(pauseKey(fp));
       }

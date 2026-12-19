@@ -1,3 +1,4 @@
+import {collectionEligibility,rememberConnection} from "./collection-eligibility.js";
 // Private, connection-driven alliance directory for the authenticated admin.
 // Never stores OAuth tokens, member IDs, rosters or persistent player identities.
 // Alliance approval for collection remains EXPLICIT and separate.
@@ -71,7 +72,10 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   }
   // Rewriting the same R2 object would restart its lifecycle timer. Keep a
   // still-valid proof in place without extending its seven-day retention.
-  if(preserveExistingProof)return true;
+  if(preserveExistingProof){
+    try{await rememberConnection(env.CAPTAIN_BUCKET,fingerprint);}catch{}
+    return true;
+  }
   const value={version:1,fingerprint,
     name:card.name.trim().slice(0,90),observedAt:new Date().toISOString(),
     ...(validAccountLinkTag(memberTag)?{
@@ -80,6 +84,7 @@ export async function saveConnectedAlliance(env,sessionKey,card){
   await env.CAPTAIN_BUCKET.put(keyFor(sessionKey),JSON.stringify(value),{
     httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"}
   });
+  try{await rememberConnection(env.CAPTAIN_BUCKET,fingerprint);}catch{}
   return true;
 }
 
@@ -277,29 +282,13 @@ export async function publicCollectableAlliances(request,env,now=Date.now()){
   if(request.method!=="GET")return reply({status:"method-not-allowed"},405);
   if(new URL(request.url).search)return reply({status:"invalid-query"},400);
   try{
-    if(!captainConfigReady(env))throw Error("unavailable");
-    const bucket=env.CAPTAIN_BUCKET;
-    const [keys,losp,guests]=await Promise.all([
-      listCaptainSessionKeys(bucket),readApproval(env),readGuestApprovals(env)]);
-    if(losp.status==="invalid-registry"||guests.status==="invalid-registry")
-      throw Error("invalid-registry");
-    const approved=new Map(losp.alliances.map(a=>[a.fingerprint,{name:a.name}]));
-    for(const a of guests.alliances)
-      if(a.allianceKey&&!approved.has(a.fingerprint))
-        approved.set(a.fingerprint,{allianceKey:a.allianceKey});
-    const found=new Map();
-    for(let i=0;i<keys.length;i+=5){
-      await Promise.all(keys.slice(i,i+5).map(async key=>{
-        const active=await getCaptainRecord(bucket,env.CAPTAIN_ENCRYPTION_KEY_HEX,key,now);
-        if(!active)return;
-        const item=await readIndexed(bucket,key);
-        if(!item||Date.parse(item.observedAt)>now||
-           Date.parse(item.observedAt)<now-7*86400000)
-          throw Error("unresolved-active-session");
-        if(approved.has(item.fingerprint))
-          found.set(item.fingerprint,approved.get(item.fingerprint));
-      }));
-    }
-    return reply({status:"ok",version:1,alliances:[...found.values()]});
+    const scope=await collectionEligibility(env,now);
+    if(scope.status!=="ok")throw Error("unavailable");
+    // Only public registry labels and eligibility are exposed.
+    const alliances=scope.rows.filter(a=>a.kind==="losp"||a.allianceKey).map(a=>({
+      ...(a.allianceKey?{allianceKey:a.allianceKey}:{name:a.name}),
+      status:a.status,collectable:a.collectable
+    }));
+    return reply({status:"ok",version:1,alliances});
   }catch{return reply({status:"unavailable"},503);}
 }

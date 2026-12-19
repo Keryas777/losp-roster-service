@@ -1,0 +1,20 @@
+name: Validate collection reliability
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "public/**"
+      - ".github/workflows/validate-collection-reliability.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/collection-eligibility.test.mjs tests/publication-reconciliation.test.mjs tests/automatic-roster-scheduler.test.mjs tests/guest-roster-github-dispatch.test.mjs tests/infos-github-dispatch.test.mjs tests/roster-r2-coverage.test.mjs tests/private-roster-batches.test.mjs tests/collection-overview.test.mjs

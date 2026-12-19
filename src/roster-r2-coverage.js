@@ -1,3 +1,4 @@
+import {collectionEligibility} from "./collection-eligibility.js";
 // Admin-only, read-only view of APPROVED roster snapshots already in R2.
 // No Scopely GET, OAuth refresh, Durable Object lock or storage mutation.
 import {readCollectibleApprovals,readGuestApprovals} from "./guest-alliance-approvals.js";
@@ -115,12 +116,25 @@ async function allianceState(bucket,entry,now,full){
     if(full)progress.files=await checkFiles(bucket,fp,p.runId,
       p.completed,p.selfCompleted===true);
   }
+  // Publication state is private metadata. Missing state is not success.
+  let publication={status:"not-observed"};
+  if(progressOK&&/^\d{4}-\d{2}-\d{2}-(am|pm)$/.test(p.campaign||"")){
+    const record=await r2JSON(bucket,BATCH_PREFIX+fp+"/publication-state/"+p.campaign+".json");
+    if(record.state==="present"&&record.value?.version===1){
+      const v=record.value;
+      publication={status:typeof v.status==="string"?v.status:"unknown",
+        attempts:Number.isSafeInteger(v.attempts)?v.attempts:0,
+        ...(Number.isFinite(v.nextAt)?{nextAt:new Date(v.nextAt).toISOString()}:{}),
+        ...(v.reason==="inconsistent-checkpoint"?{reason:v.reason}:{})};
+    }
+  }
   const manifest={status:manifestObject.state==="missing"?"missing":
     !manifestOK?"invalid":Date.parse(m.expiresAt)<=now?"expired":"valid"};
   if(manifestOK){
     const sameRun=progressOK&&p.runId===m.runId&&p.membershipDigest===m.membershipDigest;
     Object.assign(manifest,{capturedAt:m.capturedAt,expiresAt:m.expiresAt,
       members:m.total,observedMembers:m.observedMembers,coMembers:m.coMembers,
+      technicalStatus:"complete",
       coverage:m.coverage||"all-members",
       notSharedCount:m.notSharedCount??0,
       matchesCurrentProgress:progressOK?sameRun:null});
@@ -135,7 +149,7 @@ async function allianceState(bucket,entry,now,full){
     automationState(bucket,fp,now),readRosterRecoveryStatus(bucket,fp,now)
   ]);
   return {name:entry.name,fingerprint:fp,approved:true,
-    progress,manifest,automation,recovery};
+    progress,manifest,publication,automation,recovery};
 }
 export async function handleRosterR2Coverage(request,env,now=Date.now()){
   if(request.method!=="GET")return respond({error:"method-not-allowed"},405);
@@ -165,13 +179,16 @@ export async function handleRosterR2Coverage(request,env,now=Date.now()){
     const guestKeys=new Map((guestRegistry?.status==="configured"?guestRegistry.alliances:[])
       .filter(a=>guestFingerprints.has(a.fingerprint)&&a.allianceKey)
       .map(a=>[a.fingerprint,a.allianceKey]));
+    const eligibility=await collectionEligibility(env,now);
+    const eligibilityById=new Map(eligibility.rows.map(a=>[a.fingerprint,a.status]));
     const alliances=[];
     for(const item of entries){
       const display=guestNames.has(item.fingerprint)?
         {...item,name:guestNames.get(item.fingerprint)}:
         guestKeys.has(item.fingerprint)?
           {...item,name:guestKeys.get(item.fingerprint)}:item;
-      const state=await allianceState(bucket,display,now,full);
+      const state={...await allianceState(bucket,display,now,full),
+        eligibility:eligibilityById.get(item.fingerprint)||"unavailable"};
       const egr={
         "endgame-revolution-orange":{label:"Orange",color:"#F6952C"},
         "endgame-revolution-red":{label:"Rouge",color:"#ED3946"},

@@ -1,3 +1,5 @@
+import {reconcileRosterPublications} from "./roster-publication-reconciliation.js";
+import {checkEventReference} from "./event-reference-monitor.js";
 import { handleCallback, handleOAuthStatus } from "./oauth-callback.js";
 import { preserveFreshOAuthRefreshObservation } from "./oauth-identity-observation.js";
 import { getAllianceScopeProbe, allianceScopeRequest } from "./alliance-scope-probes.js";
@@ -262,6 +264,12 @@ export default {
           ...(reward.members?{members:reward.members}:{})
         }));
       const scheduled=controller.scheduledTime;
+      // Publication recovery is independent of provider collection windows.
+      if(new Date(scheduled).getUTCMinutes()%5===0){
+        const reconciliation=await reconcileRosterPublications(env,scheduled);
+        if(reconciliation.status!=="disabled")console.info("roster-publication-reconciliation",
+          JSON.stringify(reconciliation));
+      }
       if(info.status==="outside-window"&&reward.status==="outside-window"){
         const publication=await dispatchInfoPublication(env,scheduled);
         if(["dispatched","retry-pending"].includes(publication.status))
@@ -607,6 +615,18 @@ export default {
       }catch{
         console.warn("losp-season-ranks-cron",JSON.stringify({status:"unavailable"}));
       }
+    }
+    // Existing daily trigger, independent of other collectors.
+    if(controller?.cron==="15 3 * * *"){
+      try{
+        const health=await checkEventReference(env,controller.scheduledTime||Date.now());
+        if(health.status!=="ok")console.warn("event-reference-health",JSON.stringify({
+          status:health.status,authStatus:health.authStatus||"unknown",
+          storageStatus:health.storageStatus||"unknown",
+          collectionStatus:health.collectionStatus||"unknown",
+          consecutiveFailures:health.consecutiveFailures||0
+        }));
+      }catch{console.warn("event-reference-health",JSON.stringify({status:"unavailable"}));}
     }
     // Daily private pilot retention cleanup. No Scopely roster reads.
     if(controller?.cron==="15 3 * * *"){

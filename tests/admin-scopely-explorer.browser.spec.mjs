@@ -30,7 +30,7 @@ let nextCatalogMutation=null,playersStatus=200;
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
 <section><button id="load-players">Charger les comptes connectés à Scopely</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
-<section><button id="resource-archive">Catalogue R2</button><button id="resource-fr">Noms français</button><button id="resource-en">Noms anglais</button><button id="resource-stop">Arrêter</button><button id="resource-export">Exporter</button><input id="resource-query"><input id="resource-quantity"><p id="resource-status"></p><div id="resource-table"></div><button id="resource-prev">Précédent</button><button id="resource-next">Suite</button></section>
+<section><button id="resource-archive">Catalogue R2</button><button id="resource-fr">Noms français</button><button id="resource-en">Noms anglais</button><button id="resource-stop">Arrêter</button><button id="resource-export">Exporter</button><input id="resource-query"><input id="resource-quantity"><select id="resource-kind"><option value="">Tous</option><option value="currency">Monnaie</option><option value="cosmetic">Cosmétique</option></select><p id="resource-status"></p><div id="resource-table"></div><button id="resource-prev">Précédent</button><button id="resource-next">Suite</button></section>
 <section><select id="search-mode"><option value="field">Nom de champ</option><option value="item">Identifiant d’objet</option><option value="text">Texte</option><option value="exact">Valeur numérique exacte</option><option value="approx">Valeur approximative</option><option value="range">Intervalle numérique</option></select><input id="search-value"><input id="search-tolerance" value="1"><input id="search-min"><input id="search-max"><button id="search-run">Rechercher</button><p id="search-status"></p><ol id="search-results"></ol></section>
 <section><button data-view="original">Vue originale</button><button data-view="normalized">Vue normalisée</button><button data-view="comparison">Comparaison</button><div id="global-view"></div></section></main><script type="module" src="/admin-scopely-explorer.js"></script></body></html>`;
 
@@ -89,6 +89,7 @@ const server=createServer(async(req,res)=>{
   }
   const assets={"/admin-scopely-explorer.js":"public/admin-scopely-explorer.js",
     "/admin-scopely-explorer.css":"public/admin-scopely-explorer.css",
+    "/scopely-resource-types.js":"public/scopely-resource-types.js",
     "/scopely-explorer-consent.html":"public/scopely-explorer-consent.html",
     "/scopely-explorer-consent.js":"public/scopely-explorer-consent.js",
     "/scopely-explorer-consent.css":"public/scopely-explorer-consent.css"};
@@ -140,6 +141,11 @@ try{
   await page.waitForFunction(()=>document.querySelector("#resource-table")?.textContent.includes("Or"));
   await page.locator("#resource-quantity").fill("1 234 567");
   assert.match(await page.locator("#resource-table").textContent(),/1234567/);
+  await page.locator("#resource-kind").selectOption("cosmetic");
+  assert.equal(await page.locator("#resource-table tbody tr").count(),0);
+  await page.locator("#resource-kind").selectOption("currency");
+  assert.equal(await page.locator("#resource-table tbody tr").count(),1);
+  await page.locator("#resource-kind").selectOption("");
   await page.locator("#resource-quantity").fill("0");
   assert.equal(await page.locator("#resource-table tbody tr").count(),0);
   await page.locator("#search-mode").selectOption("exact");
