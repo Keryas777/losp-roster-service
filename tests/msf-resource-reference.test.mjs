@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {normalizeOfficialResource,normalizeLegacyResource,mergeResourceReferences,
-  resourceCategory,officialResourceImage} from "../public/scopely-resource-types.js";
+  resourceCategory,officialResourceImage,resourceIdentification} from "../public/scopely-resource-types.js";
 import {catalogResourceReference,combineResourceReference} from "../src/msf-resource-reference.js";
 
 test("official references retain public fields and exclude personal data",()=>{
@@ -35,4 +35,13 @@ test("categories distinguish evidence and do not infer balances",()=>{
   assert.equal(resourceCategory("PD_EXAMPLE",{characterId:"Example",noInv:true,noDeco:true}).basis,"portrait probable");
   assert.equal(resourceCategory("PD_EXAMPLE").basis,"préfixe à confirmer");
   assert.equal(resourceCategory("UNRECOGNIZED").category,"unknown");
+});
+
+test("identification distinguishes absent evidence from missing localized fields",()=>{
+  assert.equal(resourceIdentification({id:"GEAR_UNKNOWN",category:"gear"}).status,"Inconnue des références");
+  const partial=resourceIdentification({id:"GEAR_TEST",names:{archived:"Test"}});
+  assert.equal(partial.status,"Partiellement identifiée");
+  assert.ok(partial.missing.includes("Nom français indisponible"));
+  assert.equal(resourceIdentification({id:"TEST",names:{fr:"Essai",en:"Test"},
+    descriptions:{fr:"Description"},image:"https://assets.marvelstrikeforce.com/imgs/test.png"}).status,"Identifiée");
 });

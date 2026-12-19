@@ -158,8 +158,12 @@ entre réponses localisées n’est pas établi. Aucun nouveau nom français n�
 La suite locale a donné 1 155 réussites sur 1 160 tests. Les cinq échecs
 étaient identiques à ceux de la référence locale 1 152 sur 1 157.
 Les tests ciblés de références et d’autorisation ont réussi. Les tests
-Chromium et WebKit sont à exécuter dans le workflow mobile GitHub, les
-navigateurs Playwright étant absents de l’environnement local.
+Chromium et WebKit ont réussi dans le workflow mobile GitHub 50553067657
+après relance du test WebKit affecté par une erreur réseau du planificateur.
+La PR 279 a été fusionnée au SHA 2a517f536bd842c3ee0edd57f19255531fd67aef.
+Le déploiement contrôlé 59 a réussi avec la version Cloudflare
+a2efd5c3-6ef6-4418-b96b-5431d9d65550. Une session Access est nécessaire
+pour vérifier les données privées en production.
 
 L’explorateur est accessible à
 https://losp-roster-service.deliriousfan7.workers.dev/admin/scopely-explorer
