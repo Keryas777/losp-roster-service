@@ -13,7 +13,7 @@ export class RosterBatchLock {
     let value;
     try{value=await request.json();}catch{return answer({status:"invalid"},400);}
     if(!FP.test(value?.fingerprint)||!HOLDER.test(value?.holder)||
-       !["acquire","release"].includes(value.action))
+       !["acquire","renew","release"].includes(value.action))
       return answer({status:"invalid"},400);
     const task=()=>this.dispatch(value);
     const current=this.queue.then(task,task);
@@ -28,9 +28,18 @@ export class RosterBatchLock {
         await storage.delete("lease");
       return answer({status:"released"});
     }
+    if(action==="renew"){
+      if(!current||current.holder!==holder||current.fingerprint!==fingerprint||current.expiresAt<=now)
+        return answer({status:"expired"},409);
+      const renewed={...current,expiresAt:now+LEASE_MS};
+      await storage.put("lease",renewed);
+      return answer({status:"renewed",expiresAt:renewed.expiresAt});
+    }
     if(current&&current.expiresAt>now)
-      return answer({status:"busy"},409);
-    await storage.put("lease",{fingerprint,holder,expiresAt:now+LEASE_MS});
-    return answer({status:"acquired"});
+      return answer({status:"busy",holder:current.holder,
+        ageMs:Math.max(0,now-(current.acquiredAt??current.expiresAt-LEASE_MS)),
+        expiresAt:current.expiresAt},409);
+    await storage.put("lease",{fingerprint,holder,acquiredAt:now,expiresAt:now+LEASE_MS});
+    return answer({status:"acquired",expiresAt:now+LEASE_MS});
   }
 }
