@@ -491,6 +491,8 @@ test("manual refresh uses a dated complete fallback only for transient failures 
     status=401;
     res=await handleEventPlannerApi(f.request(path+"&refresh=1"),f.env,accessFetcher,now+330000);
     assert.equal(res.status,502,"revoked access must not use a cached selection");
+    res=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now+330001);
+    assert.equal(res.status,502,"revoked access invalidates previous cached selections");
     status=503;
     res=await handleEventPlannerApi(f.request(path),f.env,accessFetcher,now+901000);
     assert.equal(res.status,502,"expired selection cannot be presented as complete");

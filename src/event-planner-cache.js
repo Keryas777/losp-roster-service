@@ -271,6 +271,12 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     if(loaded.error){
       const diagnostic=loaded.diagnostic||null;
       if(diagnostic)console.warn("event-planner-provider-failure",JSON.stringify({resource:input.resource,...diagnostic}));
+      if(input.resource==="events"&&[401,403,464].includes(loaded.status)){
+        try{
+          await this.ctx.storage.delete(slot);
+          await this.ctx.storage.delete("planner:events:"+input.lang+":full-v1");
+        }catch{return json({error:"cache-unavailable"},503);}
+      }
       // Only a recent, complete selection belonging to this same session and
       // language can be used after a transient failure. Never mask revoked access.
       if(input.resource==="events"&&cached&&
