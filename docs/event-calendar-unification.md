@@ -61,3 +61,11 @@ Aucun objectif supplémentaire dans ce rejeu. Les 25 objectifs retirés sont dé
 ## Qualification et limites
 
 La fixture anonymisée est `tests/fixtures/event-calendar-20261219.json`. Les identifiants sont remplacés de façon cohérente. Les résultats décrivent un rejeu historique, sans valeur fixe en production. La comparaison finale avec le menu du jeu reste nécessaire. Les résultats des suites, les références de fusion et les vérifications de déploiement sont consignés dans le rapport de publication.
+
+## Publication et contrôle de production
+
+La PR #273 a été fusionnée au commit `eabf8cf22a6e26d0bdf21d0c04f93860079ce47f`. Le déploiement contrôlé #54 (exécution 50507138253) a réussi. Le Worker actif à 100 % était la version `61639131-1b0b-4b71-ac14-3eefa16ee006` lors du contrôle. La migration a terminé à 15:50:17 UTC et publié un catalogue de 177 entrées, dont 109 identifiants de référence. Les 16 identifiants du contrat historique sont conservés.
+
+Le rejeu du catalogue publié à 15:50 UTC donne 7 phases, 2 postes, 5 événements et 80 objectifs. Aucun objectif affiché ne provient d’un identifiant exclu. Douze archives personnelles du 19 décembre ont été contrôlées sans nouvel appel Scopely. Elles contiennent 108 à 112 identifiants et cinq sélections distinctes. Tous leurs identifiants appartiennent au catalogue général. Le fournisseur ne fournit pas de preuve de cohérence temporelle pour ces archives. Les sélections ne permettent pas d’inférer le niveau ni le nombre de comptes distincts.
+
+Les suites du Worker comptent 1 126 réussites sur 1 131 tests locaux. Les cinq échecs de collecte différentielle et de budget existaient sur la base. Les qualifications du calendrier et les navigateurs mobiles Chromium et WebKit ont réussi sur la PR #273.

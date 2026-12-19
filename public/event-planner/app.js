@@ -510,6 +510,10 @@ function setTab(name){
   if(name==="plan")renderPlan();
   if(name==="stock")renderStock();
 }
+function eligibilityAvailable(){
+  return state.eligibility?.status==="complete"&&
+    (!Number.isFinite(state.eligibility.validUntil)||Date.now()<=state.eligibility.validUntil);
+}
 function calendarSelection(filter="current",informative=true){
   // Classify public metadata first. Personal progress only enriches the result.
   const selected=selectCalendar({catalog:state.calendarEvents,eligibility:state.eligibility,
@@ -662,10 +666,11 @@ function renderEvents(){
   const filterLabel=({current:"en cours",upcoming:"à venir",past:"terminés",all:"toutes les périodes"})[state.eventFilter]||"en cours";
   $("event-list-view").querySelector(".section-heading h2").textContent=state.eventFilter==="all"?"Tous les événements":`Événements ${filterLabel}`;
   document.querySelectorAll("[data-event-filter]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.eventFilter===state.eventFilter)));
-  $("event-count").textContent=state.calendarError?"Calendrier indisponible · liste masquée":
+  $("event-count").textContent=state.calendarError||!eligibilityAvailable()?"Calendrier indisponible · liste masquée":
     `${visible.length} événement${visible.length===1?"":"s"} ${visible.length===1?"affiché":"affichés"} · ${ignored} ignoré${ignored===1?"":"s"} · ${filterLabel}`;
   const list=$("events-list");list.replaceChildren();
   if(state.calendarError){list.append(el("div","empty-card","Le calendrier LoSP n’a pas pu être chargé. La liste des événements reste masquée."));}
+  else if(!eligibilityAvailable()){list.append(el("div","empty-card","Éligibilité personnelle indisponible ou périmée. Actualise les événements pour reprendre la planification."));}
   else if(!visible.length){list.append(el("div","empty-card",events.length?"Tous les événements de cette période sont ignorés.":`Aucun événement n’est ${filterLabel}.`));}
   for(const group of calendarGroups){
     const entries=(groups[group.key]||[]).filter(event=>!state.skipped.has(String(event.id))&&!groupedFeederIds.has(String(event.id)));
@@ -1306,6 +1311,9 @@ function renderSelected(event,fr,analysis,detailError=null){
 }
 function renderObjectives(){
   const target=$("objectives-view");target.replaceChildren();
+  if(!eligibilityAvailable()||(state.selectedId&&!canAnalyze(state.selectedId))){
+    target.append(el("p","warning","Éligibilité personnelle indisponible ou périmée. Actualise les événements."));return;
+  }
   const selected=state.selectedId&&(localizedCalendarEvent(state.selectedId,"fr")||getEvent(state.selectedId,"fr"));
   if(selected&&isCommandCenterWrapper(getEvent(state.selectedId,"en")||selected)){
     target.append(renderCommandCenterMissions(state.details.get(String(state.selectedId))?.fr||selected));return;
@@ -1615,6 +1623,9 @@ function renderStrategicOptimizer(parent){
 }
 function renderPlan(){
   const target=$("plan-view");target.replaceChildren();const analysis=state.analysis;
+  if(!eligibilityAvailable()||(state.selectedId&&!canAnalyze(state.selectedId))){
+    target.append(el("p","warning","Éligibilité personnelle indisponible ou périmée. Actualise les événements."));return;
+  }
   const selected=state.selectedId&&(localizedCalendarEvent(state.selectedId,"fr")||localizedCalendarEvent(state.selectedId,"en")||activeEvents().find(item=>String(item.id)===String(state.selectedId)));
   $("plan-event-name").textContent=selected?displayName(selected):"Aucun événement sélectionné";
   $("plan-back").hidden=!selected;
