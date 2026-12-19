@@ -44,9 +44,12 @@ export async function collectionEligibility(env,now=Date.now(),{remember=false}=
     const rows=[];
     for(const a of approvals.alliances){
       const prior=await read(bucket,CONNECTION_PREFIX+a.fingerprint+".json");
-      const wasConnected=prior?.version===1&&Number.isFinite(Date.parse(prior.connectedAt));
+      const attempt=await read(bucket,"roster-auto/v1/last-attempt/"+a.fingerprint+".json");
+      const priorSuccess=attempt?.version===1&&attempt.httpStatus===200&&
+        ["complete","partial-consent","in-progress","complete-co-members"].includes(attempt.outcome);
+      const wasConnected=(prior?.version===1&&Number.isFinite(Date.parse(prior.connectedAt)))||priorSuccess;
       if(remember&&active.has(a.fingerprint)&&!wasConnected)
-        await rememberConnection(bucket,a.fingerprint,new Date(now).toISOString());
+        try{await rememberConnection(bucket,a.fingerprint,new Date(now).toISOString());}catch{}
       const status=active.has(a.fingerprint)?"connected":
         wasConnected||seen.has(a.fingerprint)?"connection-unavailable":"awaiting-connection";
       rows.push({...a,kind:owned.has(a.fingerprint)?"losp":"guest",...(guestKeys.get(a.fingerprint)?{allianceKey:guestKeys.get(a.fingerprint)}:{}),
