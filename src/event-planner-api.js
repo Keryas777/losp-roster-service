@@ -3,6 +3,7 @@ import { getPersonalEventGrant } from "./personal-event-progress.js";
 import {eventPlannerAccessStatus,eventPlannerAccessResponse} from "./event-planner-auth.js";
 import {safeOAuthObservation,readOAuthObservationCookie,clearOAuthObservationCookie} from "./oauth-identity-observation.js";
 import {readPlannerUpgradeCosts} from "./event-planner-upgrade-costs.js";
+import {readPlannerItemReferences} from "./event-planner-item-references.js";
 import {readPlannerEnglishCharacterNames} from "./event-planner-character-names.js";
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store",
@@ -64,11 +65,17 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
     resource==="diagnostics"?new Set(["resource"]):
     resource==="inventory"?new Set(["resource","itemType","lang","refresh"]):
     resource==="upgrade-costs"?new Set(["resource","targets"]):
-    resource==="character-names"?new Set(["resource"]):null;
+    resource==="character-names"?new Set(["resource"]):resource==="item-references"?new Set(["resource","ids"]):null;
   if(!allowed||[...url.searchParams.keys()].some(key=>!allowed.has(key)))return json({error:"invalid-request"},400);
   if(resource==="character-names")return readPlannerEnglishCharacterNames(env.CAPTAIN_BUCKET,now);
   const grant=await getPersonalEventGrant(request,env,null);
   if(grant.error)return json({status:"disconnected",reason:grant.error},grant.status);
+  if(resource==="item-references"){
+    let ids;
+    try{const raw=url.searchParams.get("ids");if(!raw||raw.length>1500)throw Error();ids=JSON.parse(raw);}
+    catch{return json({error:"invalid-items"},400);}
+    return readPlannerItemReferences(env.CAPTAIN_BUCKET,ids,now);
+  }
   if(resource==="upgrade-costs"){
     let targets;
     try{

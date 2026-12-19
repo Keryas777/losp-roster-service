@@ -276,3 +276,17 @@ test("missing ISO-8 levels and unsupported class identifiers remain unknown or r
   assert.equal((await missing.json()).results[0].status,"unknown");
   assert.equal(badClass.status,400);
 });
+
+test("planner item references require matching verified archive IDs and never invent missing names",async()=>{
+  const {readPlannerItemReferences}=await import("../src/event-planner-item-references.js");
+  const source=fixture({id:"MAT_A",name:"Material A",icon:"https://assets.marvelstrikeforce.com/imgs/a.png"},
+    {path:"/game/v1/items/MAT_A"});
+  const response=await readPlannerItemReferences(source.bucket,["MAT_A","49"],now);
+  const items=(await response.json()).items;
+  assert.equal(items[0].name,"Material A");
+  assert.equal(items[0].language,"source");
+  assert.equal(items[1].status,"unknown");
+  assert.equal((await readPlannerItemReferences(source.bucket,["../private"],now)).status,400);
+  const mismatched=fixture({id:"OTHER",name:"Wrong"},{path:"/game/v1/items/49"});
+  assert.equal((await (await readPlannerItemReferences(mismatched.bucket,["49"],now)).json()).items[0].status,"unknown");
+});

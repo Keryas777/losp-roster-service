@@ -69,15 +69,15 @@ test("known total score does not turn a missing capped counter into zero",()=>{
   assert.notEqual(result.plan.status,"unavailable");
 });
 
-test("daily login projection counts local reset boundaries across a daylight-saving change",()=>{
+test("daily login projection conservatively limits uncertain boundaries across a daylight-saving change",()=>{
   const login=event({points:0,completedTier:0,claimableTiers:[]},0);
   const now=Date.parse("2026-03-28T22:30:00Z")/1000;
   login.endTime=Date.parse("2026-03-29T22:01:00Z")/1000;
   login.milestone.scoring.cappedScorings[0]={cap:20,soFar:0,methods:[{description:"Daily Login",points:5}]};
   const result=analyzeMilestoneEvent({eventEn:login,eventFr:login,roster,characters,now,timeZone:"Europe/Paris"});
-  assert.equal(result.actions[0].doablePoints,10);
+  assert.equal(result.actions[0].doablePoints,5);
   assert.equal(result.actions[0].remainingActions,4);
-  assert.equal(result.actions[0].loginResetWindows,2);
+  assert.equal(result.actions[0].loginResetWindows,1);
   assert.equal(result.loginResetTimeZone,"Europe/Paris");
   assert.equal(countDailyResetWindows(now,Date.parse("2026-03-28T23:00:00Z")/1000,"Europe/Paris"),0,
     "a reset at the exact event expiry is too late");

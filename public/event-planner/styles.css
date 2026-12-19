@@ -371,3 +371,91 @@ footer a{color:var(--muted)}
 .strategy-actions li{overflow-wrap:anywhere;line-height:1.4}
 @media(min-width:610px){.strategy-targets{grid-template-columns:repeat(2,minmax(0,1fr))}.strategy-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:390px){.strategy-card{padding:.6rem}.strategy-target-row{padding:.5rem}}
+
+/* Vues de planification compactes */
+.planner-focused .planner-header,.planner-focused .connection{display:none}
+.planner-focused .planner-app{gap:7px;padding-top:4px}
+.planner-focused .planner-tabs .ev-stat{min-height:44px;padding:4px;gap:2px}
+.planner-focused .planner-tabs .ev-stat strong{font-size:15px;line-height:1}
+.planner-focused .tab-panel{scroll-margin-top:60px}
+.planner-detail.planner-detail,.planner-detail-content,.planner-command,.planner-global{display:grid;gap:10px;min-width:0}
+.planner-detail.planner-detail{margin:0;padding:0;border:0;background:none;box-shadow:none}
+.planner-compact-heading h2,.planner-compact-heading p,.planner-compact-block h3,.planner-compact-block h4,.planner-global h3{margin:0}
+.planner-compact-heading h2{font-size:1.35rem;line-height:1.2}
+.planner-compact-heading p{margin-top:3px}
+.planner-compact-block,.planner-summary,.planner-global{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--panel);min-width:0}
+.planner-compact-block h3,.planner-global h3,.planner-compact-block h4{font-size:1rem;line-height:1.3}
+.planner-summary-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.planner-summary-metrics>div{display:grid;gap:2px}
+.planner-summary-metrics span{color:var(--muted);font-size:.77rem}
+.planner-summary-metrics strong{font-size:1.18rem;line-height:1.2;overflow-wrap:anywhere}
+.planner-summary-progress{margin-top:9px;font-size:.82rem}
+.planner-summary-progress .progress-track{margin:5px 0 0;height:6px}
+.planner-summary .row-detail{margin:5px 0 0}
+.planner-compact-list{list-style:none;padding:0;margin:5px 0 0;display:grid;gap:0}
+.planner-compact-row{display:flex;align-items:center;gap:8px;padding:7px 0;min-width:0;border-bottom:1px solid var(--border)}
+.planner-compact-row:last-child{border-bottom:0}
+.planner-mini-portrait{width:34px;height:34px;flex:0 0 34px;border-radius:6px;object-fit:cover;background:var(--panel2)}
+.planner-compact-copy{display:grid;gap:2px;min-width:0;flex:1}
+.planner-compact-copy strong,.planner-result-row strong{font-size:.9rem;line-height:1.25;overflow-wrap:anywhere}
+.planner-compact-copy .row-detail{margin:0;font-size:.76rem;line-height:1.3}
+.planner-gain{color:var(--planner-green);font-size:.8rem;font-weight:750;white-space:nowrap}
+.planner-more{margin-top:5px;border-top:1px solid var(--border);padding-top:4px;min-width:0}
+.planner-more>summary,.stock-section--manual>summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;color:var(--planner-blue);font-size:.85rem;font-weight:700}
+.planner-result-row,.planner-reward-line{display:grid;gap:2px;padding:6px 0;border-bottom:1px solid var(--border)}
+.planner-target{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;font-size:.88rem}
+.planner-target select{min-height:40px;max-width:48%}
+.planner-detail-bar .planner-back{min-height:44px}
+.planner-focused .detail-action-bar{margin:0}
+.planner-focused .section-heading{margin:0 0 5px}
+.planner-focused .tab-panel{padding:0}
+@media(min-width:600px){.planner-compact-block,.planner-summary,.planner-global{padding:14px 16px}.planner-mini-portrait{width:40px;height:40px;flex-basis:40px}}
+@media(max-width:360px){
+  .planner-detail-content,.planner-command,.planner-global{gap:6px}
+  .planner-detail-content{padding:8px}
+  .planner-compact-block,.planner-summary,.planner-global{padding:7px 9px}
+  .planner-compact-row{padding:5px 0}
+}
+
+/* Navigation and planning controls remain compact on phones. */
+.planner-tabs.ev-overview{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.planner-tabs .ev-stat{min-height:48px;padding:4px 2px;gap:2px}
+.planner-tabs .ev-stat span{font-size:clamp(10px,2.7vw,12px);white-space:normal}
+.planner-tabs .ev-stat--solo strong{color:var(--planner-green)}
+.planner-settings,.strategy-controls,.strategy-targets{display:grid;gap:8px;min-width:0}
+.planner-settings{padding:10px 0}
+.planner-target{display:grid;gap:4px;min-width:0}
+.planner-settings input,.planner-settings select{min-width:0;max-width:100%;min-height:44px}
+.planner-settings details>div,.planner-settings details[open]{min-width:0}
+.strategy-budget{width:100%;padding:8px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px}
+#solo-view,#plan-view{display:grid;gap:8px;min-width:0}
+#solo-view h2{margin:0;font-size:1.3rem}
+.strategic-optimizer{display:grid;gap:8px}
+.strategic-optimizer .planner-compact-block{padding:9px}
+.strategic-optimizer .planner-result-row{flex-wrap:wrap}
+@media(max-width:350px){.planner-tabs.ev-overview{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Event overview: one summary, one entry point and progressively opened lists. */
+.planner-detail.planner-detail{gap:0}
+.planner-detail-content{gap:8px;padding:8px 4px}
+.planner-detail-bar{padding:0 4px;border:0;background:none}
+.planner-compact-heading{display:flex;align-items:center;gap:10px;min-width:0}
+.planner-heading-art{width:64px;height:48px;flex:0 0 64px;object-fit:cover;border-radius:8px;background:var(--panel2)}
+.planner-heading-copy{min-width:0}
+.planner-heading-copy h2{overflow-wrap:anywhere}
+.planner-detail-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0}
+.planner-detail-actions .button{min-height:44px;padding:8px 12px;font-size:.9rem}
+.planner-detail-actions [data-action="open-solo"]{flex:1}
+.planner-summary{padding:10px 12px}
+.planner-summary-metrics strong{font-size:clamp(1.05rem,4.5vw,1.3rem)}
+.planner-target-rewards{display:grid;gap:3px;padding:2px 4px}
+.planner-reward-preview{display:flex;flex-wrap:wrap;gap:5px}
+.planner-reward-chip{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;min-height:32px}
+.planner-reward-chip img{width:28px;height:28px;flex-basis:28px}
+.planner-more{margin:0;padding:0 4px;border-top:1px solid var(--border)}
+.planner-more>summary{min-height:44px;line-height:1.3;font-size:.9rem}
+.planner-priority{padding:8px 10px}
+.planner-compact-copy strong{overflow-wrap:anywhere}
+.planner-compact-row{align-items:flex-start}
+.planner-focused .planner-tabs .ev-stat{min-height:44px}
+.planner-focused footer{padding:8px 4px}
