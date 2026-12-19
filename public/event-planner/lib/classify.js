@@ -50,10 +50,12 @@ function parseModes(text) {
 // Sujet d'un combat : any, team (« all Menace together »), trait (« Savage Land characters »), named (personnage ou trait)
 function parseSubject(text) {
     if (/^any character$/i.test(text)) return { type: 'any' };
-    const team = text.match(/^all (?:members of )?(.+?)(?: together)?$/i);
+    const team = text.match(/^all (?:members of )?(.+?)(?: characters)?(?: together)?$/i);
     if (team) return { type: 'team', name: team[1] };
     const trait = text.match(/^(?:any )?(.+?) characters$/i);
     if (trait) return { type: 'trait', name: trait[1] };
+    const withTrait = text.match(/^(?:any )?characters (?:with|of) (?:the )?(.+?)(?: trait)?$/i);
+    if (withTrait) return { type: 'trait', name: withTrait[1] };
     return { type: 'named', name: text };
 }
 

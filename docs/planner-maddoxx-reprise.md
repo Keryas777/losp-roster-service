@@ -1,0 +1,128 @@
+# Reprise du planificateur Maddoxx
+
+## Mission
+
+Finaliser la planification globale et l’interface mobile du propriétaire. La PR MSF #739 reste en brouillon. Aucun changement OAuth, collecte R2 ou accès public.
+
+## État initial vérifié le 17 décembre 2026
+
+- Worker : main `c7da875317a991211e74417dcc3e5aee54f62126`, fusion #260 après #259 (`8d55888834de45f9eb6fa006fc5ded5fa2fbeb7b`).
+- MSF : main `32a8c49562d6e803b04273950f50e89c7cf5e813`; #739 ouverte en brouillon, tête `105d355a2518200aa3e27caf3333e9f666a15f7c`.
+- Les espaces antérieurs restent accessibles et intacts, avec deux stashes et un worktree détaché. Sur les 21 fichiers modifiés ou nouveaux du premier espace, 18 des 20 fichiers comparés précédemment étaient identiques au main examiné. Les différences restantes concernaient le journal et les tests navigateur. Les deux ensembles de modifications locales ont été conservés dans des worktrees séparés, branches locales `backup/maddoxx-interruption-20261217` (`b8752585acb26fd1782b3b573cd04cd937b850de`) et `backup/maddoxx-parity-20261217` (`5e65e4ddfdcc56fa300a842174eea70d14291731`). Les fichiers d’origine n’ont pas été écrasés. Aucune sauvegarde distante de ces deux instantanés anciens n’est confirmée.
+- Les archives originales du 25 et du 21 novembre sont présentes dans les anciens espaces. Le journal d’intégration décrit leur comparaison antérieure.
+
+## Décisions
+
+Une seule planification visible. Les événements gardent leurs points propres. Le classement privilégie les paliers atteints et la couverture des événements, puis les actions sans amélioration et les dépenses évitables. La recherche bornée ne garantit pas l’optimum global. Une action partagée exige une compatibilité établie. Les données inconnues restent inconnues.
+
+## Suite
+
+Auditer la mutualisation et les affichages actuels, puis corriger le moteur et la vue synthétique. Qualifier avec des fixtures synthétiques sur mobile et publier seulement après contrôle des accès et de la procédure de déploiement. Actualiser ce journal après chaque étape.
+
+## Mutualisation et postes de commandement
+
+Le modèle regroupe les combats dont les modes ont une intersection et dont les personnages peuvent partager une équipe de cinq. Les lignes de trait restent séparées des équipes nommées sans preuve de composition. Les prérequis bloqués restent liés aux améliorations nécessaires. Une ligne ne participe qu’à un groupe.
+
+Les récompenses de phase des séries sont projetées uniquement après achèvement de leur ligne, à partir de la récompense du poste parent. Les points personnels des séries ne sont jamais ajoutés au score de phase. Les séries sans récompense de phase identifiable restent hors projection.
+
+Tests ciblés du modèle, de l’optimiseur et des postes réussis. Suite immédiate : refonte de la vue synthétique et qualification mobile.
+
+## Vue synthétique et plan unique
+
+La fiche sert de plan individuel. Elle présente le score, la projection conditionnelle, le prochain palier, les actions prioritaires et les améliorations. Les détails, récompenses et objectifs terminés sont repliés. Le plan global sélectionne par défaut les paliers disponibles, conserve les exclusions et affiche une seule feuille de route. Les variantes internes de coûts restent disponibles au moteur.
+
+Le classement privilégie le nombre d’événements atteignant un nouveau palier, puis le nombre de paliers et de cibles atteints. Les égalités sont départagées par les progrès propres à chaque événement dans l’ordre des échéances, puis les dépenses par identifiant de ressource et le nombre d’actions. Aucun total de points inter-événements ni conversion des ressources n’est utilisé. La recherche bornée reste conditionnelle.
+
+Qualification locale des moteurs et adaptateurs : 174 tests réussis. Qualification navigateur et mesures de hauteur à poursuivre. La production Cloudflare observée est la version 318, déploiement `86ba3e05-20f3-4892-aff6-c2b73b051f11`, version `6cb16cfa-ac76-4160-99a6-8cd0aad80a20` à 100 %.
+
+## Qualification mobile et consolidation
+
+- L’archive du 25 novembre (SHA-256 `39664f61c9cb22fe19786da96287c1e530267eb25229c24a94c78f7f8f423e84`) contient les services de combat et de postes, le moteur de planification et les composants de présentation. Le modèle intégré conserve leurs fonctions utiles dans les modules vanilla existants. L’archive originale et les données personnelles ne sont pas publiées.
+- Le plan individuel est accessible directement depuis la fiche. Les objectifs terminés, les récompenses et les coûts détaillés restent repliés. Le plan global conserve les exclusions et les cibles, sans sélecteur de préservation.
+- Les prérequis de niveau sont inclus dans la recherche des coûts. Une amélioration commune apparaît une fois et indique les événements concernés. Les inconnues restent distinctes des stocks nuls.
+- Les tests ciblés du Worker et des adaptateurs passent localement. La qualification Chromium sur les styles LoSP vérifie quatre dimensions mobiles, les actions prioritaires, les sections repliées et le partage des coûts.
+- À 390 × 844, sur données synthétiques, Décret de Fatalis passe de 4 494 à 962 px et Briseur de volontés de 2 442 à 759 px. La hauteur utile après navigation est de 790 px. Sur 320 × 700, 360 × 800, 390 × 844 et 430 × 932, les vues mesurées tiennent dans deux hauteurs utiles au maximum, sans débordement horizontal. Ces mesures concernent les scénarios représentatifs et la vue par défaut.
+- Au SHA `40b2dfd733527b5ff6665f2d107fe9218bef8c77`, les tests du planificateur GitHub réussissent. WebKit réussit sur le runner. Chromium échoue à 320 px sur les styles hébergés, avec 1 208 px pour 1 194 px disponibles. La disposition des petits écrans a été ajustée et doit être requalifiée. Les 19 échecs du workflow général se reproduisent sur main, dans les collecteurs et l’administration R2. Aucun de ces fichiers n’a été modifié.
+- Les lignes partageant un même palier de récompense restent conditionnelles tant que le seuil commun ne peut pas être établi. Elles ne reçoivent pas chacune la totalité des points de phase.
+- Suite immédiate : vérifier les workflows du dernier SHA publié, puis contrôler la configuration et la procédure de déploiement avant toute publication autorisée. Aucune validation sur iPhone physique n’a encore été réalisée pour cette version.
+
+## Publication contrôlée du 17 décembre 2026
+
+- Code qualifié et publié : `55e98a1057aa9ae602859e7adf4d0b8e2ea5824c`, branche `work/maddoxx-finalisation-ergonomie`, PR #261 ouverte en brouillon. La PR MSF #739 reste ouverte en brouillon et non fusionnée. Aucun changement OAuth, collecte R2 ou accès propriétaire.
+- Les 292 tests ciblés locaux réussissent. [Tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50109585955) et [Chromium/WebKit mobiles](https://github.com/Keryas777/losp-roster-service/actions/runs/50109585843) réussissent sur ce SHA. Le workflow général conserve les 19 échecs déjà présents sur main. La qualification de ces échecs repose sur les mêmes noms de tests en exécution locale sur main.
+- À 390 × 844, sur les styles hébergés dans les runners, Décret de Fatalis mesure 999 px dans Chromium et 984 px dans WebKit. Briseur de volontés mesure 759 et 753 px. Les hauteurs utiles sont respectivement 784 et 785 px. Les quatre dimensions testées respectent deux hauteurs utiles au maximum sur les scénarios synthétiques, sans débordement horizontal. Les mesures et captures sont dans les artefacts des deux jobs navigateur.
+- [Publication contrôlée #38](https://github.com/Keryas777/losp-roster-service/actions/runs/50110013997) réussie. Le journal Wrangler confirme le SHA ci-dessus et la version `d33c8bdc-600c-45a1-a7a9-2314f858feb9`. Cloudflare confirme le déploiement `7684de78-2d16-4afe-a2ab-0393aa6df12f`, version 319 à 100 %. Version précédente de restauration `6cb16cfa-ac76-4160-99a6-8cd0aad80a20` sous réserve des contraintes Cloudflare liées aux migrations.
+- Le contrôle de configuration du workflow et les tests d’accès préservent la restriction au propriétaire. Les scores et récompenses dépendent des données effectivement retournées par Scopely. Les seuils ambigus, stocks absents et coûts incomplets restent à vérifier.
+- Prochaine action : une campagne unique sur Safari iPhone physique avec Décret de Fatalis, Briseur de volontés et le plan global. Vérifier les projections, les prérequis, les coûts partagés et la navigation. Aucun test physique de cette version n’est confirmé à ce jour.
+
+## Reprise après validation iPhone du 18 décembre
+
+- Refus de la validation ergonomique physique pris en compte. La consultation, les objectifs, le plan individuel, le plan global et l’inventaire disposent de vues distinctes. Le plan global reste indépendant de la fiche.
+- Point de départ vérifié de la PR #261 en brouillon `11100a481486c3afd4fbe3f3550c70eca3dd7954`, fusion locale et distante du main `532b74dd765c5bd5b2e8699e93a24e5284b7ede8` dans `4bd8165c280aeeb94da65e0a710f4637bd88da8d`. La PR #739 de msf reste ouverte en brouillon et non fusionnée. Les anciens travaux locaux non présents dans cet environnement ne peuvent pas être attestés.
+- Le déploiement Cloudflare observé au début de la reprise est `41ff379f-0a22-4c92-8cbc-f920354236e9`, version `6a3b052b-3c6e-4118-99d9-504a3dda791d` à 100 %.
+- La présélection intercale proximité de la cible, coût et stocks connus, et partage entre événements. Les coûts inconnus ne reçoivent aucun prix fictif. La recherche est bornée et peut être élargie volontairement. Les scénarios conditionnels restent séparés des plans confirmés.
+- Le classement propose progression, nombre d’actions, consommation et nombre d’améliorations. Les égalités comparent les ressources indépendamment, puis la part des stocks connus et un ordre stable. Aucune conversion monétaire. Cibles, exclusions, limites et classement sont conservés par espace de session.
+- Les objectifs terminés sont reconnus par leurs compteurs même si leur condition est inconnue. Les noms de traits officiels et les identifiants de personnages sont utilisés pour les sujets multiples. Les références d’objets sont lues dans les archives vérifiées, sans appel Scopely supplémentaire. Une absence de référence reste signalée.
+- Les fenêtres de connexion sans horaire officiel sont des estimations prudentes, limitées par la durée restante. Les récompenses de phase des compteurs inconnus apparaissent seulement dans des scénarios conditionnels.
+- Fichiers principaux : `public/event-planner/app.js`, `index.html`, `styles.css`, `lib/candidate-selection.js`, `lib/event-analysis.js`, `lib/subjects.js`, `lib/strategy-model.js`, `lib/strategy-optimizer.js`, et adaptateurs `src/event-planner-*.js`.
+- Qualification locale en cours. Les tests ciblés passent, et Chromium mobile passe sur 320, 360, 390 et 430 px avec les styles LoSP. WebKit local nécessite encore une bibliothèque système. Qualification WebKit sur le workflow GitHub prévue. Les captures sont produites par le workflow navigateur.
+- Prochaine action : vérifier les workflows du SHA publié, examiner les captures et mesures WebKit, corriger tout échec, puis vérifier les conditions de publication contrôlée et la version réellement active. Aucun changement OAuth ou collecte R2 historique.
+
+## Première publication et ajustement de qualification
+
+- SHA `ee3a6f95aca0800b940983a4386a0a4ff9a8f02d`, arbre distant identique à l’arbre testé. [Tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50408004168) et [Chromium/WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50408003902) réussis. Les 11 échecs du workflow général sont les mêmes que sur main `532b74d` en comparaison locale.
+- [Publication contrôlée #46](https://github.com/Keryas777/losp-roster-service/actions/runs/50408410964) réussie. Wrangler et Cloudflare confirment la version 334 `a29883d4-a6f6-49ff-8b2a-fba1da1ec8d3`, déploiement `5bc12953-bf34-47bf-bbf3-e0ababb8f61b` à 100 %.
+- Sur 390 × 844, consultation synthétique de Décret de Fatalis 626 px Chromium et 623 px WebKit, plan solo 727 et 721 px, poste de commandement 479 et 476 px. Hauteurs utiles respectives 782 et 783 px. Les mesures comparent des vues séparées, sur données synthétiques.
+- Une vérification supplémentaire a isolé les projections de phase réellement dépendantes d’un compteur inconnu. La présélection compare désormais aussi les quantités connues et la part des stocks. La mention redondante d’un écart nul est supprimée. Qualification du correctif en cours.
+- Prochaine action : vérifier les deux navigateurs et les tests du nouveau SHA, publier ce SHA par le workflow contrôlé, vérifier sa version active et compléter ce journal.
+
+## Qualification finale après les essais iPhone du 18 décembre
+
+- Code qualifié `694d1fc0b61227fccdfbbbd30d650331ef04d4c6`, branche `work/maddoxx-finalisation-ergonomie`, PR #261 en brouillon. La PR #739 de msf reste ouverte en brouillon et non fusionnée. Aucun changement dans msf, OAuth ou les collectes R2.
+- Les cinq vues séparent événements, objectifs, plan solo, plan global et inventaire. La fiche privilégie la synthèse, le plan solo présente les actions et les coûts repliés. Le plan global conserve les cibles, budgets, exclusions et quatre critères. Les saisies manuelles sont regroupées dans l’inventaire.
+- La sélection de coûts est bornée et diversifiée selon les écarts aux cibles, les coûts connus, les stocks et les possibilités de partage. Les ressources sont comparées séparément. Les critères départagent les compromis sans conversion monétaire. Une recherche partielle ne garantit pas l’optimum global.
+- Les dépenses avec stock inconnu peuvent apparaître dans un scénario conditionnel, avec respect des budgets. Les prérequis sont inclus dans les coûts lorsque leurs données sont disponibles. Les points des combats restent associés aux combats. Les noms français proviennent des catalogues ou des archives vérifiées. En leur absence, l’interface indique une ressource à identifier.
+- Les compteurs terminés sont reconnus indépendamment de la lecture des conditions. Les traits et les noms multiples utilisent les références disponibles. Les points de phase sont séparés des points personnels. Une progression inconnue ne donne lieu qu’à une projection conditionnelle. Les fenêtres sans horaire officiel restent estimées.
+- Limites : l’association exacte du trait « Acolyte de Fatalis » et les noms français de certains composants ne sont pas confirmés par les références disponibles. Aucun horaire universel de réinitialisation n’est supposé. Les projections dépendent des compteurs, règles, stocks et seuils réellement fournis.
+- [Tests planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50410538759) réussis, 183 tests ciblés locaux. [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50410538784) réussis. Le workflow général conserve 11 échecs R2/administration reproduits sur main `532b74d` lors de la comparaison locale. Résultat local complet 1 102 réussites sur 1 113.
+- Sur les fixtures visuelles, à 390 × 844, la fiche Décret passe de 962 à 626 px en Chromium, puis le plan solo mesure 554 px. Briseur de volontés passe de 759 à 479 px. WebKit mesure respectivement 623, 549 et 476 px. La hauteur utile est de 782 px en Chromium et 783 px en WebKit. Les quatre tailles 320 × 700, 360 × 800, 390 × 844 et 430 × 932 tiennent dans deux hauteurs utiles pour les vues mesurées, sans débordement horizontal. Les détails ouverts sont exclus de cette mesure.
+- Les captures et mesures sont disponibles dans les artefacts du workflow navigateur. Elles utilisent des données synthétiques. Les valeurs 882 500, 896 000, 900 000 et 137/140 sont couvertes séparément par les tests du moteur. WebKit automatisé ne remplace pas Safari sur iPhone physique.
+- [Publication contrôlée #49](https://github.com/Keryas777/losp-roster-service/actions/runs/50410743743) réussie. Wrangler confirme le SHA qualifié et Cloudflare confirme la version 337 `c51eefba-cb98-4402-8af9-cf2ac3ad2fd0`, déploiement `c25064ad-9ce6-4029-8451-108226bb4438` à 100 %.
+- Prochaine action : campagne Safari iPhone ciblée sur Décret de Fatalis, Briseur de volontés et le plan global. Vérifier les projections, les stocks inconnus et la navigation. Consigner les écarts de données réelles avant toute nouvelle modification.
+
+## Reprise après validation physique du 19 décembre
+
+- Validation V337 refusée. La branche de publication V337 et main ont divergé. Le main examiné au démarrage contient encore l’ancienne présentation du planificateur. Une publication ultérieure de main peut donc réintroduire cette présentation. La branche de travail a été synchronisée avec main V345 (`78383cd`) sans fusionner les PR brouillon #261 et #739.
+- Le regroupement pouvait afficher le compteur d’une ligne terminée avec l’état d’une autre ligne inconnue. L’analyse vérifiait aussi le sujet avant certains compteurs saturés. La nouvelle règle clôt chaque compteur plafonné fiable avant toute vérification de sujet, de roster ou de coût. Les groupes choisissent désormais une ligne représentative de leur état actif.
+- Les objectifs terminés sont retirés des actions et projections futures. Les données de statistiques absentes restent inconnues. Les traits non résolus disposent d’un état distinct.
+- La fiche utilise une synthèse unique, un accès immédiat au plan, des sections repliées et des listes compactes. Les détails sont construits à l’ouverture. La présélection répartit les candidats par type et mesure l’écart après les actions gratuites.
+- Tests ciblés locaux à cette étape, 191 tests réussis. Les huit compteurs observés sont reproduits dans `tests/event-planner/completion-v337.test.js`. Les sources officielles archivées consultées ne donnent pas de correspondance confirmée pour le trait Acolyte de Fatalis.
+- Qualification navigateur représentative, comparaison des tests généraux et publication contrôlée restent à effectuer. Le déploiement actif vérifié au démarrage est V345. Prochaine action, mesurer les pages complètes avec les nouveaux scénarios puis publier le correctif qualifié.
+
+## Qualification structurelle intermédiaire
+
+- Correctif de départ publié sur la branche de travail `0fa5cb2af02f716c3ca7388199a443a7a182d4f8`, arbre vérifié `de51c1eca8118bd33dfdbe753227ec93f93c27cc`.
+- Les scénarios navigateur utilisent 394 personnages, 75 paliers, huit compteurs terminés, sept sources, trois séries du poste et des stocks de qualification. Les données de compte et les coûts de qualification sont simulés.
+- Chromium et WebKit passent à 320, 360, 390 et 430 px. La mesure inclut navigation et pied de page. Les captures comparent le main antérieur avec la nouvelle fiche. Sur Chromium 390 × 844, page Décret 6 258 → 945 px, Briseur 4 068 → 844 px minimum de viewport. Les sections volontairement ouvertes sont exclues.
+- La recherche inclut les coûts ISO partiels dans un scénario conditionnel séparé, avec avertissement sur les cristaux, la matrice et les prérequis. Les seuils de niveau cumulés ne sont comptés qu’une fois.
+- Tests ciblés 195 réussis. Comparaison générale avec main initial `78383cd`, 1 137/1 142 contre 1 115/1 120. Les cinq échecs de collecte différentielle sont identiques. La nouvelle tête main `6946697` contient la fusion #274 du calendrier, à intégrer avant publication.
+- Prochaine action, intégrer le main courant, relancer les qualifications, publier le SHA exact par le workflow contrôlé et vérifier Cloudflare.
+
+## Correction structurelle après validation physique V337
+
+- La tête de main `6946697db221ee80f2952df329b051ae76493ff8` contient le calendrier unifié de la PR #274. Ses contrôles d’éligibilité sont conservés dans la branche. Les PR #261 et #739 restent en brouillon. Aucun changement OAuth, collecte historique R2 ou accès public.
+- Le comportement récurrent venait de deux chemins distincts. L’identification du sujet pouvait arrêter l’analyse avant la clôture du compteur. Un groupe pouvait aussi associer le compteur d’une ligne terminée à l’état d’une autre ligne inconnue. Le moteur clôt maintenant chaque compteur plafonné fiable avant les vérifications de sujet et choisit une ligne active comme représentante du groupe.
+- Les objectifs terminés ne contribuent plus aux actions, aux améliorations ou aux gains futurs. Les objectifs sans plafond et les compteurs absents restent distincts. Les prérequis, stocks inconnus et points conditionnels sont conservés séparément. La recherche combine plusieurs types d’améliorations et compte les prérequis cumulés une seule fois.
+- La fiche, les objectifs, le plan solo, le plan global et l’inventaire sont séparés. Les sections et coûts détaillés restent repliés. Le plan global conserve quatre critères, les exclusions, les budgets et les ressources partagées. Les saisies manuelles sont centralisées.
+- Tests représentatifs avec 394 personnages, 75 paliers et trois séries. Les observations de Décret et Briseur sont reproduites sans données personnelles. Le scénario de déficit de 87 000 points teste les combinaisons et les limites de coût. Les coûts simulés ne prouvent pas la faisabilité sur un compte réel.
+- Chromium à 390 × 844, page Décret 6 258 → 945 px, Briseur 4 068 → 844 px minimum de viewport. Plan solo 1 164 px et global 1 078 px. Les mesures incluent navigation et pied de page, avec 782 px utiles après navigation. Les quatre tailles 320, 360, 390 et 430 px restent sous deux hauteurs utiles pour les vues repliées et sans débordement horizontal. Les contrôles mesurés font au moins 44 px.
+- Tests généraux locaux 1 147/1 152. Les cinq échecs de synchronisation différentielle sont identiques sur main `6946697` (1 123/1 128). Les tests ciblés incluent la saturation, les objectifs non plafonnés, les coûts conditionnels, les traits et le partage.
+- Limites persistantes, l’association officielle du trait Acolyte de Fatalis et certains noms de composants ne sont pas confirmés. Les coûts ISO incomplets et les heures de réinitialisation sans source restent conditionnels ou estimés. Les mesures automatisées ne remplacent pas Safari iPhone physique.
+- Prochaine action, terminer la qualification WebKit et les workflows distants, intégrer la correction via une PR technique distincte, publier le SHA qualifié et vérifier la version active.
+
+### Comparaison avec la version publiée V337
+
+- La référence V337 exacte est `694d1fc0b61227fccdfbbbd30d650331ef04d4c6`. La comparaison 6 258 → 945 px ci-dessus porte sur l’ancien main divergent `78383cd`, et non sur V337. Elle ne représente donc pas une réduction de la vue V337 par défaut.
+- Avec les mêmes données de qualification à 390 × 844, la vue V337 repliée de Décret occupe 844 px de page contre 945 px après correction. Le bouton de planification passe du bas de fiche au premier écran. Ouvrir les détails V337 de Décret produit une capture de 5 976 px. Les états ouverts et repliés ne sont pas directement comparables.
+- La vue V337 repliée de Briseur occupe 844 px, tout comme la nouvelle vue. Les mesures portent sur les données simulées, sans reproduire exactement les 16 captures de la session physique.
+- La qualification WebKit sur GitHub a détecté des requêtes interrompues lors des navigations du banc de test. Le banc attend désormais la fin des requêtes avant de changer de page. Requalification distante nécessaire.
