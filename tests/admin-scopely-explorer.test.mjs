@@ -591,7 +591,8 @@ test("resource lookup requires owner, inventory scope, same origin and explicit 
   assert.equal((await call({playerRef,ids:["SC"],mode:"fr"})).status,400);
   assert.equal((await call({playerRef:"Z".repeat(43),ids:["SC"],mode:"archive"})).status,403);
   const r=await call({playerRef,ids:["SC"],mode:"archive"});
-  assert.equal(r.status,200);assert.equal((await r.json()).items[0].status,"not-indexed");
+  assert.equal(r.status,200);const item=(await r.json()).items[0];
+  assert.equal(item.status,"found");assert.equal(item.resource.names.fr,"Or");
   assert.equal(f.calls.filter(x=>x.url.startsWith("https://api.marvelstrikeforce.com/")).length,0);
   const req=f.request(path,{playerRef,ids:["SC"],mode:"archive"},"POST");
   const headers=new Headers(req.headers);headers.set("Origin","https://other.invalid");

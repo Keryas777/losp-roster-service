@@ -1,8 +1,8 @@
-import {resourceKind,quantityLabel} from "./scopely-resource-types.js";
+import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
   results:new Map(),controller:null,campaign:null,campaignSequence:0,selectionEpoch:0,view:"original",pollTimer:null,loadedPlayers:false,liveAccess:false,
-  resourceController:null,resourceNames:new Map(),resourceOffset:0};
+  resourceController:null,archiveController:null,resourceNames:new Map(),referenceCatalog:new Map(),resourceOffset:0};
 const UI_CATEGORIES=["Profil","Inventaire et ressources","Roster","Équipes",
   "Événements et progressions","Données d’alliance","Autres données autorisées"];
 const SCOPE_LABELS={"m3p.f.pr.pro":"profil","m3p.f.pr.ros":"roster",
@@ -127,7 +127,9 @@ export function inventoryResourceRows(entries){
         const item=row?.item,id=typeof item==="string"?item:own(item)?item.id:null;
         if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))continue;
         const quantity=Object.hasOwn(row,"quantity")?row.quantity:null;
-        rows.push({id,quantity,quantityState:!Object.hasOwn(row,"quantity")?"unexposed":quantity===null?"unknown":quantity===0?"zero":"known",source:source.provenance||entry.source,
+        const embedded=own(item)?normalizeOfficialResource(item,{source:"inventory-item",
+          language:typeof entry.data.params?.lang==="string"&&["fr","en"].includes(entry.data.params.lang)?entry.data.params.lang:null}):null;
+        rows.push({id,quantity,embedded,quantityState:!Object.hasOwn(row,"quantity")?"unexposed":quantity===null?"unknown":quantity===0?"zero":"known",source:source.provenance||entry.source,
           endpoint:page.endpoint||entry.route.path,retrievedAt:page.receivedAt||source.retrievedAt||entry.retrievedAt||null,
           itemType:entry.data.itemType||null});
       }
@@ -139,43 +141,116 @@ function currentResourceRows(){
   return inventoryResourceRows([...state.results.values()].flatMap(resultVariants));
 }
 function resetResourceView(){
-  state.resourceController?.abort();state.resourceController=null;state.resourceNames.clear();state.resourceOffset=0;
+  state.resourceController?.abort();state.archiveController?.abort();state.resourceController=null;state.archiveController=null;state.resourceNames.clear();state.resourceOffset=0;
   const table=$("#resource-table");if(table)table.replaceChildren();
   const status=$("#resource-status");if(status)status.textContent="Charge d’abord un inventaire.";
+}
+function resourceFor(row){
+  const n=state.resourceNames.get(row.id)||{};
+  const localized=lang=>n[lang]?.resource|| (n[lang]?.name?
+    normalizeOfficialResource({id:row.id,name:n[lang].name},{language:lang,source:n[lang].source}):null);
+  const archive=n.archive?.resource||(n.archive?.name?
+    normalizeOfficialResource({id:row.id,name:n.archive.name,...n.archive},{source:n.archive.source}):null);
+  const ref=mergeResourceReferences(row.embedded,state.referenceCatalog.get(row.id),archive,localized("en"),localized("fr"))||{};
+  const cat=resourceCategory(row.id,ref,row.itemType);
+  return {...ref,...(ref.category&&ref.category!=="unknown"?{}:cat)};
 }
 function filteredResourceRows(){
   const q=($("#resource-query")?.value||"").trim().toLocaleLowerCase("fr");
   const rawQty=($("#resource-quantity")?.value||"").trim(),qty=normalizeNumericInput(rawQty);
-  const kind=$("#resource-kind")?.value||"";
+  const kind=$("#resource-kind")?.value||"",sub=$("#resource-subkind")?.value||"";
   return currentResourceRows().filter(row=>{
-    const names=state.resourceNames.get(row.id)||{};
-    const hay=[row.id,row.id.split(/[_-]/)[0],row.source,row.endpoint,row.itemType,
-      names.archive?.name,names.fr?.name,names.en?.name].join(" ").toLocaleLowerCase("fr");
-    return (!kind||resourceKind(row.id,names.fr||names.en||names.archive,row.itemType).kind===kind)&&(!q||hay.includes(q))&&(!rawQty||qty!==null&&row.quantity!==null&&
-      normalizeNumericInput(row.quantity)===qty);
+    const ref=resourceFor(row);
+    const hay=[row.id,row.source,row.endpoint,row.itemType,...Object.values(ref.names||{})].join(" ").toLocaleLowerCase("fr");
+    return (!kind||ref.category===kind)&&(!sub||ref.subcategory===sub)&&(!q||hay.includes(q))&&
+      (!rawQty||qty!==null&&row.quantity!==null&&normalizeNumericInput(row.quantity)===qty);
   });
+}
+function resourceFilterOptions(rows){
+  const kind=$("#resource-kind"),sub=$("#resource-subkind");
+  function fill(el,values){
+    if(!el)return;
+    const previous=el.value,signature=[...values].sort().join("|");
+    if(el.dataset.options===signature)return;
+    el.dataset.options=signature;el.replaceChildren();
+    node("option","Toutes",el).value="";
+    for(const value of [...values].sort())node("option",RESOURCE_LABELS[value]||value,el).value=value;
+    if(values.has(previous))el.value=previous;
+  }
+  const categories=new Set(),subs=new Set();
+  for(const row of rows){const r=resourceFor(row);categories.add(r.category||"unknown");
+    if(!kind?.value||r.category===kind.value)subs.add(r.subcategory||"unknown");}
+  fill(kind,categories);fill(sub,subs);
 }
 function renderResources(){
   const root=$("#resource-table"),status=$("#resource-status");if(!root||!status)return;
-  const rows=filteredResourceRows();
-  root.replaceChildren();
+  const all=currentResourceRows();resourceFilterOptions(all);
+  const rows=filteredResourceRows();root.replaceChildren();
+  const origin=$("#resource-origin"),origins=new Set(all.map(r=>[r.source,r.endpoint,r.retrievedAt].join(" · ")));
+  if(origin)origin.textContent=origins.size===1?[...origins][0]:"";
   const page=rows.slice(state.resourceOffset,state.resourceOffset+100);
-  if(page.length){
-    const wrap=node("div",null,root,"table-disclosure"),table=node("table",null,wrap,"data-table");
-    const head=node("tr",null,node("thead",null,table));
-    for(const label of ["Identifiant","Préfixe","Nom FR","Nom EN","Nom archivé","Fonction","Quantité","Provenance"])node("th",label,head);
-    const body=node("tbody",null,table);
-    for(const row of page){
-      const names=state.resourceNames.get(row.id)||{},tr=node("tr",null,body);
-      for(const value of [row.id,row.id.split(/[_-]/)[0],names.fr?.name||"Inconnu",names.en?.name||"Inconnu",
-        names.archive?.name||"Inconnu",resourceKind(row.id,names.fr||names.en||names.archive,row.itemType).label,quantityLabel(row),
-        [row.source,row.itemType||"global",row.retrievedAt||"date inconnue"].join(" · ")])
-        node("td",value,tr);
-    }
+  const list=node("div",null,root,"resource-list");
+  for(const row of page){
+    const ref=resourceFor(row),names=ref.names||{},name=names.fr||names.archived||names.en||row.id;
+    const detail=node("details",null,list,"resource-entry"),summary=node("summary",null,detail,"resource-summary");
+    const image=officialResourceImage(ref.image);
+    if(image){const img=node("img",null,summary,"resource-image");img.src=image;img.alt="";img.loading="lazy";img.decoding="async";
+      img.addEventListener("error",()=>img.replaceWith(resourcePlaceholder()),{once:true});}
+    else summary.append(resourcePlaceholder());
+    const title=node("span",null,summary,"resource-title");node("strong",name,title);
+    node("small",RESOURCE_LABELS[ref.category]||"Indéterminé",title);
+    node("span",quantityLabel(row),summary,"resource-quantity");
+    const body=node("div",null,detail,"resource-details");
+    for(const [label,value] of [["Identifiant",row.id],["Nom anglais",names.en],["Nom archivé",names.archived],
+      ["Sous-catégorie",RESOURCE_LABELS[ref.subcategory]||ref.subcategory],["Identification",ref.basis],
+      ["Description",ref.descriptions?.fr||ref.descriptions?.en||ref.descriptions?.archived],
+      ["Personnage",ref.characterId],["Palier",ref.tier],["Référence",ref.provenance?.source],
+      ["Provenance",origins.size===1?null:[row.source,row.endpoint,row.retrievedAt].filter(Boolean).join(" · ")]])
+      if(value!==null&&value!==undefined&&value!=="")node("p",label+" · "+value,body);
+    if(ref.directCost?.length)node("p","Composants · "+ref.directCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
   }
-  status.textContent=`${rows.length} lignes correspondantes · ${page.length?state.resourceOffset+1:0}–${state.resourceOffset+page.length} affichées · ${state.resourceNames.size} références examinées.`;
+  status.textContent=rows.length+" lignes · "+(page.length?state.resourceOffset+1:0)+"–"+(state.resourceOffset+page.length)+
+    " affichées · "+state.resourceNames.size+" références examinées"+(state.archiveController?" · rapprochement R2 en cours":"");
   $("#resource-next").disabled=state.resourceOffset+100>=rows.length;
   $("#resource-prev").disabled=state.resourceOffset===0;
+}
+function resourcePlaceholder(){return node("span","—",null,"resource-image resource-placeholder");}
+// Archive-only reads. Each request stays within the existing R2 subrequest
+// budget. No provider request is made by this automatic enrichment.
+async function syncResourceReferences(force=false){
+  const ref=state.playerRef,epoch=state.selectionEpoch;if(!ref)return;
+  state.archiveController?.abort();
+  const controller=new AbortController();state.archiveController=controller;
+  const ids=[...new Set(currentResourceRows().map(r=>r.id))].filter(id=>force||!state.resourceNames.get(id)?.archive);
+  let offset=0,changed=0;
+  const current=()=>state.archiveController===controller&&state.playerRef===ref&&state.selectionEpoch===epoch;
+  async function worker(){
+    while(current()){
+      const batch=ids.slice(offset,offset+8);offset+=8;if(!batch.length)return;
+      try{
+        const response=await api("/admin/api/scopely-explorer/resources",{method:"POST",signal:controller.signal,
+          body:JSON.stringify({playerRef:ref,ids:batch,mode:"archive",confirmed:false})});
+        if(!current())return;
+        const received=new Set();
+        for(const item of response.items||[]){received.add(item.id);const names=state.resourceNames.get(item.id)||{};
+          names.archive=item;state.resourceNames.set(item.id,names);
+          for(const related of item.resource?.related||[]){
+            const previous=state.referenceCatalog.get(related.id);
+            state.referenceCatalog.set(related.id,mergeResourceReferences(related,previous));
+          }}
+        for(const id of batch)if(!received.has(id)){
+          const names=state.resourceNames.get(id)||{};names.archive={id,status:"archive-unavailable"};state.resourceNames.set(id,names);
+        }
+      }catch(error){if(!current())return;
+        for(const id of batch){const names=state.resourceNames.get(id)||{};names.archive={id,status:"archive-unavailable"};state.resourceNames.set(id,names);}}
+      if(++changed%8===0)renderResources();
+    }
+  }
+  try{await Promise.all(Array.from({length:3},worker));}
+  finally{if(current()){
+    state.archiveController=null;renderResources();
+    if(currentResourceRows().some(r=>!state.resourceNames.get(r.id)?.archive))void syncResourceReferences();
+  }}
 }
 // The reference collector shares a lease with scheduled game collection.
 // Retry only lock contention. Provider rate limits remain explicit stops.
@@ -238,9 +313,9 @@ function exportResources(){
   const rows=currentResourceRows();if(!rows.length)return;
   const cell=value=>{let s=value===null||value===undefined?"":String(value);
     if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const lines=[["id","nom_fr","nom_en","nom_archive","fonction","etat_quantite","quantite","provenance","endpoint","date","itemType"]];
-  for(const r of rows){const n=state.resourceNames.get(r.id)||{};
-    lines.push([r.id,n.fr?.name,n.en?.name,n.archive?.name,resourceKind(r.id,n.fr||n.en||n.archive,r.itemType).label,r.quantityState,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
+  const lines=[["id","nom_fr","nom_en","nom_archive","categorie","sous_categorie","illustration","etat_quantite","quantite","provenance","endpoint","date","itemType"]];
+  for(const r of rows){const ref=resourceFor(r),n=ref.names||{};
+    lines.push([r.id,n.fr,n.en,n.archived,ref.category,ref.subcategory,ref.image,r.quantityState,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(cell).join(";")).join("\r\n")],
     {type:"text/csv;charset=utf-8"}));
   const link=document.createElement("a");link.href=url;link.download="ressources-scopely-privees.csv";link.click();
@@ -611,6 +686,7 @@ async function runRoutes(routes,source,continueArchive=false){
           category:route.category,queryKey:key,searchData:source==="cache"?merged.sources||[]:merged};
         const variants=resultVariants(state.results.get(route.id)).filter(item=>item.queryKey!==key);
         variants.push(entry);entry.variants=variants;state.results.set(route.id,entry);renderEndpointMeta(route,merged);
+        if(route.id==="personal-inventory"){renderResources();if(!state.archiveController)void syncResourceReferences();}
         if(merged.nextPage&&status)status.textContent=`Lot terminé à la page ${merged.pages?.[merged.pages.length-1]?.page??startPage}; reprendre pour continuer à la page ${merged.nextPage}.`;
       }catch(error){
         if(!isCurrent())break;
@@ -637,7 +713,7 @@ async function runRoutes(routes,source,continueArchive=false){
       else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
     }
   }finally{
-    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();renderResources();}
+    if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();renderResources();if(!state.archiveController)void syncResourceReferences();}
   }
 }
 
@@ -762,10 +838,11 @@ function openSearchPath(match){
 }
 function bind(){
   setActions();
-  for(const mode of ["archive","fr","en"])$("#resource-"+mode)?.addEventListener("click",()=>enrichResources(mode));
-  $("#resource-stop")?.addEventListener("click",()=>state.resourceController?.abort());
+  for(const mode of ["fr","en"])$("#resource-"+mode)?.addEventListener("click",()=>enrichResources(mode));
+  $("#resource-archive")?.addEventListener("click",()=>syncResourceReferences(true));
+  $("#resource-stop")?.addEventListener("click",()=>{state.resourceController?.abort();state.archiveController?.abort();state.archiveController=null;renderResources();});
   $("#resource-export")?.addEventListener("click",exportResources);
-  for(const id of ["resource-query","resource-quantity","resource-kind"])$("#"+id)?.addEventListener("input",()=>{
+  for(const id of ["resource-query","resource-quantity","resource-kind","resource-subkind"])$("#"+id)?.addEventListener("input",()=>{
     state.resourceOffset=0;renderResources();});
   $("#resource-next")?.addEventListener("click",()=>{state.resourceOffset+=100;renderResources();});
   $("#resource-prev")?.addEventListener("click",()=>{state.resourceOffset=Math.max(0,state.resourceOffset-100);renderResources();});
@@ -783,8 +860,8 @@ function bind(){
     state.view=button.dataset.view;for(const item of document.querySelectorAll("[data-view]"))item.classList.toggle("active",item===button);renderGlobal();});
 }
 async function init(){
-  bind();let phase="request";try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];phase="render";renderCatalog();}
+  bind();let phase="request";try{const catalog=await api("/admin/api/scopely-explorer/catalog");state.catalog=catalog.endpoints||[];state.referenceCatalog=new Map((catalog.resourceReferences||[]).map(r=>[r.id,r]));phase="render";renderCatalog();}
   catch(error){$("#campaign-status").textContent=explorerLoadErrorMessage(error,phase);}
-  window.addEventListener("pagehide",()=>{state.controller?.abort();state.resourceController?.abort();state.resourceNames.clear();state.results.clear();clearInterval(state.pollTimer);});
+  window.addEventListener("pagehide",()=>{state.controller?.abort();state.resourceController?.abort();state.archiveController?.abort();state.resourceNames.clear();state.results.clear();clearInterval(state.pollTimer);});
 }
 if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();
