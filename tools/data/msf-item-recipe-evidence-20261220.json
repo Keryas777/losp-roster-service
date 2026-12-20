@@ -8410,6 +8410,837 @@
         "semanticHash": "7dbc27588d48fce87493a4d1518f07a54b4b4d4f0e2bd6654d222dd6d434c3e3",
         "checkedAt": "2026-12-18T09:22:09.970Z"
       }
+    },
+    "GEAR_BLUE_MUTANT_MAT_B1": {
+      "item": {
+        "id": "GEAR_BLUE_MUTANT_MAT_B1",
+        "name": "Improved Enzyme Blockers",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_MUTANT_MAT_B1_4775dbad.png",
+        "noDeco": true,
+        "tier": 4,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_BLUE_MUTANT_MAT_C1",
+              "name": "Improved Chaotic Ribosomes",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_MUTANT_MAT_C1_9fcc3b61.png",
+              "noDeco": true,
+              "tier": 4
+            },
+            "quantity": 3
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_BLUE_MUTANT_MAT_B1",
+        "sha256": "52b67290254b97d18ebafd7874d491d0e43ea86964bd1fcc1a4c5aecaa069c24",
+        "semanticHash": "3c06e813c61d67387d7324f8eedd9c2e63462237c24daab0eed88ca62d589a18",
+        "checkedAt": "2026-12-17T21:34:12.666Z"
+      }
+    },
+    "GEAR_ORANGE_BIO_MAT_B1": {
+      "item": {
+        "id": "GEAR_ORANGE_BIO_MAT_B1",
+        "name": "Superior Cells",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_B1_16a28bcd.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BIO_MAT_C1",
+              "name": "Superior Syringe",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_C1_2cf0e672.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Bio",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   BIO Mini-Unique"
+            },
+            "quantity": 2
+          },
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BIO_MAT_C5",
+              "name": "Superior Marrow Extract",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_C5_73602b37.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Bio",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   BIO Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_BIO_MAT_B1",
+        "sha256": "5890f59d744379cd85994cf221a75b669ad368c186283457a4f962457f1e3978",
+        "semanticHash": "3703fea93de92ca7e477f109f8414f1cb313a21c820dfa3dbe0c2286f522c677",
+        "checkedAt": "2026-12-19T00:33:09.257Z"
+      }
+    },
+    "GEAR_ORANGE_BIO_MAT_B2": {
+      "item": {
+        "id": "GEAR_ORANGE_BIO_MAT_B2",
+        "name": "Superior X-Rays",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_B2_401b8cfb.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BIO_MAT_C9",
+              "name": "Superior Molecular Scan",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_C9_29289098.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Bio",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   BIO Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_BIO_MAT_B2",
+        "sha256": "36357d869edd2098b877ca14df51a30f11f010a6f75c6019f62cba77cef5aaa6",
+        "semanticHash": "95ff6daa5963356c8776756ff7e73fe8bd88368606c3402ba81c45e7ca4ae7a7",
+        "checkedAt": "2026-12-17T23:40:17.735Z"
+      }
+    },
+    "GEAR_ORANGE_BASIC_CAT": {
+      "item": {
+        "id": "GEAR_ORANGE_BASIC_CAT",
+        "name": "Superior Basic Catalyst",
+        "description": "Material needed for crafting gear.",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BASIC_CAT_6d01e471.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BASIC_CAT_BIT",
+              "name": "Superior Basic Catalyst Part",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BASIC_CAT_BIT_fd3e9e1e.png",
+              "noDeco": true,
+              "tier": 12
+            },
+            "quantity": 20
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_BASIC_CAT",
+        "sha256": "9dc1f3bf279ff0dcf7e0c31144205e9cf356afe0ae60f8f65b88f6aafee57a79",
+        "semanticHash": "e5ce1f48e2c24275db87e8052bbeac776d96eacddf0df4e6eecf7baaccca7adc",
+        "checkedAt": "2026-12-19T03:14:10.882Z"
+      }
+    },
+    "GEAR_ORANGE_MYSTIC_MAT_B5": {
+      "item": {
+        "id": "GEAR_ORANGE_MYSTIC_MAT_B5",
+        "name": "Superior Phylactery",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_B5_175b4774.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MYSTIC_MAT_C8",
+              "name": "Superior Mythic Geode",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_C8_b60c5efc.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Mystic",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   MYSTIC Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MYSTIC_MAT_B5",
+        "sha256": "86c6b2d1c73bd52d2b927b423ac39efb7d0ade9ba095536a9e810400618dbfc3",
+        "semanticHash": "c15b144d010f27c2d6690586bb067a8becd0ccd4f567be151070e3094b4d38ce",
+        "checkedAt": "2026-12-19T01:53:10.170Z"
+      }
+    },
+    "GEAR_ORANGE_MYSTIC_MAT_B4": {
+      "item": {
+        "id": "GEAR_ORANGE_MYSTIC_MAT_B4",
+        "name": "Superior Primordial Potion",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_B4_43b201ec.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MYSTIC_MAT_C6",
+              "name": "Superior Psionic Essence",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_C6_f19968fc.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Mystic",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   MYSTIC Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MYSTIC_MAT_B4",
+        "sha256": "5c2415d99e958a2e48eb0945d2e00eada35563f5d60735f136e936e2b3b34dc4",
+        "semanticHash": "febc227c08f6f8988bc10701fc6b40c2d35e9bd5a38e40afb66e0986a838895e",
+        "checkedAt": "2026-12-19T01:50:12.132Z"
+      }
+    },
+    "GEAR_BLUE_TECH_MAT_B1": {
+      "item": {
+        "id": "GEAR_BLUE_TECH_MAT_B1",
+        "name": "Improved Omnium",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_TECH_MAT_B1_1d2c5ed2.png",
+        "noDeco": true,
+        "tier": 4,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_BLUE_TECH_MAT_C1",
+              "name": "Improved Omnium Ore",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_TECH_MAT_C1_95ca908e.png",
+              "noDeco": true,
+              "tier": 4
+            },
+            "quantity": 3
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_BLUE_TECH_MAT_B1",
+        "sha256": "617e157afc8728d025cb79a70eff223169efffa8b980c8c5db5c7842d0293dfd",
+        "semanticHash": "baf0e26b85e8724c56f5efb3caaf93aa91ceb1160647d90f148d9b3be53722a7",
+        "checkedAt": "2026-12-18T00:04:09.024Z"
+      }
+    },
+    "GEAR_ORANGE_MUTANT_MAT_B5": {
+      "item": {
+        "id": "GEAR_ORANGE_MUTANT_MAT_B5",
+        "name": "Superior Trigger 42",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_B5_e1095508.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MUTANT_MAT_C8",
+              "name": "Superior Phytonutrients",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_C8_e006a45d.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Mutant",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   MUTANT Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MUTANT_MAT_B5",
+        "sha256": "3bf36411d9bd6225bd575e05c6630394d9ef90eeef5e7cdc34383d9354b9231d",
+        "semanticHash": "9df7270626aa9247feaad8a6c3591bc0cfa8c398b95777f63b4c8bdbe29366c4",
+        "checkedAt": "2026-12-18T03:28:11.109Z"
+      }
+    },
+    "GEAR_ORANGE_MUTANT_MAT_B4": {
+      "item": {
+        "id": "GEAR_ORANGE_MUTANT_MAT_B4",
+        "name": "Superior Vitalized Platelets",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_B4_77d8085e.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MUTANT_MAT_C6",
+              "name": "Superior Biopolymers",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_C6_99298aa5.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Mutant",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   MUTANT Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MUTANT_MAT_B4",
+        "sha256": "7e3efaa1b99d7cb84b44b0e447d6da5ac36be945fdd0afdea30588a130096cff",
+        "semanticHash": "26211f03ba801ba05dcc126f7a72dc0682f8d258e44696e57985ee971dc6db5c",
+        "checkedAt": "2026-12-18T05:56:13.248Z"
+      }
+    },
+    "GEAR_PURPLE_BASIC_CAT": {
+      "item": {
+        "id": "GEAR_PURPLE_BASIC_CAT",
+        "name": "Advanced Basic Catalyst",
+        "description": "Material needed for crafting gear.",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_PURPLE_BASIC_CAT_777c33d7.png",
+        "noDeco": true,
+        "tier": 8,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_PURPLE_BASIC_CAT_BIT",
+              "name": "Advanced Basic Catalyst Part",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_PURPLE_BASIC_CAT_BIT_429d5d82.png",
+              "noDeco": true,
+              "tier": 8
+            },
+            "quantity": 4
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_PURPLE_BASIC_CAT",
+        "sha256": "2cecd3c3873921bb6d167c6a3bbd8ff23c99b6bc6133492c7614bebbb7c72b17",
+        "semanticHash": "1889cfdd42c0c10ae5de907fe930247fa7098323b42a32ec2f7b526392cff880",
+        "checkedAt": "2026-12-18T03:25:09.348Z"
+      }
+    },
+    "GEAR_BLUE_SKILL_MAT_B1": {
+      "item": {
+        "id": "GEAR_BLUE_SKILL_MAT_B1",
+        "name": "Improved ID Badge",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_SKILL_MAT_B1_fc2d744a.png",
+        "noDeco": true,
+        "tier": 4,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_BLUE_SKILL_MAT_C1",
+              "name": "Improved Encoded Data",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_SKILL_MAT_C1_28557cea.png",
+              "noDeco": true,
+              "tier": 4
+            },
+            "quantity": 3
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_BLUE_SKILL_MAT_B1",
+        "sha256": "17fbbb88f6353bdd867f6c81ce757e12cf059eeb7d04293349bebb8df7022e6a",
+        "semanticHash": "41c3af885906739c929f57b203bfa272accf77bc5ce647d8f2a86f142fbf6e8e",
+        "checkedAt": "2026-12-17T16:25:10.397Z"
+      }
+    },
+    "GEAR_ORANGE_SKILL_MAT_B1": {
+      "item": {
+        "id": "GEAR_ORANGE_SKILL_MAT_B1",
+        "name": "Superior ID Badge",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_B1_f4d79045.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_SKILL_MAT_C1",
+              "name": "Superior Encoded Data",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_C1_90f8a7b9.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Skill",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   SKILL Mini-Unique"
+            },
+            "quantity": 2
+          },
+          {
+            "item": {
+              "id": "GEAR_ORANGE_SKILL_MAT_C5",
+              "name": "Superior Alpha Flight Cyphers",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_C5_0df34e62.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Skill",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   SKILL Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_SKILL_MAT_B1",
+        "sha256": "f0b90263140277564456a3859a75dc41e95c24cd48234fe87b53109d5a152706",
+        "semanticHash": "4d831a5e08a1bbdfebaadd78d6a48ed31446529480ef89bfd30ccbdeab66394a",
+        "checkedAt": "2026-12-18T07:27:09.990Z"
+      }
+    },
+    "GEAR_ORANGE_SKILL_MAT_B2": {
+      "item": {
+        "id": "GEAR_ORANGE_SKILL_MAT_B2",
+        "name": "Superior Close Combat Tactics",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_B2_880f0342.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_SKILL_MAT_C9",
+              "name": "Superior Performance Tracker",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_C9_15ef86d9.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Skill",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   SKILL Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_SKILL_MAT_B2",
+        "sha256": "abf5b03a69fa0103732c910820ee45ce35eb8d135ab7b873bf299c9b1f248d84",
+        "semanticHash": "6cfc900406614cbbbd0a24f74744c32faa97bae5b0306239d4cfd479c2416139",
+        "checkedAt": "2026-12-18T11:07:10.852Z"
+      }
+    },
+    "GEAR_ORANGE_TECH_MAT_B5": {
+      "item": {
+        "id": "GEAR_ORANGE_TECH_MAT_B5",
+        "name": "Superior Incendiary Fuel",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_B5_f32fd60c.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_TECH_MAT_C8",
+              "name": "Superior Pressurized Tank",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C8_f902bbb7.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Tech",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   TECH Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_TECH_MAT_B5",
+        "sha256": "27b6fd2b51290cdc780e147881d310a2c6786c85e2df26916ffa9d07103c25cc",
+        "semanticHash": "29dfb7bc9e74f5d08750c224c5d7590a0d73b156601d807ac5fbe50786eb65bd",
+        "checkedAt": "2026-12-18T16:54:10.934Z"
+      }
+    },
+    "GEAR_ORANGE_TECH_MAT_B4": {
+      "item": {
+        "id": "GEAR_ORANGE_TECH_MAT_B4",
+        "name": "Superior Dargonite Casing",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_B4_bdab4d91.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_TECH_MAT_C6",
+              "name": "Superior Dargonite",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C6_b57b8310.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Tech",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   TECH Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_TECH_MAT_B4",
+        "sha256": "21f688055759e4964054a10db79d3930e135d16d12464d237d1b1b9cdfdd9ef3",
+        "semanticHash": "5d738a52c339a31a40659280115b43ee1bddc927274edb840e8dfa4ba2e7a3f8",
+        "checkedAt": "2026-12-18T14:22:11.304Z"
+      }
+    },
+    "GEAR_BLUE_BIO_MAT_B1": {
+      "item": {
+        "id": "GEAR_BLUE_BIO_MAT_B1",
+        "name": "Improved Cells",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_BIO_MAT_B1_64d8fb4e.png",
+        "noDeco": true,
+        "tier": 4,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_BLUE_BIO_MAT_C1",
+              "name": "Improved Syringe",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_BIO_MAT_C1_f8fce4ed.png",
+              "noDeco": true,
+              "tier": 4
+            },
+            "quantity": 3
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_BLUE_BIO_MAT_B1",
+        "sha256": "193d468f0bbd6ef3468bf2698ed47cd1e81eacb7991198c8f8c3ca991602ffa7",
+        "semanticHash": "40fd06bdaba20ba6416d1d07c7f5e2faecda3d0350a23aab8773b4d43956703d",
+        "checkedAt": "2026-12-18T04:51:09.133Z"
+      }
+    },
+    "GEAR_BLUE_MYSTIC_MAT_B1": {
+      "item": {
+        "id": "GEAR_BLUE_MYSTIC_MAT_B1",
+        "name": "Improved Runes",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_MYSTIC_MAT_B1_4b37138f.png",
+        "noDeco": true,
+        "tier": 4,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_BLUE_MYSTIC_MAT_C1",
+              "name": "Improved Sigil",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_MYSTIC_MAT_C1_853bbb14.png",
+              "noDeco": true,
+              "tier": 4
+            },
+            "quantity": 3
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_BLUE_MYSTIC_MAT_B1",
+        "sha256": "73bf1ef9010c39d53e9eea90572417a6e8d69d8de75729e7bc41fba9620c2a15",
+        "semanticHash": "c244a01f204d6ba47072293104fd8a3ebc08cb0e1703d85de110fe14ed290085",
+        "checkedAt": "2026-12-17T21:54:13.098Z"
+      }
+    },
+    "GEAR_ORANGE_SKILL_MAT_B5": {
+      "item": {
+        "id": "GEAR_ORANGE_SKILL_MAT_B5",
+        "name": "Superior Concealed Recording",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_B5_df6468ea.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_SKILL_MAT_C8",
+              "name": "Superior Microdot",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_C8_c1fbc7d9.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Skill",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   SKILL Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_SKILL_MAT_B5",
+        "sha256": "c3ac3445ef4866265953b3e13301cbf717f2e378ea7a15cc5304ab11eaf8d1bc",
+        "semanticHash": "f078046e319b86dc63e8bfcb4880d9cb2ec542ce5434ecdab4efcb2675b1bfdf",
+        "checkedAt": "2026-12-18T01:09:09.957Z"
+      }
+    },
+    "GEAR_ORANGE_SKILL_MAT_B4": {
+      "item": {
+        "id": "GEAR_ORANGE_SKILL_MAT_B4",
+        "name": "Superior Biometric Scanner",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_B4_50118dab.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_SKILL_MAT_C6",
+              "name": "Superior Remote Access Codes",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_C6_826a2957.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Skill",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   SKILL Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_SKILL_MAT_B4",
+        "sha256": "4d235314ba892ae4a05194b8add68c37ef69fda3d7418c68e2f22d7b1e491242",
+        "semanticHash": "8ee69381ebf7f3c044ab6beb7574b00334684ef4872d3ae047ed586003b503ed",
+        "checkedAt": "2026-12-18T17:39:10.947Z"
+      }
+    },
+    "GEAR_ORANGE_BIO_MAT_B5": {
+      "item": {
+        "id": "GEAR_ORANGE_BIO_MAT_B5",
+        "name": "Superior Stimpack",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_B5_09b2907c.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BIO_MAT_C8",
+              "name": "Superior Spectral Analysis",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_C8_f1dd8f7e.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Bio",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   BIO Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_BIO_MAT_B5",
+        "sha256": "0465fd938fbfe53706ab9ca161dd299732ae3322d7e94a2d17ad42863aff2230",
+        "semanticHash": "56547356ab26675f0c06f014f55a08b25ca784c59ddb3b532553b5e8f3b207b7",
+        "checkedAt": "2026-12-18T14:09:12.402Z"
+      }
+    },
+    "GEAR_ORANGE_BIO_MAT_B4": {
+      "item": {
+        "id": "GEAR_ORANGE_BIO_MAT_B4",
+        "name": "Superior Surfactant",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_B4_bb3053c5.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_BIO_MAT_C6",
+              "name": "Superior Hyperphage",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_BIO_MAT_C6_d61bf6d8.png",
+              "noDeco": true,
+              "tier": 14,
+              "uniqueType": "Bio",
+              "banner": "<color=#F4941D>Gear Tier 15</color>   BIO Mini-Unique"
+            },
+            "quantity": 9
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_BIO_MAT_B4",
+        "sha256": "28376936a57f85452dac040f4ac38e08b00edb9542c8eb4fd65597d72d9bd666",
+        "semanticHash": "633f8ebae8663b21a66ea10cf44cbcd4fcf5f91e6653e6ab0a7bb8a1f5ad0075",
+        "checkedAt": "2026-12-18T11:13:10.040Z"
+      }
+    },
+    "GEAR_ORANGE_MUTANT_MAT_B1": {
+      "item": {
+        "id": "GEAR_ORANGE_MUTANT_MAT_B1",
+        "name": "Superior Enzyme Blockers",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_B1_48654635.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MUTANT_MAT_C1",
+              "name": "Superior Chaotic Ribosomes",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_C1_c925e67b.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mutant",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MUTANT Mini-Unique"
+            },
+            "quantity": 2
+          },
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MUTANT_MAT_C5",
+              "name": "Superior Isochronal Compound",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_C5_50696dc8.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mutant",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MUTANT Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MUTANT_MAT_B1",
+        "sha256": "c3ed7fc3a211bf905ad41d6c077d58b5f1efbd26dba7dc977c6039ea5483e1c5",
+        "semanticHash": "fa03c3feaea79fe7dbe2315a6c422285746dec2e80a82bae9648f6f2e18c730d",
+        "checkedAt": "2026-12-18T16:15:20.783Z"
+      }
+    },
+    "GEAR_ORANGE_MUTANT_MAT_B2": {
+      "item": {
+        "id": "GEAR_ORANGE_MUTANT_MAT_B2",
+        "name": "Superior Morphic Peptides",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_B2_b60d3271.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MUTANT_MAT_C9",
+              "name": "Superior Adaptive Pathogens",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MUTANT_MAT_C9_b56ca10b.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mutant",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MUTANT Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MUTANT_MAT_B2",
+        "sha256": "1c6b1c7f8fd0b4ca18e7dcf2ef8a408c0772d86ab6cce2c5db8760c5694c3e79",
+        "semanticHash": "355fa17775b093680db2ecfb7e48fdc05cd91f1746fafd625410b786597f92b3",
+        "checkedAt": "2026-12-18T11:55:10.744Z"
+      }
+    },
+    "GEAR_ORANGE_MYSTIC_MAT_B1": {
+      "item": {
+        "id": "GEAR_ORANGE_MYSTIC_MAT_B1",
+        "name": "Superior Runes",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_B1_ecc2fb21.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MYSTIC_MAT_C1",
+              "name": "Superior Sigil",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_C1_2fd03cc9.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mystic",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MYSTIC Mini-Unique"
+            },
+            "quantity": 2
+          },
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MYSTIC_MAT_C5",
+              "name": "Superior Shoggoth Ichor",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_C5_9c04207e.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mystic",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MYSTIC Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MYSTIC_MAT_B1",
+        "sha256": "4ddc248ade96276a2c8ca3aded7bb660748e93aed7c095393f354ebadecb968d",
+        "semanticHash": "c688ae5d2e36ef7fc0666d0aedb106ebebde533aee92dac1fa1ce56e9c9e452e",
+        "checkedAt": "2026-12-17T19:08:09.163Z"
+      }
+    },
+    "GEAR_ORANGE_MYSTIC_MAT_B2": {
+      "item": {
+        "id": "GEAR_ORANGE_MYSTIC_MAT_B2",
+        "name": "Superior Parchment",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_B2_b9a3f28a.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_MYSTIC_MAT_C9",
+              "name": "Superior Celestial Lattice",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_MYSTIC_MAT_C9_16d313ae.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Mystic",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   MYSTIC Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_MYSTIC_MAT_B2",
+        "sha256": "36be5013928f35d2ede5144173ae79d51f9d541479de12aa69a229fe011fdf1a",
+        "semanticHash": "5a23c1adf8fa7a8a5d253883fcbab25aa9e07e6ad8ea18957c9e96cb1e6b424a",
+        "checkedAt": "2026-12-18T05:06:09.994Z"
+      }
+    },
+    "GEAR_ORANGE_TECH_MAT_B1": {
+      "item": {
+        "id": "GEAR_ORANGE_TECH_MAT_B1",
+        "name": "Superior Omnium",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_B1_ba04e047.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_TECH_MAT_C1",
+              "name": "Superior Omnium Ore",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C1_265536bf.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Tech",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   TECH Mini-Unique"
+            },
+            "quantity": 2
+          },
+          {
+            "item": {
+              "id": "GEAR_ORANGE_TECH_MAT_C5",
+              "name": "Superior Tachyon Conductor",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C5_17b1a7a6.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Tech",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   TECH Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_TECH_MAT_B1",
+        "sha256": "97f5a28999d673431c45c58aec330746bdbe1a090c9d2d542d2b3825cd7a9119",
+        "semanticHash": "606401767d1520c8a4b38ac813feb4e97fdca8fe429dc7ded277f41388d142a3",
+        "checkedAt": "2026-12-18T01:39:11.462Z"
+      }
+    },
+    "GEAR_ORANGE_TECH_MAT_B2": {
+      "item": {
+        "id": "GEAR_ORANGE_TECH_MAT_B2",
+        "name": "Superior Silicon Matrix",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_B2_62a464a5.png",
+        "noDeco": true,
+        "tier": 12,
+        "directCost": [
+          {
+            "item": {
+              "id": "GEAR_ORANGE_TECH_MAT_C9",
+              "name": "Superior Nanites",
+              "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C9_1f3e90f2.png",
+              "noDeco": true,
+              "tier": 13,
+              "uniqueType": "Tech",
+              "banner": "<color=#F4941D>Gear Tier 14</color>   TECH Mini-Unique"
+            },
+            "quantity": 5
+          }
+        ]
+      },
+      "source": {
+        "path": "/game/v1/items/GEAR_ORANGE_TECH_MAT_B2",
+        "sha256": "34d8412646e48885e217e4df60e78ab2becfe7cf425b6d36c750a18675a8f7f6",
+        "semanticHash": "b7a2407e884f27853d529a33b702ea1702a399b38781f11bd805dc1309223cc6",
+        "checkedAt": "2026-12-18T10:08:09.336Z"
+      }
     }
   }
 }
