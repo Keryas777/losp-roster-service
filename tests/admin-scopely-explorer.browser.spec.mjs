@@ -91,6 +91,7 @@ const server=createServer(async(req,res)=>{
   const assets={"/admin-scopely-explorer.js":"public/admin-scopely-explorer.js",
     "/admin-scopely-explorer.css":"public/admin-scopely-explorer.css",
     "/scopely-resource-types.js":"public/scopely-resource-types.js",
+    "/msf-universal-reference.js":"public/msf-universal-reference.js",
     "/scopely-explorer-consent.html":"public/scopely-explorer-consent.html",
     "/scopely-explorer-consent.js":"public/scopely-explorer-consent.js",
     "/scopely-explorer-consent.css":"public/scopely-explorer-consent.css"};

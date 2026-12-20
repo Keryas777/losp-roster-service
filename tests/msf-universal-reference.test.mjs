@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {referenceShard,createUniversalReferenceReader,expandResourceRecipe} from "../public/msf-universal-reference.js";
+import {referenceShard,createUniversalReferenceReader,expandResourceRecipe,resourceDisplayName} from "../public/msf-universal-reference.js";
 import {readResourceReference} from "../src/msf-resource-reference.js";
 const assets={async fetch(request){
   const name=new URL(typeof request==="string"?request:request.url).pathname.split("/").pop();
@@ -41,4 +41,12 @@ test("complete static references need no R2 or provider request",async()=>{
   const forbidden={get(){throw Error("unexpected R2 read");}};
   const r=await readResourceReference(forbidden,"GEAR_GREEN_BIO_MAT_B2",Date.now(),assets);
   assert.equal(r.resource.names.fr,"Rayons X");assert.equal(r.archived,null);
+});
+
+test("linked character names remain explicitly derived",async()=>{
+  const ref=await reader.resource("PD_ABOMINATION_1");
+  const display=resourceDisplayName(ref,"PD_ABOMINATION_1");
+  assert.equal(display.derived,true);
+  assert.ok(display.text.includes("Abomination"));
+  assert.equal(ref.names.fr,undefined);
 });
