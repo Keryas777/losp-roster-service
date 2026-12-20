@@ -39,6 +39,8 @@ export function resourceCategory(id,item={},itemType=null){
   if(key==="SC"||key==="HC"||/^ISO8-TIER-.*-CURRENCY$/.test(key))
     return {category:"currency",subcategory:key.startsWith("ISO8-")?"ions":"currency",basis:"identifiant documenté"};
   if(/^GEAR_/.test(key)){
+    if(item.roles?.includes("equipment"))return {category:"gear",subcategory:"equipment",basis:"emplacement de personnage documenté"};
+    if(item.roles?.includes("ingredient"))return {category:"gear",subcategory:"component",basis:"recette documentée"};
     const component=/_MAT(?:_|$)/.test(key);
     return {category:"gear",subcategory:component?"component":Array.isArray(item.directCost)&&item.directCost.length?"crafted":"gear",
       basis:component?"préfixe observé":"identifiant ou composition"};
@@ -55,7 +57,7 @@ export function resourceCategory(id,item={},itemType=null){
   return {category:byType[itemType]||"unknown",subcategory:"unknown",basis:byType[itemType]?"filtre d’inventaire":"preuve insuffisante"};
 }
 export const RESOURCE_LABELS=Object.freeze({
-  currency:"Monnaie",gear:"Équipement",component:"Composant",crafted:"Fabrication",
+  currency:"Monnaie",gear:"Équipement",equipment:"Pièce équipable",component:"Composant",crafted:"Fabrication",
   shard:"Fragments de personnage","red-star":"Étoiles rouges",iso:"ISO-8","iso-ion":"Ions ISO-8",
   ions:"Ions",ability:"Matériaux de capacités",material:"Matériau",training:"Entraînement",
   "training-module":"Module d’entraînement",energy:"Énergie",cosmetic:"Cosmétique",

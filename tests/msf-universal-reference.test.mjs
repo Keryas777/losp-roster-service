@@ -64,3 +64,11 @@ test("bulk lookup respects the partition budget and preserves all distinct IDs",
   assert.equal(result[0].resource.names.fr,"Rayons X");
   assert.equal(result[1].resource,null);
 });
+test("equipment and ingredient roles come from documented slots and recipes",async()=>{
+  const ref=await reader.resource("GEAR_GREEN_DAMAGE_MAT");
+  assert.ok(ref.roles.includes("equipment"));
+  assert.equal(ref.subcategory,"equipment");
+  const xray=await reader.resource("GEAR_GREEN_BIO_MAT_B2");
+  assert.ok(xray.roles?.includes("ingredient"));
+  assert.equal(xray.subcategory,"component");
+});

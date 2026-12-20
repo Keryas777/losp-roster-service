@@ -14,7 +14,10 @@ fichiers. Les quantités des recettes sont des coûts statiques.
 libellés dérivés et l’expansion des recettes directes. `characterGear(id)`
 retourne les paliers et les six emplacements ordonnés sous forme de paires
 identifiant et niveau requis. `resource(id)` renvoie une référence normalisée.
-Les coûts directs et les coûts à plat sont deux représentations alternatives.
+Les rôles des équipements proviennent des emplacements et des recettes
+documentés. Un même objet peut être équipable et servir d’ingrédient.
+Les filtres tiennent compte de ces deux usages. Les coûts directs et les
+coûts à plat sont deux représentations alternatives.
 L’expansion ne les additionne jamais. Les feuilles sans preuve de matériau
 élémentaire et les cycles sont signalés séparément.
 
