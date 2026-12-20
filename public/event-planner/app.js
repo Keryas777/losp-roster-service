@@ -24,7 +24,7 @@ const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
 const trainingRouteCache=new WeakMap();
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,value:null};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -331,7 +331,7 @@ function saveLocal(){
 }
 function clearPersonalState(){
   clearSessionRosterSnapshot();state.storageNamespace=null;state.eligibility=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
-  state.recommendationPriority="points";state.strategyTargets={};state.soloTargets={};state.strategyBudgets={};state.strategyCriterion="strategic";state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;state.strategyDiscoveryJob=null;state.strategyCostRevision=0;state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();state.itemReferences.clear();state.itemReferenceRequests.clear();manualInventoryRevision++;
+  state.recommendationPriority="points";state.strategyTargets={};state.soloTargets={};state.strategyBudgets={};state.strategyBudgetDrafts={};state.strategyBudgetResource="SC";state.strategyCriterion="strategic";state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;state.strategyDiscoveryJob=null;state.strategyCostRevision=0;state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();state.itemReferences.clear();state.itemReferenceRequests.clear();manualInventoryRevision++;
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
@@ -1495,13 +1495,17 @@ function strategySettings(panel,individual,rows,targets){
     for(const [id,name] of resources){const option=el("option","",name);option.value=id;picker.append(option);}
     const amount=el("input","strategy-budget");amount.type="number";amount.min="0";amount.step="1";amount.placeholder="Sans limite";
     amount.setAttribute("aria-label","Limite de la ressource");
-    picker.addEventListener("change",()=>{amount.value=state.strategyBudgets[picker.value]??"";});
-    amount.value=state.strategyBudgets[picker.value]??"";
+    if(resources.has(state.strategyBudgetResource))picker.value=state.strategyBudgetResource;
+    const draftValue=()=>state.strategyBudgetDrafts[picker.value]??state.strategyBudgets[picker.value]??"";
+    picker.addEventListener("change",()=>{state.strategyBudgetResource=picker.value;amount.value=draftValue();});
+    amount.value=draftValue();
+    amount.addEventListener("input",()=>{state.strategyBudgetDrafts[picker.value]=amount.value;});
     const apply=el("button","button button-secondary","Appliquer");apply.type="button";
     apply.addEventListener("click",()=>{
       const raw=amount.value.trim(),n=Number(raw);
       if(raw&&(!Number.isSafeInteger(n)||n<0)){amount.reportValidity();return;}
       if(raw)state.strategyBudgets[picker.value]=n;else delete state.strategyBudgets[picker.value];
+      delete state.strategyBudgetDrafts[picker.value];
       redraw();
     });
     details.append(picker,amount,apply);

@@ -474,6 +474,7 @@ try{
   assert.equal(await panel.locator(".strategy-criterion").count(),1);
   await panel.getByText("Limites de ressources",{exact:true}).click();
   await panel.locator(".strategy-budget").fill("1000");
+  assert.equal(await panel.locator(".strategy-budget").inputValue(),"1000");
   await panel.getByRole("button",{name:"Appliquer"}).click();
   const budgetDetails=panel.locator("details").filter({hasText:"Limites de ressources"}).first();
   if(!await budgetDetails.evaluate(node=>node.open))await budgetDetails.locator("summary").click();
@@ -487,7 +488,7 @@ try{
     const dimensions=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
     assert.ok(dimensions.scroll<=dimensions.width+1,`global overflow ${width}`);
   }
-  await panel.getByText("Événements et paliers",{exact:true}).click();
+  await page.evaluate(()=>{for(const detail of document.querySelectorAll("#plan-view details[open]"))detail.open=false;scrollTo(0,0);});
   await measure("plan-global","#plan-view");
   await page.setViewportSize({width:390,height:844});
   if(captureScreenshots){
