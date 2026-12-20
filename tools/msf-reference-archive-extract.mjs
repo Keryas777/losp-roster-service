@@ -1,5 +1,6 @@
 // Read-only adapter for the existing R2 game archive. Run with an authorized
 // bucket binding or a local adapter exposing get(key). No player paths are read.
+import {PROGRESSION_PATHS} from "./msf-progression-paths.mjs";
 const ROOT="game-archive/v1/diff/";
 const SHA=/^[a-f0-9]{64}$/;
 const ID=/^[A-Za-z0-9_-]{1,180}$/;
@@ -18,9 +19,8 @@ async function small(bucket,key){
   if(!obj||obj.size>8000)throw Error("metadata-unavailable");
   return JSON.parse(await obj.text());
 }
-export async function readVerifiedGameDefinition(bucket,path,now=Date.now()){
-  if(!/^\/game\/v1\/characters(?:\?page=[1-9]\d*&perPage=100|\/[A-Za-z0-9_-]+\?[^#]+)$/.test(path))
-    throw Error("invalid-game-path");
+async function readVerifiedDefinition(bucket,path,now){
+
   const p=await small(bucket,ROOT+"latest/"+await sha(path)+".json");
   if(p.path!==path||!SHA.test(p.sha256||"")||
     !p.objectKey?.startsWith(ROOT+"runs/")||!p.objectKey.endsWith("/objects/"+p.sha256+".json")||
@@ -38,7 +38,20 @@ export async function readVerifiedGameDefinition(bucket,path,now=Date.now()){
   if(await sha(raw)!==p.sha256)throw Error("sha256-mismatch");
   const parsed=JSON.parse(raw);
   if(!Object.hasOwn(parsed,"data"))throw Error("invalid-game-json");
+  return {parsed,p};
+}
+export async function readVerifiedGameDefinition(bucket,path,now=Date.now()){
+  if(!/^\/game\/v1\/characters(?:\?page=[1-9]\d*&perPage=100|\/[A-Za-z0-9_-]+\?[^#]+)$/.test(path))
+    throw Error("invalid-game-path");
+  const {parsed,p}=await readVerifiedDefinition(bucket,path,now);
   return {data:parsed.data,source:{path,sha256:p.sha256,checkedAt:p.checkedAt}};
+}
+// One definition per call keeps R2 reads bounded. No player paths are accepted.
+export async function readVerifiedProgressionDefinition(bucket,path,now=Date.now()){
+  if(!PROGRESSION_PATHS.includes(path))throw Error("invalid-progression-path");
+  const {parsed,p}=await readVerifiedDefinition(bucket,path,now);
+  return {path,sha256:p.sha256,semanticHash:p.semanticHash,checkedAt:p.checkedAt,
+    storedAt:p.storedAt,object:parsed};
 }
 export async function extractCharacterDefinition(bucket,id,now=Date.now()){
   if(!ID.test(id||""))throw Error("invalid-character");

@@ -61,6 +61,7 @@ export function resourceDisplayName(ref,id){
 // asset reader, allowing the same interface in a Worker and a static page.
 export function createUniversalReferenceReader(readAsset){
   const files=new Map();
+  let progressionIndex;
   async function read(name){
     if(!files.has(name)){
       const pending=Promise.resolve().then(()=>readAsset(name)).then(r=>{
@@ -75,8 +76,20 @@ export function createUniversalReferenceReader(readAsset){
     async resource(id){
       const shard=referenceShard(id);if(shard===null)return null;
       const records=await read("items-"+shard+".json");
-      return normalizeUniversalResource(records[id]);
+      const resource=normalizeUniversalResource(records[id]);
+      if(!resource)return null;
+      // The small reverse index is cached once. An unavailable index must not
+      // prevent the existing resource reference from being displayed.
+      const index=await (progressionIndex||=read("progression-index.json").catch(()=>null));
+      const uses=index?.uses?.[id];
+      return uses?.length?{...resource,progressionUses:uses}:resource;
     },
+    async progression(rule){
+      const data=await read("progression.json");
+      if(rule===undefined)return data;
+      return Object.hasOwn(data.tables,rule)?data.tables[rule]:null;
+    },
+    async iso8Abilities(){return read("iso8-abilities.json");},
     async characterGear(id){
       const shard=referenceShard(id,16);if(shard===null)return null;
       const records=await read("characters-"+shard+".json");

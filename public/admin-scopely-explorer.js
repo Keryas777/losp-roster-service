@@ -218,6 +218,20 @@ function renderResources(){
       ["Provenance",origins.size===1?null:[row.source,row.endpoint,row.retrievedAt].filter(Boolean).join(" · ")]])
       if(value!==null&&value!==undefined&&value!=="")node("p",label+" · "+value,body);
     if(ref.roles?.length)node("p","Rôles documentés · "+ref.roles.map(r=>({equipment:"Équipable",ingredient:"Ingrédient",recipe:"Fabrication"}[r]||r)).join(" · "),body);
+    if(ref.progressionUses?.length){
+      const labels={characterXpCosts:"Entraînement",yellowStarTotalCosts:"Étoiles",
+        abilityUpgradeCosts:"Amélioration de capacité",iso8MatrixUpgradeCosts:"Matrice ISO-8",
+        iso8AbilityUpgradeCosts:"Capacité ISO-8"};
+      node("p","Usages de progression documentés · "+ref.progressionUses.length,body);
+      for(const use of ref.progressionUses.slice(0,6)){
+        const location=(use.path||[]).slice(0,-1).join(" / ");
+        const parts=[labels[use.rule]||use.rule,location,
+          use.quantity===undefined?null:"quantité "+use.quantity,
+          use.xpReward===undefined?null:use.xpReward+" XP"];
+        node("p",parts.filter(Boolean).join(" · "),body);
+      }
+      if(ref.progressionUses.length>6)node("p","Autres usages disponibles dans le référentiel de progression.",body);
+    }
     if(ref.stats&&Object.keys(ref.stats).length)node("p","Statistiques · "+Object.entries(ref.stats).map(([k,v])=>k+" "+v).join(" · "),body);
     if(ref.directCost?.length)node("p","Composants directs · "+ref.directCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
     if(ref.flatCost?.length)node("p","Coût total documenté · "+ref.flatCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
