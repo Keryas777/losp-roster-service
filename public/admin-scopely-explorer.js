@@ -1,3 +1,4 @@
+import {resourceDisplayName} from "./msf-universal-reference.js";
 import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences,resourceIdentification} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
@@ -161,7 +162,7 @@ function filteredResourceRows(){
   const kind=$("#resource-kind")?.value||"",sub=$("#resource-subkind")?.value||"";
   return currentResourceRows().filter(row=>{
     const ref=resourceFor(row);
-    const hay=[row.id,row.source,row.endpoint,row.itemType,...Object.values(ref.names||{})].join(" ").toLocaleLowerCase("fr");
+    const hay=[row.id,row.source,row.endpoint,row.itemType,...Object.values(ref.names||{}),...(ref.characterLabels||[]).flatMap(c=>Object.values(c.names||{}))].join(" ").toLocaleLowerCase("fr");
     return (!kind||ref.category===kind)&&(!sub||ref.subcategory===sub)&&(!q||hay.includes(q))&&
       (!rawQty||qty!==null&&row.quantity!==null&&normalizeNumericInput(row.quantity)===qty);
   });
@@ -191,7 +192,7 @@ function renderResources(){
   const page=rows.slice(state.resourceOffset,state.resourceOffset+100);
   const list=node("div",null,root,"resource-list");
   for(const row of page){
-    const ref=resourceFor(row),names=ref.names||{},name=names.fr||names.archived||names.en||row.id;
+    const ref=resourceFor(row),names=ref.names||{},display=resourceDisplayName(ref,row.id),name=display.text;
     const detail=node("details",null,list,"resource-entry"),summary=node("summary",null,detail,"resource-summary");
     const image=officialResourceImage(ref.image);
     if(image){const img=node("img",null,summary,"resource-image");img.src=image;img.alt="";img.loading="lazy";img.decoding="async";
@@ -203,14 +204,20 @@ function renderResources(){
     const body=node("div",null,detail,"resource-details");
     const identification=resourceIdentification(ref);
     node("p","Identification · "+identification.status,body);
+    if(display.derived)node("p","Libellé dérivé du personnage lié",body);
     if(identification.missing.length)node("p",identification.missing.join(" · "),body);
     for(const [label,value] of [["Identifiant",row.id],["Nom anglais",names.en],["Nom archivé",names.archived],
       ["Sous-catégorie",RESOURCE_LABELS[ref.subcategory]||ref.subcategory],["Identification",ref.basis],
       ["Description",ref.descriptions?.fr||ref.descriptions?.en||ref.descriptions?.archived],
-      ["Personnage",ref.characterId],["Palier",ref.tier],["Référence",ref.provenance?.source],
+      ["Personnage",ref.characterId||ref.characterIds?.join(", ")],["Palier",ref.tier],["Référence",ref.provenance?.source],
       ["Provenance",origins.size===1?null:[row.source,row.endpoint,row.retrievedAt].filter(Boolean).join(" · ")]])
       if(value!==null&&value!==undefined&&value!=="")node("p",label+" · "+value,body);
-    if(ref.directCost?.length)node("p","Composants · "+ref.directCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
+    if(ref.stats&&Object.keys(ref.stats).length)node("p","Statistiques · "+Object.entries(ref.stats).map(([k,v])=>k+" "+v).join(" · "),body);
+    if(ref.directCost?.length)node("p","Composants directs · "+ref.directCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
+    if(ref.flatCost?.length)node("p","Coût total documenté · "+ref.flatCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
+    if(ref.imageCheck?.status==="decoded")node("p","Illustration chargée et décodée lors du contrôle",body);
+    if(ref.sources?.localization)node("p","Localisation officielle · "+Object.values(ref.sources.localization).map(v=>v.join(" · ")).join(" / "),body);
+    if(ref.identityBasis==="localization-key")node("p","Identité fondée sur une clé de localisation",body);
   }
   status.textContent=rows.length+" lignes · "+(page.length?state.resourceOffset+1:0)+"–"+(state.resourceOffset+page.length)+
     " affichées · "+state.resourceNames.size+" références examinées"+(state.archiveController?" · rapprochement R2 en cours":"");

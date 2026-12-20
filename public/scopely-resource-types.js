@@ -131,7 +131,7 @@ export function mergeResourceReferences(...references){
 export function resourceIdentification(reference){
   const r=reference||{},names=r.names||{};
   const named=Boolean(names.fr||names.en||names.archived);
-  const evidenced=Boolean(named||r.image||r.directCost?.length||r.flatCost?.length||r.characterId);
+  const evidenced=Boolean(named||r.image||r.directCost?.length||r.flatCost?.length||r.characterId||r.characterIds?.length);
   const missing=[];
   if(!names.fr)missing.push("Nom français indisponible");
   if(!names.en)missing.push("Nom anglais non confirmé");
