@@ -31,7 +31,7 @@ export function normalizeUniversalResource(record){
   if(!ID.test(record?.id||""))return null;
   const cost=rows=>Array.isArray(rows)?rows.map(([id,quantity])=>({id,quantity})):null;
   const base=normalizeOfficialResource({id:record.id,icon:record.image,tier:record.tier,
-    stats:record.stats,characterId:record.characterId,noInv:record.noInv,noDeco:record.noDeco,
+    stats:record.stats,roles:record.roles,characterId:record.characterId,noInv:record.noInv,noDeco:record.noDeco,
     directCost:Array.isArray(record.directCost)?record.directCost.map(([id,quantity])=>({item:{id},quantity})):null,
     flatCost:Array.isArray(record.flatCost)?record.flatCost.map(([id,quantity])=>({item:{id},quantity})):null},
     {source:"référentiel universel MSF v1"});
@@ -41,7 +41,7 @@ export function normalizeUniversalResource(record){
       en:sources.localization?.enNAME?"Localisation officielle · "+sources.localization.enNAME.join(" · "):null,
       archived:record.names?.archived?"Archive de jeu":null},
     directCost:cost(record.directCost),flatCost:cost(record.flatCost),
-    characterIds:record.characterIds||null,characterLabels:record.characterLabels||null,costumeIndex:record.costumeIndex??null,
+    roles:record.roles||null,characterIds:record.characterIds||null,characterLabels:record.characterLabels||null,costumeIndex:record.costumeIndex??null,
     listedAsFlatMaterial:record.listedAsFlatMaterial===true,imageCheck:record.imageCheck||null,
     discrepancies:record.discrepancies||null,identityBasis:record.identityBasis,
     sources,provenance:{source:"référentiel universel MSF v1",identityBasis:record.identityBasis}});

@@ -163,7 +163,8 @@ function filteredResourceRows(){
   return currentResourceRows().filter(row=>{
     const ref=resourceFor(row);
     const hay=[row.id,row.source,row.endpoint,row.itemType,...Object.values(ref.names||{}),...(ref.characterLabels||[]).flatMap(c=>Object.values(c.names||{}))].join(" ").toLocaleLowerCase("fr");
-    return (!kind||ref.category===kind)&&(!sub||ref.subcategory===sub)&&(!q||hay.includes(q))&&
+    return (!kind||ref.category===kind)&&(!sub||ref.subcategory===sub||
+      sub==="component"&&ref.roles?.includes("ingredient")||sub==="equipment"&&ref.roles?.includes("equipment"))&&(!q||hay.includes(q))&&
       (!rawQty||qty!==null&&row.quantity!==null&&normalizeNumericInput(row.quantity)===qty);
   });
 }
@@ -180,7 +181,11 @@ function resourceFilterOptions(rows){
   }
   const categories=new Set(),subs=new Set();
   for(const row of rows){const r=resourceFor(row);categories.add(r.category||"unknown");
-    if(!kind?.value||r.category===kind.value)subs.add(r.subcategory||"unknown");}
+    if(!kind?.value||r.category===kind.value){
+      subs.add(r.subcategory||"unknown");
+      if(r.roles?.includes("ingredient"))subs.add("component");
+      if(r.roles?.includes("equipment"))subs.add("equipment");
+    }}
   fill(kind,categories);fill(sub,subs);
 }
 function renderResources(){
@@ -212,6 +217,7 @@ function renderResources(){
       ["Personnage",ref.characterId||ref.characterIds?.join(", ")],["Palier",ref.tier],["Référence",ref.provenance?.source],
       ["Provenance",origins.size===1?null:[row.source,row.endpoint,row.retrievedAt].filter(Boolean).join(" · ")]])
       if(value!==null&&value!==undefined&&value!=="")node("p",label+" · "+value,body);
+    if(ref.roles?.length)node("p","Rôles documentés · "+ref.roles.map(r=>({equipment:"Équipable",ingredient:"Ingrédient",recipe:"Fabrication"}[r]||r)).join(" · "),body);
     if(ref.stats&&Object.keys(ref.stats).length)node("p","Statistiques · "+Object.entries(ref.stats).map(([k,v])=>k+" "+v).join(" · "),body);
     if(ref.directCost?.length)node("p","Composants directs · "+ref.directCost.map(c=>c.id+" × "+c.quantity).join(", "),body);
     if(ref.flatCost?.length)node("p","Coût total documenté · "+ref.flatCost.map(c=>c.id+" × "+c.quantity).join(", "),body);

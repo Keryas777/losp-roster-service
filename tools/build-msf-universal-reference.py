@@ -116,6 +116,19 @@ for i,fields in sorted(loc.items()):
   table,key,value=values[0]
   r['names' if field=='NAME' else 'descriptions'][lang]=value
   r['sources'].setdefault('localization',{})[lang+field]=[table,key]
+# Gear can be both equipped and consumed. Roles come from explicit slots
+# and recipe edges, independently of the identifier prefix.
+roles=defaultdict(set)
+for tiers in chars.values():
+ for slots in tiers.values():
+  for i,level in slots:
+   if i.startswith('GEAR_'):roles[i].add('equipment')
+for i,r in items.items():
+ if i.startswith('GEAR_') and r.get('directCost'):roles[i].add('recipe')
+ for child,n in r.get('directCost',[]):
+  if child.startswith('GEAR_'):roles[child].add('ingredient')
+for i,values in roles.items():
+ if i in items:items[i]['roles']=sorted(values)
 # A character association is a proven relationship, while a label made from
 # the character name is explicitly derived and never an official item name.
 character_labels={}
