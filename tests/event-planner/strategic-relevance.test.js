@@ -23,6 +23,16 @@ test("linear age, month precision, day precision and unknown dates",()=>{
   assert.equal(strategicRelevance(profile(null,"raid"),policy,now).score,null);
 });
 
+test("observed kit changes do not become confirmed rework dates",()=>{
+  const history={years:{2026:{individualReworks:[{characterId:"A",month:"2026-11",
+    observedAt:"2026-11-07",confidence:"automated_observation"}]}}};
+  const teams={items:[{active:true,mode:"Raids",team_name:"Team",fixed_characters:["A"]}]};
+  const p=buildStrategicProfiles(history,teams,policy).get("A");
+  const result=strategicRelevance(p,policy,now);
+  assert.equal(result.score,null);
+  assert.equal(result.observed,true);
+});
+
 test("current teams override history, reworks override releases, flexible members are not assigned",()=>{
   const history={years:{2026:{individualReleases:[{characterId:"A",month:"2026-01"},{characterId:"B",month:"2026-11"}],
     individualReworks:[{characterId:"A",month:"2026-10"}],teamEvents:[]}}};

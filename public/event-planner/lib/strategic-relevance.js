@@ -85,7 +85,8 @@ export function buildStrategicProfiles(history,teams,policy,capabilities=null,re
 
 export function strategicRelevance(profile,policy,now=new Date(),contexts={}){
   const age=strategicAgeMonths(profile?.date,now);
-  if(age===null||!profile?.modes?.length)return {score:null,reason:null,mode:null,age};
+  if(age===null||!profile?.modes?.length||profile?.date?.observed)
+    return {score:null,reason:null,mode:null,age,observed:Boolean(profile?.date?.observed)};
   const duration=policy?.strategicMonths;
   if(!(duration>0))return {score:null,reason:null,mode:null,age};
   const candidates=profile.modes.filter(row=>Number.isFinite(policy.modeCoefficients?.[row.mode])&&
