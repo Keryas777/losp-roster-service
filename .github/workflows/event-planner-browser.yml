@@ -5,6 +5,8 @@ on:
     paths:
       - "src/**"
       - "public/event-planner/**"
+      - "public/msf-universal-reference.js"
+      - "tests/msf-recipe-graph.test.mjs"
       - "tests/event-planner/**"
       - "tests/event-planner.browser.spec.mjs"
       - "tests/admin-scopely-explorer.browser.spec.mjs"

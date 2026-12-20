@@ -1,0 +1,24 @@
+name: Dispatch qualified MSF recipe deployment
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  dispatch:
+    if: contains(github.event.head_commit.message, '[deploy-msf-recipes-20261220]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch the existing controlled deployment for the merged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run deploy-worker-controlled.yml --ref main -f "commit_sha=$TARGET_SHA"

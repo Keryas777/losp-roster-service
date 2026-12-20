@@ -108,3 +108,13 @@ export async function extractCharacterLinks(bucket,now=Date.now()){
   }
   return {links,sources};
 }
+
+// Exact documented item IDs only. The same receipt, retention and byte SHA
+// checks as the progression reader apply. No player endpoint is accepted.
+export async function readVerifiedItemRecipeDefinition(bucket,id,now=Date.now()){
+  if(!ID.test(id||""))throw Error("invalid-item-id");
+  const path="/game/v1/items/"+id;
+  const {parsed,p}=await readVerifiedDefinition(bucket,path,now);
+  if(parsed.data?.id!==id)throw Error("item-id-mismatch");
+  return {item:parsed.data,source:{path,sha256:p.sha256,semanticHash:p.semanticHash,checkedAt:p.checkedAt}};
+}
