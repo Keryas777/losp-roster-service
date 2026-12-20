@@ -1,5 +1,5 @@
 // Cost discovery is bounded. Unknown costs are ranked using structural hints only.
-export function selectCostCandidates(rows,{targets={},freeGains={},keyFor,getCost=()=>null,stockFor=()=>null,limit=72}={}){
+export function selectCostCandidates(rows,{targets={},freeGains={},keyFor,getCost=()=>null,stockFor=()=>null,strategicFor=()=>null,limit=72}={}){
   const byKey=new Map(),eventGaps={};
   for(const row of rows){
     const analysis=row.analysis,id=String(analysis.event.id);
@@ -35,6 +35,7 @@ export function selectCostCandidates(rows,{targets={},freeGains={},keyFor,getCos
     c.rank={availability:items?(shortage?3:unknown?1:0):2,shortage,unknown,unmet:Number(unmet),
       nearest,steps,coverage:gaps.length,pressure:items&&!unknown?pressure:Infinity,dimensions:items?.filter(i=>i.quantity>0).length??Infinity};
     c.group=c.lever.kind;
+    c.strategicScore=strategicFor(c.lever.character?.id)?.score??null;
   }
   const compareCosts=(a,b)=>{
     if(!a.costVector||!b.costVector)return 0;
@@ -54,6 +55,7 @@ export function selectCostCandidates(rows,{targets={},freeGains={},keyFor,getCos
       const order=cmp(x[field],y[field]);if(order)return field==="coverage"?-order:order;
       if(field==="availability"){const costOrder=compareCosts(a,b);if(costOrder)return costOrder;}
     }
+    if(Number.isFinite(a.strategicScore)&&Number.isFinite(b.strategicScore)&&a.strategicScore!==b.strategicScore) return b.strategicScore-a.strategicScore;
     return a.key.localeCompare(b.key);
   };
   // Give each upgrade kind a turn, then alternate ranking views within it.

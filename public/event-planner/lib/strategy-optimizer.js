@@ -1,3 +1,4 @@
+import { resourcePressure, strategicEconomicScore } from "./strategic-relevance.js";
 const DEFAULT_EXACT_COMBINATIONS = 5_000;
 const DEFAULT_MAX_STATES = 256;
 const DEFAULT_MAX_NODES = 80_000;
@@ -40,6 +41,8 @@ function sanitizeOption(option, eventIds, now) {
     conflictKey:typeof option.conflictKey==="string"?option.conflictKey:null,
     requires:Array.isArray(option.requires)?option.requires.filter(id=>typeof id==="string"):[],
     requiresAny:Array.isArray(option.requiresAny)?option.requiresAny.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==="string")):[],
+    strategic:option.kind==="upgrade"&&typeof option.presentation?.character?.id==="string"?
+      {characterId:option.presentation.character.id,score:Number.isFinite(option.strategic?.score)?option.strategic.score:null}:null,
     costQuality:option.costQuality||"exact",rarity:option.rarity||null,endTime:Number(option.endTime)||null,
     enables:Array.isArray(option.enables)?option.enables.filter(value=>typeof value==="string"):[]};
 }
@@ -127,7 +130,21 @@ function dominates(a,b,eventIds,resourceIds){
   return strict;
 }
 
-function dominatesOutcome(a,b,eventIds,resourceIds){
+function strategicMean(state){
+  const values=[...state.strategicChars.values()];
+  if(!values.length)return null;
+  const known=values.filter(Number.isFinite);
+  return known.length?known.reduce((sum,value)=>sum+value,0)/values.length:null;
+}
+const pressureCache=new WeakMap();
+function statePressure(state,resourceMeta){
+  if(pressureCache.has(state))return pressureCache.get(state);
+  const stock=Object.fromEntries(Object.keys(state.spent).map(id=>[id,resourceMeta[id]?.availableQuantity]));
+  const pressure=resourcePressure(Object.entries(state.spent).map(([resource,quantity])=>({resource,quantity})),stock);
+  pressureCache.set(state,pressure);return pressure;
+}
+function dominatesOutcome(a,b,eventIds,resourceIds,policy){
+  if(policy&&(strategicMean(a)||0)<(strategicMean(b)||0))return false;
   let strict=false;
   for(const id of eventIds){
     if((a.effectivePoints[id]||0)<(b.effectivePoints[id]||0))return false;
@@ -137,6 +154,7 @@ function dominatesOutcome(a,b,eventIds,resourceIds){
     if((a.spent[id]||0)>(b.spent[id]||0))return false;
     if((a.spent[id]||0)<(b.spent[id]||0))strict=true;
   }
+  if(policy&&(strategicMean(a)||0)>(strategicMean(b)||0))strict=true;
   return strict;
 }
 
@@ -152,7 +170,7 @@ function stockFractions(state,resourceMeta){
   fractions.sort((a,b)=>b-a);fractionCache.set(state,fractions);return fractions;
 }
 
-function rankState(a,b,{criterion,priorityEventId},events,targets,resourceMeta){
+function rankState(a,b,{criterion,priorityEventId,strategicPolicy},events,targets,resourceMeta){
   const sa=rankSummary(a,events,targets),sb=rankSummary(b,events,targets);
   const cmp=(x,y)=>x===y?0:x<y?-1:1;
   let order=0;
@@ -176,6 +194,16 @@ function rankState(a,b,{criterion,priorityEventId},events,targets,resourceMeta){
     for(const event of events){
       order=cmp(b.effectivePoints[event.id]||0,a.effectivePoints[event.id]||0);
       if(order)return order;
+    }
+  }
+  // A common reference cancels in pairwise comparisons. Free plans are separate.
+  if(strategicPolicy){
+    const pa=statePressure(a,resourceMeta),pb=statePressure(b,resourceMeta);
+    if(pa===0||pb===0){if(pa!==pb)return pa===0?-1:1;}
+    else if(pa!==null&&pb!==null){
+      const sa=strategicEconomicScore(strategicMean(a)||0,pa,1,strategicPolicy.economicCoefficient);
+      const sb=strategicEconomicScore(strategicMean(b)||0,pb,1,strategicPolicy.economicCoefficient);
+      if(sa!==null&&sb!==null&&Math.abs(sa-sb)>1e-9)return sb-sa;
     }
   }
   // Once equivalent tiers are reached, prefer less spending before excess points.
@@ -242,7 +270,7 @@ function boundedQuantities(option,state,events,targets,selected){
 
 function applyChoice(state,option,uses,selected,stock,eventById,targetGoals){
   const next={points:{...state.points},effectivePoints:{...state.effectivePoints},spent:{...state.spent},
-    choices:new Map(state.choices),selectedUpgrades:new Set(state.selectedUpgrades),priorityEventId:state.priorityEventId};
+    choices:new Map(state.choices),selectedUpgrades:new Set(state.selectedUpgrades),strategicChars:new Map(state.strategicChars),priorityEventId:state.priorityEventId};
   if(uses===0)return next;
   const costs=[...option.costs,...option.costsPerUse.map(item=>({...item,quantity:item.quantity*uses}))];
   for(const item of costs){
@@ -258,7 +286,13 @@ function applyChoice(state,option,uses,selected,stock,eventById,targetGoals){
     next.effectivePoints[eventId]=Math.min(cap,(next.effectivePoints[eventId]||0)+points);
   }
   next.choices.set(option.id,uses);
-  if(option.kind==="upgrade")next.selectedUpgrades.add(option.id);
+  if(option.kind==="upgrade"){
+    next.selectedUpgrades.add(option.id);
+    if(option.strategic){
+      const {characterId,score}=option.strategic,previous=next.strategicChars.get(characterId);
+      next.strategicChars.set(characterId,Number.isFinite(previous)?previous:score);
+    }
+  }
   return next;
 }
 
@@ -292,20 +326,50 @@ function targetMap(events,requested){
   return output;
 }
 
+// Remove plans with a choice that can be dropped without reducing useful progress.
+function hasRedundantChoice(state,optionById,events,targets){
+  if(state.choices.size<2)return false;
+  const goals=Object.fromEntries(events.map(event=>[event.id,
+    (event.tiers.find(tier=>tier.tier===targets[event.id])?.goal??event.currentPoints)-event.currentPoints]));
+  for(const [removed] of state.choices){
+    const selected=new Set([...state.selectedUpgrades].filter(id=>id!==removed));
+    const remaining=[...state.choices].filter(([id])=>id!==removed);
+    if(remaining.some(([id])=>{
+      const option=optionById.get(id);
+      return !hasRequirement(selected,option.requires,option.requiresAny);
+    }))continue;
+    const points={};
+    for(const [id,uses] of remaining){
+      const option=optionById.get(id);
+      for(const [eventId,gain] of Object.entries(optionGains(option,uses,selected)))
+        points[eventId]=(points[eventId]||0)+gain;
+    }
+    if(events.every(event=>Math.min(goals[event.id],points[event.id]||0)>=(state.effectivePoints[event.id]||0)))return true;
+  }
+  return false;
+}
+
 function evaluateStrategies(states,events,targets,config,resourceMeta,search){
   const eventIds=events.map(event=>event.id),resourceIds=[...new Set([...Object.keys(resourceMeta),...states.flatMap(state=>Object.keys(state.spent))])].sort();
   const optionById=new Map(search.options.map(option=>[option.id,option]));
   const unique=new Map();
   for(const state of states){
     if(!state.choices.size||!Object.values(state.effectivePoints).some(value=>value>0))continue;
+    if(config.strategicPolicy&&hasRedundantChoice(state,optionById,events,targets))continue;
     const key=[eventIds.map(id=>state.effectivePoints[id]||0).join(";"),resourceIds.map(id=>state.spent[id]||0).join(";")].join("|");
     const previous=unique.get(key);
     const representativeOrder=previous?rankState(state,previous,config,events,targets,resourceMeta):-1;
     if(!previous||representativeOrder<0)unique.set(key,state);
   }
   let frontier=[...unique.values()];
-  frontier=frontier.filter(state=>!frontier.some(other=>other!==state&&dominatesOutcome(other,state,eventIds,resourceIds)));
+  frontier=frontier.filter(state=>!frontier.some(other=>other!==state&&dominatesOutcome(other,state,eventIds,resourceIds,config.strategicPolicy)));
   const ordered=frontier.sort((a,b)=>rankState(a,b,config,events,targets,resourceMeta));
+  const outcomeKey=state=>eventIds.map(id=>state.effectivePoints[id]||0).join(";");
+  const references=new Map();
+  if(config.strategicPolicy)for(const state of ordered){
+    const pressure=statePressure(state,resourceMeta),key=outcomeKey(state);
+    if(pressure!==null&&pressure>0)references.set(key,Math.max(references.get(key)||0,pressure));
+  }
   const strategies=ordered.slice(0,config.maxAlternatives).map((state,index)=>{
     const metrics=scoreState(state,events,targets);
     const selected=[...state.choices].filter(([,uses])=>uses>0).map(([id,uses])=>({id,uses,
@@ -314,7 +378,14 @@ function evaluateStrategies(states,events,targets,config,resourceMeta,search){
       ...(resourceMeta[resource]?.name?{name:resourceMeta[resource].name}:{}),
       ...(resourceMeta[resource]?.category?{category:resourceMeta[resource].category}:{}),
       ...(resourceMeta[resource]?.rarity?{rarity:resourceMeta[resource].rarity}:{})}));
-    return {rank:index+1,selected,costs,events:Object.values(metrics.byEvent),
+    const pressure=config.strategicPolicy?statePressure(state,resourceMeta):null;
+    const reference=references.get(outcomeKey(state))||null;
+    const strategicScore=strategicMean(state);
+    const arbitration=config.strategicPolicy?{strategicScore,pressure,reference,
+      knownCharacters:[...state.strategicChars.values()].filter(Number.isFinite).length,
+      totalCharacters:state.strategicChars.size,
+      finalScore:strategicEconomicScore(strategicScore??0,pressure,reference,config.strategicPolicy.economicCoefficient)}:null;
+    return {rank:index+1,selected,costs,arbitration,events:Object.values(metrics.byEvent),
       tiersReached:metrics.tiers,targetsReached:metrics.targetsReached,eventsWithTiers:metrics.eventsWithTiers,eventsBenefited:metrics.eventsBenefited,
       priorityTiers:metrics.priorityTiers,searchMode:search.mode};
   });
@@ -326,7 +397,7 @@ function evaluateStrategies(states,events,targets,config,resourceMeta,search){
 // Exact enumeration is used for small fixtures, while larger searches are beam
 // bounded and are explicitly marked heuristic.
 export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMeta={},targets={},now=Math.floor(Date.now()/1000),
-  criterion="balanced",priorityEventId=null,maxAlternatives=5,maxStates=DEFAULT_MAX_STATES,maxNodes=DEFAULT_MAX_NODES,
+  criterion="balanced",priorityEventId=null,strategicPolicy=null,maxAlternatives=5,maxStates=DEFAULT_MAX_STATES,maxNodes=DEFAULT_MAX_NODES,
   exactCombinations=DEFAULT_EXACT_COMBINATIONS}={}){
   const validEvents=sanitizeEvents(events,now),eventIds=new Set(validEvents.map(event=>event.id));
   if(!validEvents.length)return {status:"unavailable",reason:"event-progress-or-targets-unknown",strategies:[],searchMode:"none"};
@@ -371,7 +442,7 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
   resourceIds.sort();
   resourceMeta=Object.fromEntries(resourceIds.map(id=>[id,{...(resourceMeta[id]||{}),
     ...(Object.hasOwn(knownStock,id)?{availableQuantity:knownStock[id]}:{})}]));
-  const initial={points:{},effectivePoints:{},spent:{},choices:new Map(),selectedUpgrades:new Set(),signature:"",priorityEventId};
+  const initial={points:{},effectivePoints:{},spent:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
   const eventById=new Map(validEvents.map(event=>[event.id,event]));
   let states=[initial],nodes=0,truncated=false;
   for(const option of normalizedOptions){
@@ -391,14 +462,14 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
       if(truncated)break;
     }
     states=prune(expanded,validEvents.map(event=>event.id),resourceIds,exact?Infinity:maxStates,
-      (a,b)=>rankState(a,b,{criterion,priorityEventId},validEvents,selectedTargets,resourceMeta));
+      (a,b)=>rankState(a,b,{criterion,priorityEventId,strategicPolicy},validEvents,selectedTargets,resourceMeta));
     if(truncated||!states.length)break;
     if(!exact&&states.length>maxStates){
-      states=states.sort((a,b)=>rankState(a,b,{criterion,priorityEventId},validEvents,selectedTargets,resourceMeta)).slice(0,maxStates);
+      states=states.sort((a,b)=>rankState(a,b,{criterion,priorityEventId,strategicPolicy},validEvents,selectedTargets,resourceMeta)).slice(0,maxStates);
       truncated=true;
     }
   }
-  const strategies=evaluateStrategies(states,validEvents,selectedTargets,{criterion,priorityEventId,maxAlternatives},resourceMeta,{mode,options:normalizedOptions});
+  const strategies=evaluateStrategies(states,validEvents,selectedTargets,{criterion,priorityEventId,strategicPolicy,maxAlternatives},resourceMeta,{mode,options:normalizedOptions});
   return {status:strategies.length?"available":"no-feasible-options",searchMode:mode,
     searchComplete:mode==="exhaustive"&&!truncated,nodes,optionsConsidered:normalizedOptions.length,
     targets:selectedTargets,skipped,strategies};
