@@ -179,3 +179,18 @@ Les tests navigateur Chromium et WebKit ont réussi sur les scénarios représen
 Le scénario de 12 000 points affiche une projection conditionnelle de 600 noyaux lorsque le stock est inconnu. Un scénario distinct affiche Bastion et la justification stratégique de raid. Les captures utilisent des données anonymisées et ne prouvent pas la disponibilité réelle des ressources du compte.
 
 La saisie des limites de ressources conserve son brouillon pendant les mises à jour asynchrones. Les préférences précédentes restent disponibles. La suite générale donne 1 205 réussites sur 1 210, avec les cinq échecs historiques de collecte différentielle reproduits sur le parent. La publication contrôlée et la vérification du Worker restent à effectuer.
+
+
+### Publication de la correction conditionnelle
+
+La PR technique #296 a été fusionnée par squash au SHA `03527417c706c08cc58728b6531d8541859b62d5`. La tête qualifiée était `afefb898460886071585916aa57b8e33931a8ba7`. Les PR #261 et #739 ont été vérifiées ouvertes, en brouillon et non fusionnées avant publication.
+
+Les [tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723495) réussissent avec 416/416 tests. Les [navigateurs mobiles](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723543) réussissent sous Chromium et WebKit. Les [tests de collecte](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723583) réussissent. La [suite générale](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723566) conserve cinq échecs historiques de collecte différentielle sur 1 210 tests, reproduits sur le parent.
+
+Les captures intégrales, premiers écrans et mesures sont disponibles dans les artefacts [Chromium](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723543/artifacts/17377275296) et [WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50652723543/artifacts/17376647289). La revue visuelle a permis de corriger un ancien palier cible affiché après changement de contexte. Les mesures précédemment consignées portent sur les scénarios anonymisés, sans données personnelles de production.
+
+La [publication contrôlée #70](https://github.com/Keryas777/losp-roster-service/actions/runs/50653074049) a réussi sur le SHA fusionné exact. Wrangler a lu 155 fichiers d’assets et annoncé `b83febc2-58c1-4ba7-b322-e4bc1392aaaa`. Cloudflare confirme cette version 386 à 100 %, déploiement `26e5eb08-6d00-49ee-988d-bd0951551654`, avec 33 bindings. Sans session, les chemins privés de la fiche et du script répondent 302, et le chemin public du script répond 404. Le contrôle propriétaire, OAuth et les collectes historiques sont inchangés.
+
+Le scénario reproduit affiche 1 088 000 points après les connexions estimées et une projection conditionnelle de 1 100 000 après dépense de 600 noyaux à 20 points chacun. Le stock réel de noyaux doit être vérifié. Un scénario distinct qualifie une amélioration de Bastion avec justification stratégique et stock à vérifier. La recherche de combinaisons reste bornée et ne garantit pas un optimum global.
+
+Prochaine action, une validation Safari iPhone ciblée sur la cible 62, la projection conditionnelle et la justification d’une amélioration. Les données réelles et les stocks du compte restent à confirmer par cette validation.
