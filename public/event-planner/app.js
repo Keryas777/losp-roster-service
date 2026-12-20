@@ -2,6 +2,7 @@ import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
 import { installCalendarSnapshot, selectCalendar, personalEventEligibility, enrichCalendarEvents, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { resolveCharacterNames } from "./lib/character-catalog.js";
+import { buildStrategicProfiles, strategicRelevance } from "./lib/strategic-relevance.js";
 import { selectCostCandidates } from "./lib/candidate-selection.js";
 import { summarizePlayableActions } from "./lib/strategy-model.js";
 import { buildCommandPlanningAnalysis, buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
@@ -349,11 +350,16 @@ async function loadCatalog(){
     return response.json();
   };
   try{
-    const [catalog,traits,eventTraits,resourceData,nameData,officialTraits]=await Promise.all([
+    const [catalog,traits,eventTraits,resourceData,nameData,officialTraits,history,teams,modeEvidence,replacements,policy]=await Promise.all([
       load("msf-characters.json"),load("dd-character-traits.json"),load("dd-event-character-traits.json"),
       loadResourceCatalog().catch(()=>({items:[]})),
-      api({resource:"character-names"}).catch(()=>({characters:[]})),load("dd-official-traits.json").catch(()=>({traits:[]}))
+      api({resource:"character-names"}).catch(()=>({characters:[]})),load("dd-official-traits.json").catch(()=>({traits:[]})),
+      load("msf-release-history.json").catch(()=>null),load("team-recommendations.json").catch(()=>null),
+      load("msf-codex-mode-evidence.json").catch(()=>null),load("msf-mode-replacements.json").catch(()=>null),
+      fetch("/admin/events-planner/data/strategic-policy.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
+    state.strategicPolicy=policy?.version===1?policy:null;
+    state.strategicProfiles=buildStrategicProfiles(history,teams,state.strategicPolicy,modeEvidence,replacements);
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
     state.traitCatalog=Array.isArray(officialTraits?.traits)?officialTraits.traits:[];
     const officialCharacters=new Map((Array.isArray(nameData?.characters)?nameData.characters:[])
@@ -1574,6 +1580,7 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
     if(choice.kind==="upgrade"&&p?.character){
       addSafeImage(row,p.character.portrait,"planner-mini-portrait");
       copy.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
+      if(option.strategic?.reason)copy.append(el("span","row-detail",option.strategic.reason));
       if(option.costs?.length)compactDetails(copy,"Coût de cette amélioration",details=>{
         for(const item of option.costs){
           const stock=upgradeStockValue(item.resource,p.kind);
@@ -1641,13 +1648,14 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
   const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),Number(targetStore[String(row.analysis.event.id)])]));
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
   const stockFor=(id,kind)=>upgradeStockValue(id,kind);
+  const strategicFor=id=>strategicRelevance(state.strategicProfiles?.get(id),state.strategicPolicy,new Date(now*1000));
   const scope=JSON.stringify({individual,namespace:state.storageNamespace,targets,roster:state.roster?.map(r=>[r.id,r.level,r.gearTier,r.activeYellow]),limit:state.strategyDiscoveryLimit});
   if(state.strategyCandidateScope!==scope){
     const freeGains=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),
       summarizePlayableActions(row.analysis).reduce((sum,group)=>sum+group.points,0)]));
     const selection=selectCostCandidates(selectedRows,{targets,freeGains,keyFor:lever=>{
       const target=upgradeCostTarget(lever);return target?upgradeCostKey(target):null;
-    },getCost,stockFor,limit:state.strategyDiscoveryLimit});
+    },getCost,stockFor,strategicFor,limit:state.strategyDiscoveryLimit});
     state.strategyCandidateScope=scope;state.strategyCandidateTargetKeys=selection.keys;state.strategyCandidateTotal=selection.total;
   }
   const keys=new Set(state.strategyCandidateTargetKeys);
@@ -1672,7 +1680,8 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
   }
   const resourceFor=key=>{const resource=RESOURCES[key];return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:null;};
   const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,
-    resourceMeta:strategyResourceMetadata(),criterion:state.strategyCriterion,budgets:state.strategyBudgets});
+    resourceMeta:strategyResourceMetadata(),criterion:state.strategyCriterion,budgets:state.strategyBudgets,
+    strategicFor,strategicPolicy:state.strategicPolicy});
   void loadStrategyItemReferences([...(result.strategies||[]).slice(0,3),...(result.conditionalStrategies||[]).slice(0,2)]);
   if(result.strategies?.length){
     appendStrategy(panel,result.strategies[0],result.options,selectedRows);

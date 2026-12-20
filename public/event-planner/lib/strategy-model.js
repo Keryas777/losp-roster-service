@@ -116,7 +116,7 @@ function dependencyFor(candidate,candidates){
   return levelOptions.length?{available:true,requiresAny:levelOptions.map(id=>[id])}:{available:false,reason:"unknown-prerequisite"};
 }
 
-function costOptions(candidate,candidates){
+function costOptions(candidate,candidates,strategicFor){
   const label=`${candidate.lever.character?.name||candidate.characterId} · ${kindLabel[candidate.kind]||candidate.kind} ${candidate.lever.from} → ${candidate.lever.to}`;
   if(!candidate.costVariants?.length)return [{id:candidate.id,label,available:false,reason:"unknown-cost"}];
   return candidate.costVariants.map(variant=>{
@@ -128,6 +128,7 @@ function costOptions(candidate,candidates){
     const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
     return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
       presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,events:[...(candidate.eventIds||[])]},
+      strategic:strategicFor(candidate.characterId),
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
       enables:[...candidate.unlocks,...dependentOptions]};
   });
@@ -274,7 +275,7 @@ export function missingStrategicPrerequisiteLevers(analyses,getCost){
 }
 
 export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
-  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true}={}){
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true,strategicFor=()=>null,strategicPolicy=null}={}){
   const originalStock=stockFor;
   stockFor=(id,kind)=>{
     const value=originalStock(id,kind),budget=finiteInt(budgets[id]);
@@ -293,7 +294,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     unknown:{cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0}};
   const candidates=addPrerequisiteLevers(candidateLevers(included),getCost);
   prepareCandidateCosts(candidates,getCost,stockFor);
-  const options=candidates.flatMap(candidate=>costOptions(candidate,candidates));
+  const options=candidates.flatMap(candidate=>costOptions(candidate,candidates,strategicFor));
   let unknownCost=0,unknownStock=0,unknownPrerequisite=0,insufficientStock=0,upperBoundShortfall=0;
   for(const option of options){
     if(option.available!==false)continue;
@@ -325,7 +326,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     }
   }
   const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
-    maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
+    strategicPolicy,maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
   // Unknown stock is explored separately, using a search ceiling only. It never
   // becomes a confirmed quantity or a known budget.
   if(includeConditional&&unknownStock){
@@ -337,7 +338,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
       return {quantity:budget===null?ceiling:Math.min(ceiling,budget)};
     };
     const conditional=buildStrategicOptimization({analyses:included,targets,now,getCost,
-      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets:{},includeConditional:false});
+      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,strategicFor,strategicPolicy,budgets:{},includeConditional:false});
     result.conditionalStrategies=(conditional.strategies||[]).filter(strategy=>
       strategy.costs.some(item=>!stockFor(item.resource))).map(strategy=>({...strategy,
         missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));
@@ -361,7 +362,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
       return known||{quantity:budget===null?1_000_000_000_000:budget};
     };
     const possible=buildStrategicOptimization({analyses:included,targets,now,getCost:partialGetCost,
-      stockFor:assumedStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets:{},includeConditional:false});
+      stockFor:assumedStock,resourceFor,resourceMeta,criterion,priorityEventId,strategicFor,strategicPolicy,budgets:{},includeConditional:false});
     result.partialCostStrategies=(possible.strategies||[]).filter(strategy=>
       strategy.selected.some(choice=>partialIso.has(choice.id))).map(strategy=>({...strategy,
         incompleteCosts:strategy.selected.filter(choice=>partialIso.has(choice.id)).map(choice=>partialIso.get(choice.id).lever),
@@ -385,7 +386,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     })}));
     if(unknownProgress){
       const possible=buildStrategicOptimization({analyses:conditionalAnalyses,targets,now,getCost,
-        stockFor:originalStock,resourceFor,resourceMeta,criterion,priorityEventId,budgets,includeConditional:false});
+        stockFor:originalStock,resourceFor,resourceMeta,criterion,priorityEventId,strategicFor,strategicPolicy,budgets,includeConditional:false});
       const conditionalIds=new Set((possible.options||[]).filter(option=>option.presentation?.conditionalProgress).map(option=>option.id));
       const confirmed=result.strategies?.[0];
       const improves=strategy=>strategy.events.some(event=>{

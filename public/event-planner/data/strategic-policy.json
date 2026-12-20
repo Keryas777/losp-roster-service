@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "strategicMonths": 12,
+  "economicCoefficient": 5,
+  "modeCoefficients": {
+    "raid": 100,
+    "war": 90,
+    "battleworld": 80,
+    "crucible": 70,
+    "arena": 70,
+    "dimensionArena": 70
+  }
+}
