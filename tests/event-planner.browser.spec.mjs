@@ -215,7 +215,7 @@ const productionRoster=()=>[
   ...Array.from({length:391},(_,index)=>({id:`FixtureCharacter${String(index+1).padStart(3,"0")}`,level:1,gearTier:1}))
 ];
 let currentNamespace="a".repeat(64),currentConnected=true;
-let regressionEnabled=false;
+let regressionEnabled=false,regressionUpgrade=false;
 let xpFixtureEnabled=false;
 let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
@@ -226,7 +226,8 @@ const server=createServer(async(req,res)=>{
   if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
-  if(pathname==="/__test/regression"){regressionEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")==="true";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/regression"){const params=new URL(req.url,"http://localhost").searchParams;
+    regressionEnabled=params.get("enabled")==="true";regressionUpgrade=params.get("variant")==="upgrade";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/release-optimizer-costs"){holdOptimizerCostResponse=false;releaseOptimizerCostResponse?.();releaseOptimizerCostResponse=null;res.writeHead(204);res.end();return;}
   if(pathname==="/__test/upgrade-costs"){failUpgradeCostCount=Number(new URL(req.url,"http://localhost").searchParams.get("failCount"))||0;res.writeHead(204);res.end();return;}
@@ -251,7 +252,8 @@ const server=createServer(async(req,res)=>{
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
     else if(resource==="upgrade-costs"&&regressionEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
       ...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",
-      costs:[{itemId:"SC",quantity:20000000}],
+      costs:regressionUpgrade&&target.id==="Bastion"&&target.kind==="gearTier"
+        ?[{itemId:"SC",quantity:1000},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}]:[{itemId:"SC",quantity:20000000}],
       prerequisite:{status:"met"}
     }))};
     else if(resource==="upgrade-costs"&&qualificationEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
@@ -264,7 +266,7 @@ const server=createServer(async(req,res)=>{
     }))};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
     else if(resource==="inventory"&&regressionEnabled)body={status:"ok",retrievedAt:new Date().toISOString(),
-      data:params.get("itemType")==="CONSUMABLE"?[{item:"SC",quantity:10000000}]:[{item:"MAT_UPGRADE_UNKNOWN",quantity:0}]};
+      data:params.get("itemType")==="CONSUMABLE"?[{item:"SC",quantity:10000000},...(regressionUpgrade?[{item:"HC",quantity:0}]:[])]:[]};
     else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
       {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
@@ -317,7 +319,11 @@ try{
       ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true}))
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
-    else if(url.endsWith("evenements-snapshot.json"))body=optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
+    else if(regressionEnabled&&url.endsWith("msf-release-history.json"))body={years:{current:{individualReleases:[
+      {characterId:"Bastion",month:new Date().toISOString().slice(0,7)}]}}};
+    else if(regressionEnabled&&url.endsWith("team-recommendations.json"))body={items:[
+      {active:true,mode:"Raid",team_name:"Qualification",fixed_characters:["Bastion"]}]};
+    else if(url.endsWith("evenements-snapshot.json"))body=regressionEnabled?{...snapshot,events:[regressionEvent]}:optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
       {id:"SC",names:{fr:"Or"},group:"gold",priority:true,sortOrder:1,categoryLabelFr:"Monnaie"},
       {id:"HC",names:{fr:"Noyaux d’énergie"},group:"cores",priority:true,sortOrder:2,categoryLabelFr:"Monnaie"},
@@ -540,6 +546,16 @@ try{
   }
   await page.getByRole("tab",{name:"Plan global"}).click();
   await panel.getByText("Projection conditionnelle",{exact:true}).first().waitFor();
+  await page.evaluate(async()=>fetch("/__test/regression?enabled=true&variant=upgrade"));
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
+  await page.getByRole("button",{name:"Planifier"}).click();
+  const upgradeSolo=page.locator("#solo-view .strategic-optimizer");
+  await upgradeSolo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
+  await upgradeSolo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
+  await upgradeSolo.getByText(/Bastion · palier d’équipement 19 → 21/).first().waitFor({timeout:30000});
+  await upgradeSolo.getByText("Personnage récent de Raid",{exact:true}).first().waitFor();
+  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-strategie-conditionnelle.png`),fullPage:true});
   await page.evaluate(async()=>fetch("/__test/regression?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
