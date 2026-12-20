@@ -475,7 +475,8 @@ try{
   await panel.getByText("Limites de ressources",{exact:true}).click();
   await panel.locator(".strategy-budget").fill("1000");
   await panel.getByRole("button",{name:"Appliquer"}).click();
-  await panel.getByText("Limites de ressources",{exact:true}).click();
+  const budgetDetails=panel.locator("details").filter({has:panel.locator("summary").filter({hasText:"Limites de ressources"})}).last();
+  if(!await budgetDetails.evaluate(node=>node.open))await budgetDetails.locator("summary").click();
   const budgetRow=panel.getByText(/maximum/).first();
   await budgetRow.waitFor({state:"visible"});
   assert.match((await budgetRow.textContent()).replace(/[^0-9]/g,""),/^1000$/);
