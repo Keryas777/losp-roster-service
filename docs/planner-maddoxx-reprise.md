@@ -148,4 +148,10 @@ La pression est la plus grande fraction d’un stock disponible consommée par l
 
 Le troisième exemple fourni présente une divergence arithmétique. Avec le coefficient 5, l’Épreuve cosmique dépasse Battleworld d’environ 0,21 point. Les tests suivent la formule validée. Les deux premiers exemples donnent respectivement Raid et Guerre.
 
-Tests locaux du moteur existant et nouveaux tests d’arbitrage réussis. Qualification distante et publication contrôlée à suivre. Les PR de convergence #261 et #739 restent en brouillon. Aucun changement OAuth, R2 ou accès propriétaire.
+La PR LoSP #286 a été fusionnée au SHA `ee0944ebf02354776860b6d5e407216c8e504c07`. Les PR de convergence #261 et #739 restent en brouillon. Aucun changement OAuth, R2 ou accès propriétaire.
+
+Les 151 tests ciblés réussissent. Les workflows [planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50634515840), [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50634515780) et [collectes](https://github.com/Keryas777/losp-roster-service/actions/runs/50634515748) réussissent. La suite générale donne 1 182 réussites sur 1 187. Les cinq échecs sont reproduits sur le parent, dans les tests des rayons DD9 et des budgets différentiels.
+
+La [publication contrôlée #66](https://github.com/Keryas777/losp-roster-service/actions/runs/50634781684) réussit. Wrangler a annoncé la version `54a7b39e-6f85-49ab-a81c-7f0625a9a1f5`. Cloudflare indique ensuite `749e96ef-9f24-4588-9f0a-d2ad6adda343` à 100 %, déploiement `e3c3d925-cbf0-4fe0-b185-2fff02858a48`. Le contenu JavaScript actif a été comparé au bundle produit à partir du même arbre Git par un essai Wrangler sans déploiement. SHA-256 commun `f093e83cbc5d5faa0a8061005fcec3743e93c1f92751a939e8da120fd6ee4937`. Les deux versions conservent 33 bindings et la même configuration d’exécution. Les requêtes anonymes vers la fiche et le module privé redirigent vers la connexion, tandis que le chemin public répond 404.
+
+La vérification physique reste à effectuer sur les recommandations et les raisons affichées. Les stocks inconnus et la portée précise des rotations de raid restent conditionnels.
