@@ -207,7 +207,7 @@ async function ensureUpgradeCosts(levers,onProgress=()=>{}){
   }
   let offset=0,completed=0;
   async function worker(){
-    while(offset<fresh.length&&state.storageNamespace===namespace){
+    while(offset<fresh.length&&state.storageNamespace===namespace&&["solo","plan"].includes(state.tab)){
       const batch=fresh.slice(offset,offset+10);offset+=10;
       const job=api({resource:"upgrade-costs",targets:JSON.stringify(batch)}).then(result=>{
         if(state.storageNamespace!==namespace)return;

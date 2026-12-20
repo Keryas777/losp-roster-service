@@ -396,6 +396,8 @@ try{
   await page.getByRole("button",{name:"Planifier"}).click();
   await page.locator("#solo-view .strategic-optimizer").waitFor();
   assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
+  await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
+  await page.waitForLoadState("networkidle");
   await measure("plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
   const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
