@@ -1079,7 +1079,7 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
     const items=[];
     for(const id of body.ids){
       try{
-        const {archived:item,localized,resource}=await readResourceReference(env.CAPTAIN_BUCKET,id,now);
+        const {archived:item,localized,resource}=await readResourceReference(env.CAPTAIN_BUCKET,id,now,env.ASSETS);
         items.push(item?{...item,status:"found",localized,resource}:
           resource?{id,status:"found",localized,resource}:{id,status:"not-indexed"});
       }catch{items.push({id,status:"archive-unavailable"});}

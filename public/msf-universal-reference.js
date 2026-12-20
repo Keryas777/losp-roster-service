@@ -1,0 +1,94 @@
+import {normalizeOfficialResource,mergeResourceReferences} from "./scopely-resource-types.js";
+
+const ID=/^[A-Za-z0-9_-]{1,180}$/;
+export function referenceShard(id,count=64){
+  if(!ID.test(id||"")||!Number.isInteger(count)||count<1)return null;
+  let hash=2166136261;
+  for(let i=0;i<id.length;i++)hash=Math.imul(hash^id.charCodeAt(i),16777619)>>>0;
+  return (hash%count).toString(16).padStart(2,"0");
+}
+export function normalizeUniversalResource(record){
+  if(!ID.test(record?.id||""))return null;
+  const cost=rows=>Array.isArray(rows)?rows.map(([id,quantity])=>({id,quantity})):null;
+  const base=normalizeOfficialResource({id:record.id,icon:record.image,tier:record.tier,
+    stats:record.stats,characterId:record.characterId,noInv:record.noInv,noDeco:record.noDeco,
+    directCost:Array.isArray(record.directCost)?record.directCost.map(([id,quantity])=>({item:{id},quantity})):null,
+    flatCost:Array.isArray(record.flatCost)?record.flatCost.map(([id,quantity])=>({item:{id},quantity})):null},
+    {source:"référentiel universel MSF v1"});
+  const sources=record.sources||{};
+  return mergeResourceReferences(base,{names:record.names,descriptions:record.descriptions,
+    nameSources:{fr:sources.localization?.frNAME?"Localisation officielle · "+sources.localization.frNAME.join(" · "):null,
+      en:sources.localization?.enNAME?"Localisation officielle · "+sources.localization.enNAME.join(" · "):null,
+      archived:record.names?.archived?"Archive de jeu":null},
+    directCost:cost(record.directCost),flatCost:cost(record.flatCost),
+    characterIds:record.characterIds||null,characterLabels:record.characterLabels||null,costumeIndex:record.costumeIndex??null,
+    listedAsFlatMaterial:record.listedAsFlatMaterial===true,imageCheck:record.imageCheck||null,
+    discrepancies:record.discrepancies||null,identityBasis:record.identityBasis,
+    sources,provenance:{source:"référentiel universel MSF v1",identityBasis:record.identityBasis}});
+}
+// Linked character labels are derived from official shard translations.
+// They never become official resource names.
+export function resourceDisplayName(ref,id){
+  const names=ref?.names||{},linked=ref?.characterLabels?.[0]?.names?.fr;
+  if(names.fr)return {text:names.fr,derived:false};
+  if(linked){
+    const prefix=id.startsWith("RS_")?"Étoile rouge":id.startsWith("COSTUME_")?"Costume":"Ressource liée";
+    return {text:prefix+" · "+linked,derived:true};
+  }
+  return {text:names.archived||names.en||id,derived:false};
+}
+// Each file contains public game definitions only. The caller supplies its
+// asset reader, allowing the same interface in a Worker and a static page.
+export function createUniversalReferenceReader(readAsset){
+  const files=new Map();
+  async function read(name){
+    if(!files.has(name)){
+      const pending=Promise.resolve().then(()=>readAsset(name)).then(r=>{
+        if(!r?.ok)throw Error("Référence indisponible");
+        return r.json();
+      }).catch(e=>{files.delete(name);throw e;});
+      files.set(name,pending);
+    }
+    return files.get(name);
+  }
+  return {
+    async resource(id){
+      const shard=referenceShard(id);if(shard===null)return null;
+      const records=await read("items-"+shard+".json");
+      return normalizeUniversalResource(records[id]);
+    },
+    async characterGear(id){
+      const shard=referenceShard(id,16);if(shard===null)return null;
+      const records=await read("characters-"+shard+".json");
+      return records[id]||null;
+    }
+  };
+}
+// Expand direct recipes only. Flat costs are already expanded and must never
+// be added again. Unknown leaves are reported separately from known costs.
+export async function expandResourceRecipe(id,quantity,lookup,{maxVisits=50000}={}){
+  if(!ID.test(id||"")||!Number.isSafeInteger(quantity)||quantity<0)throw Error("Entrée invalide");
+  const totals=new Map(),unresolved=new Set(),cycles=new Set();
+  let visits=0;
+  async function visit(key,n,path){
+    if(!n)return;
+    if(++visits>maxVisits)throw Error("Limite de parcours atteinte");
+    if(path.has(key)){cycles.add(key);return;}
+    const ref=await lookup(key);
+    if(!ref){unresolved.add(key);return;}
+    if(!ref.directCost?.length){
+      if(!ref.listedAsFlatMaterial&&ref.category!=="currency"){unresolved.add(key);return;}
+      const total=(totals.get(key)||0)+n;
+      if(!Number.isSafeInteger(total))throw Error("Quantité trop grande");
+      totals.set(key,total);return;
+    }
+    const next=new Set(path);next.add(key);
+    for(const c of ref.directCost){
+      const total=n*c.quantity;
+      if(!ID.test(c.id||"")||!Number.isSafeInteger(total)||total<0)throw Error("Coût invalide");
+      await visit(c.id,total,next);
+    }
+  }
+  await visit(id,quantity,new Set());
+  return {materials:[...totals].map(([id,quantity])=>({id,quantity})),unresolved:[...unresolved],cycles:[...cycles]};
+}
