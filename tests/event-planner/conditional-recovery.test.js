@@ -75,3 +75,23 @@ test("late standalone spend and upgrade survive a tiny combination budget",()=>{
   assert.ok(result.strategies[0].events[0].targetReached);
   assert.ok(result.strategies[0].selected.some(c=>c.id==="spend:HC"));
 });
+
+test("unknown stock cannot create a fictitious economic bonus",()=>{
+  const row=fatalis();row.uncappedResources=[];row.actions=[];row.groups=[];row.tiers[0].goal=1089500;
+  row.strategyLevers=[lever("Recent","level",12000)];
+  const result=run(row),plan=result.conditionalStrategies[0];
+  assert.ok(plan?.events[0].targetReached);
+  assert.equal(plan.arbitration.pressure,null);
+  assert.equal(plan.arbitration.finalScore,null);
+  assert.deepEqual(plan.missingStocks,[{resource:"XP",quantity:100}]);
+});
+
+test("all four saved preferences and the default retain a target-reaching plan",()=>{
+  for(const criterion of ["strategic","points","steps","efficiency","feasible"]){
+    const row=fatalis();row.strategyLevers=[];
+    const result=buildStrategicOptimization({analyses:[row],targets:{doom:62},now,stockFor,resourceFor,
+      strategicPolicy:policy,criterion});
+    assert.ok(result.strategies[0]?.events[0].targetReached,criterion);
+    assert.ok(result.strategies[0].selected.some(c=>c.id==="spend:HC"),criterion);
+  }
+});

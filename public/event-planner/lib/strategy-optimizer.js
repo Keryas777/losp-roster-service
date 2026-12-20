@@ -140,6 +140,9 @@ function strategicMean(state){
 const pressureCache=new WeakMap();
 function statePressure(state,resourceMeta){
   if(pressureCache.has(state))return pressureCache.get(state);
+  if(Object.keys(state.spent).some(id=>state.spent[id]>0&&resourceMeta[id]?.stockUnconfirmed)){
+    pressureCache.set(state,null);return null;
+  }
   const stock=Object.fromEntries(Object.keys(state.spent).map(id=>[id,resourceMeta[id]?.availableQuantity]));
   const pressure=resourcePressure(Object.entries(state.spent).map(([resource,quantity])=>({resource,quantity})),stock);
   pressureCache.set(state,pressure);return pressure;
@@ -165,6 +168,7 @@ function stockFractions(state,resourceMeta){
   const fractions=[];
   for(const [id,quantity] of Object.entries(state.spent)){
     const available=resourceMeta[id]?.availableQuantity;
+    if(quantity>0&&resourceMeta[id]?.stockUnconfirmed){fractionCache.set(state,null);return null;}
     if(quantity>0&&(!Number.isSafeInteger(available)||available<=0)){fractionCache.set(state,null);return null;}
     if(quantity>0)fractions.push(quantity/available);
   }
