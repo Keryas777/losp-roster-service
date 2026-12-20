@@ -6,7 +6,7 @@ Les travaux des PR [#281](https://github.com/Keryas777/losp-roster-service/pull/
 
 La branche `work/msf-recipe-archive-completion-20261220` a sauvegardé l’extraction au commit `37bcf8cb7a9742c0f7b0b3e4686369fefe9a6003`, puis sa dernière couche au commit `260949e8c6f099adf9275f2084763fd989fe2c6f`. La PR [#289](https://github.com/Keryas777/losp-roster-service/pull/289) est fusionnée au SHA `9a5c9bda88ac37d54ecff87701b74b62eab1440e`.
 
-Le [déploiement contrôlé](https://github.com/Keryas777/losp-roster-service/actions/runs/50636299685) a réussi. Cloudflare a confirmé la version `3a0bb755-bdac-4d3b-a39c-ae1c768c2d45` (numéro 377) à 100 %, 33 bindings et quatre crons. L’application Access et sa politique d’autorisation ont été conservées. Le workflow ponctuel de déclenchement a été retiré après publication.
+Le [déploiement contrôlé](https://github.com/Keryas777/losp-roster-service/actions/runs/50636299685) a réussi. Cloudflare a confirmé la version `3a0bb755-bdac-4d3b-a39c-ae1c768c2d45` (numéro 377) à 100 %, 33 bindings et quatre crons. Une version 378 est ensuite devenue active à 100 %, identifiant `e5f735e3-b992-45fa-a6ba-ae357592efae`. Ses 33 bindings et quatre crons sont présents. Le SHA source exact de ce dernier déploiement n’a pas été établi. Le [contrôle public en lecture seule](https://github.com/Keryas777/losp-roster-service/actions/runs/50637214081) a confirmé HTTP 200 sur la partition contenant une nouvelle recette, sa provenance et HTTP 302 sur la page administrateur sans session. L’application Access et sa politique ont été conservées. Le workflow ponctuel de déclenchement a été retiré après publication.
 
 ## Sources et recettes
 
