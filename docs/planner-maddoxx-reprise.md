@@ -169,3 +169,13 @@ Décret de Fatalis atteint 1 077 500 points, avec 10 500 points de connexions es
 La découverte demande les coûts disponibles de tous les leviers pertinents, par lots de dix avec trois requêtes simultanées au maximum. Les résultats actualisent automatiquement la sélection. Les combinaisons restent bornées et les actions indépendantes sont évaluées séparément. Les stocks inconnus sont réservés aux projections conditionnelles et ne produisent aucun bonus économique confirmé. Une actualisation explicite permet de réessayer les lectures en échec. Aucun accès OAuth ou R2 historique modifié.
 
 Les tests couvrent 875 candidats, l’ordre inverse du roster, les 600 noyaux, les stocks inconnus, les budgets, les préférences et la mutualisation. Le scénario mobile anonymisé vérifie la projection conditionnelle affichée dans le plan solo et le plan global. Les données physiques du compte ne sont pas incluses dans les tests. La qualification navigateur et le déploiement restent à consigner après leur exécution.
+
+### Qualification de la reprise conditionnelle
+
+Les tests navigateur Chromium et WebKit ont réussi sur les scénarios représentatifs. Les captures complètes et du premier écran sont disponibles dans les artefacts du workflow mobile. La revue des captures a également révélé un ancien palier cible conservé dans la synthèse après changement de contexte. Une cible déjà dépassée est maintenant remplacée par le prochain palier avant affichage.
+
+À 390 × 844, navigation et pied de page compris, la fiche Décret mesure 960–964 px, le plan solo 1 134–1 140 px, Briseur 844 px et le plan global 1 176–1 183 px. La navigation occupe 61–62 px. Les quatre dimensions testées ne présentent aucun débordement horizontal et les contrôles mesurés atteignent au moins 44 px.
+
+Le scénario de 12 000 points affiche une projection conditionnelle de 600 noyaux lorsque le stock est inconnu. Un scénario distinct affiche Bastion et la justification stratégique de raid. Les captures utilisent des données anonymisées et ne prouvent pas la disponibilité réelle des ressources du compte.
+
+La saisie des limites de ressources conserve son brouillon pendant les mises à jour asynchrones. Les préférences précédentes restent disponibles. La suite générale donne 1 205 réussites sur 1 210, avec les cinq échecs historiques de collecte différentielle reproduits sur le parent. La publication contrôlée et la vérification du Worker restent à effectuer.

@@ -52,21 +52,6 @@ jobs:
         run: node tests/event-reference.browser.spec.mjs
         env:
           BROWSER: ${{ matrix.browser }}
-      - name: Export qualification previews for review
-        if: always() && github.head_ref == 'work/maddoxx-conditional-recovery-20261220' && matrix.browser == 'chromium'
-        shell: bash
-        run: |
-          python3 - <<'PYTHON'
-          import base64, pathlib
-          root = pathlib.Path("artifacts/planner-tabs")
-          for name in ("chromium-decret-fatalis.png", "chromium-decret-plan-solo.png", "chromium-briseur-volontes.png", "chromium-regression-plan-solo.png", "chromium-regression-strategie-conditionnelle.png"):
-              path = root / name
-              if not path.exists():
-                  continue
-              encoded = base64.b64encode(path.read_bytes()).decode()
-              for i in range(0, len(encoded), 2048):
-                  print(f"PREVIEW_{name}_{i:08d}_{encoded[i:i+2048]}")
-          PYTHON
       - name: Upload mobile tab captures
         if: always()
         uses: actions/upload-artifact@v4

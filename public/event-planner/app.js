@@ -1097,7 +1097,7 @@ function compactSummary(parent,analysis,{phase=false}={}){
   const groups=summarizePlayableActions(analysis),gain=groups.reduce((sum,group)=>sum+group.points,0);
   const projected=known?event.points+gain:null;
   const next=known?analysis.tiers.find(tier=>tier.goal>event.points):null;
-  const target=known?(analysis.tiers.find(tier=>tier.tier===Number(state.soloTargets[String(event.id)]))||next):null;
+  const target=known?(analysis.tiers.find(tier=>tier.tier===Number(state.soloTargets[String(event.id)])&&tier.goal>event.points)||next):null;
   const reached=known?analysis.tiers.filter(tier=>tier.goal<=projected).at(-1):null;
   const block=el("section","planner-compact-block planner-summary");
   const metrics=el("div","planner-summary-metrics");
