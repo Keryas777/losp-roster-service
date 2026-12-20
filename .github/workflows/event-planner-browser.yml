@@ -59,7 +59,7 @@ jobs:
           python3 - <<'PYTHON'
           import base64, pathlib
           root = pathlib.Path("artifacts/planner-tabs")
-          for name in ("chromium-decret-fatalis.png", "chromium-decret-plan-solo.png", "chromium-briseur-volontes.png"):
+          for name in ("chromium-decret-fatalis.png", "chromium-decret-plan-solo.png", "chromium-briseur-volontes.png", "chromium-regression-plan-solo.png", "chromium-regression-strategie-conditionnelle.png"):
               path = root / name
               if not path.exists():
                   continue
