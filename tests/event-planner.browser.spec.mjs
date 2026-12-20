@@ -601,6 +601,7 @@ try{
     .map(call=>[call.lang,call.refresh]).sort(),[["en","1"],["fr","1"]]);
   await page.waitForLoadState("networkidle");
   await reloadPage();
+  await page.locator(".planner-event-card").first().waitFor({state:"visible",timeout:60000});
   assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view").waitFor({state:"visible"});
