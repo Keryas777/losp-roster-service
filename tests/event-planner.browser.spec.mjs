@@ -162,6 +162,18 @@ decree.milestone.scoring.methods=[
   {description:"Spend Power Cores",points:20},
   {description:"Upgrade any character's basic ability to Level 7",points:1000}
 ];
+// Anonymized replay of the December 20 deficit. Stocks intentionally remain
+// unknown so the rendered plan must be explicitly conditional.
+const regressionEvent=qEvent("da7b20077d49459c8f4eb522","Décret de Fatalis",[
+  qLine("Daily Login",24000,13500,1500)
+],1077500,[[61,1000000],[62,1100000]]);
+regressionEvent.milestone.brackets[0].objective.progress.completedTier=61;
+regressionEvent.milestone.scoring.methods=[
+  {description:"Upgrade any character Level to 100",points:10000},
+  {description:"Upgrade any character Level to 110",points:50000},
+  {description:"Upgrade any character to Gear Tier 21",points:75000},
+  {description:"Spend Power Cores",points:20}
+];
 const qualParent=qEvent("87773c285b456c4373cda11b","Briseur de volontés",[],137,[[18,130],[19,140]],["lohub_wrapper"]);
 qualParent.startTime=now-4*86400;qualParent.endTime=now+20*86400;
 const qualDay=qEvent("e752ed2844b4c8e6a36ee2f7","Briseur de volontés",[
@@ -203,6 +215,7 @@ const productionRoster=()=>[
   ...Array.from({length:391},(_,index)=>({id:`FixtureCharacter${String(index+1).padStart(3,"0")}`,level:1,gearTier:1}))
 ];
 let currentNamespace="a".repeat(64),currentConnected=true;
+let regressionEnabled=false;
 let xpFixtureEnabled=false;
 let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
@@ -213,6 +226,7 @@ const server=createServer(async(req,res)=>{
   if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/regression"){regressionEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/release-optimizer-costs"){holdOptimizerCostResponse=false;releaseOptimizerCostResponse?.();releaseOptimizerCostResponse=null;res.writeHead(204);res.end();return;}
   if(pathname==="/__test/upgrade-costs"){failUpgradeCostCount=Number(new URL(req.url,"http://localhost").searchParams.get("failCount"))||0;res.writeHead(204);res.end();return;}
@@ -226,15 +240,20 @@ const server=createServer(async(req,res)=>{
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body=qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
+    else if(resource==="events")body=regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
       {status:"ok",data:[...privateById.values()].map(item=>
         xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:regressionEnabled?qualificationRoster():qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
       [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
+    else if(resource==="upgrade-costs"&&regressionEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
+      ...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",
+      costs:[{itemId:"MAT_UPGRADE_UNKNOWN",quantity:target.kind==="level"?1:13}],
+      prerequisite:{status:"met"}
+    }))};
     else if(resource==="upgrade-costs"&&qualificationEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
       ...target,status:"known",costQuality:"verified-upper-bound",
       costScope:target.kind==="iso"?"complete-iso-upgrade":"complete-tier-recipes",
@@ -244,11 +263,13 @@ const server=createServer(async(req,res)=>{
       prerequisite:target.kind==="gearTier"&&target.to===21?{status:"unmet",currentCharacterLevel:qualificationRoster().find(r=>r.id===target.id)?.level,characterLevel:110}:{status:"met"}
     }))};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
+    else if(resource==="inventory"&&regressionEnabled)body={status:"ok",retrievedAt:new Date().toISOString(),
+      data:params.get("itemType")==="CONSUMABLE"?[{item:"SC",quantity:10000000}]:[]};
     else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
       {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
-      qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
+      regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="events"&&body.status==="ok"){body.resource="events";body.retrievedAt=new Date().toISOString();body.upstream={pages:1,total:body.data.length,totalVerified:!incompleteEligibility};}
@@ -502,6 +523,25 @@ try{
     }
   }
   await page.unroute("**/admin/events-planner/**");
+  await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
+  await page.evaluate(async()=>fetch("/__test/regression?enabled=true"));
+  await page.goto(base,{waitUntil:"networkidle"});
+  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
+  await page.getByRole("button",{name:"Planifier"}).click();
+  const solo=page.locator("#solo-view .strategic-optimizer");
+  await solo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
+  await solo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
+  assert.ok(await solo.getByText(/Dépenser 600 · noyaux d’énergie/i).count()>0,
+    "the actual solo view offers the conditional core spend");
+  assert.ok(await solo.getByText(/1.100.000/).count()>0,"the target is reached");
+  if(captureScreenshots){
+    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-plan-solo.png`),fullPage:true});
+    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-plan-solo-premier-ecran.png`),fullPage:false});
+  }
+  await page.getByRole("tab",{name:"Plan global"}).click();
+  await panel.getByText("Projection conditionnelle",{exact:true}).first().waitFor();
+  await page.evaluate(async()=>fetch("/__test/regression?enabled=false"));
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
   await page.evaluate(async()=>fetch("/__test/incomplete"));
   await page.waitForLoadState("networkidle");
