@@ -306,11 +306,11 @@ try{
   // a document is replaced. Only disregard those during an actual navigation.
   const navigate=async url=>{
     await page.waitForLoadState("networkidle");navigating=true;
-    try{return await page.goto(url,{waitUntil:"networkidle"});}finally{navigating=false;}
+    try{return await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   const reloadPage=async()=>{
     await page.waitForLoadState("networkidle");navigating=true;
-    try{return await page.reload({waitUntil:"networkidle"});}finally{navigating=false;}
+    try{return await page.reload({waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   page.on("pageerror",error=>{
     if(browserName==="webkit"&&navigating&&error.message.includes("127.0.0.1:")&&
