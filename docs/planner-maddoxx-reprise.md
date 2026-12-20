@@ -155,3 +155,9 @@ Les 151 tests ciblés réussissent. Les workflows [planificateur](https://github
 La [publication contrôlée #66](https://github.com/Keryas777/losp-roster-service/actions/runs/50634781684) réussit. Wrangler a annoncé la version `54a7b39e-6f85-49ab-a81c-7f0625a9a1f5`. Cloudflare indique ensuite `749e96ef-9f24-4588-9f0a-d2ad6adda343` à 100 %, déploiement `e3c3d925-cbf0-4fe0-b185-2fff02858a48`. Le contenu JavaScript actif a été comparé au bundle produit à partir du même arbre Git par un essai Wrangler sans déploiement. SHA-256 commun `f093e83cbc5d5faa0a8061005fcec3743e93c1f92751a939e8da120fd6ee4937`. Les deux versions conservent 33 bindings et la même configuration d’exécution. Les requêtes anonymes vers la fiche et le module privé redirigent vers la connexion, tandis que le chemin public répond 404.
 
 La vérification physique reste à effectuer sur les recommandations et les raisons affichées. Les stocks inconnus et la portée précise des rotations de raid restent conditionnels.
+
+### Correctif final des dates observées
+
+La PR #288, fusionnée au SHA `db957ec3d3ec9ec31f4b7822d4f2e954227494b3`, écarte les dates de rework issues d’observations automatiques non confirmées. Les 152 tests ciblés réussissent. Les [tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50635563870) et les [navigateurs mobiles](https://github.com/Keryas777/losp-roster-service/actions/runs/50635563866) réussissent. La suite générale donne 1 183 réussites sur 1 188, avec les cinq échecs historiques déjà reproduits sur le parent.
+
+La [publication contrôlée #67](https://github.com/Keryas777/losp-roster-service/actions/runs/50636204560) réussit. Cloudflare confirme la version `b6e28dc0-1906-4ab7-8c16-0b958c14e9b8` à 100 %, déploiement `a7d8d048-76a5-4e6a-8500-256c30bf5ea1`. Le bundle actif correspond au SHA-256 indiqué ci-dessus. Wrangler confirme 154 fichiers d’assets examinés et aucun transfert supplémentaire nécessaire.
