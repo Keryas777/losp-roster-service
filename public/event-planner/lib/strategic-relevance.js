@@ -6,6 +6,7 @@ const modes = new Map([
   ["dimension arena","dimensionArena"]
 ]);
 const fold=value=>String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const nowDate=()=>new Date().toISOString().slice(0,10);
 const monthPattern=/^(\d{4})-(0[1-9]|1[0-2])$/;
 const dayPattern=/^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -28,7 +29,7 @@ export function strategicAgeMonths(record,now=new Date()){
   return Math.max(0,whole+(+now-start)/(end-start));
 }
 
-export function buildStrategicProfiles(history,teams,policy,capabilities=null){
+export function buildStrategicProfiles(history,teams,policy,capabilities=null,replacements=null){
   const profiles=new Map(),dates=new Map();
   const addDate=(id,row,kind)=>{
     if(typeof id!=="string"||!monthPattern.test(row?.month||""))return;
@@ -63,24 +64,34 @@ export function buildStrategicProfiles(history,teams,policy,capabilities=null){
     const explicit=[...new Set(labels.map(label=>modes.get(fold(label))).filter(Boolean))];
     if(explicit.length)profiles.set(id,{date:dates.get(id)||null,modes:explicit.map(mode=>({mode,source:"codex"}))});
   }
-  // Only an explicitly documented official replacement removes the named mode and team.
-  for(const year of Object.values(history?.years||{}))for(const row of year.modeReplacements||[]){
+  // Scoped rotations do not establish obsolescence in every raid or mode.
+  for(const row of [...(replacements?.modeReplacements||[]),
+    ...Object.values(history?.years||{}).flatMap(year=>year.modeReplacements||[])]){
     if(row.evidence!=="official"||!row.sourceIds?.length||!row.teamName)continue;
     const mode=modes.get(fold(row.mode));
-    for(const id of row.characterIds||[]){
-      const profile=profiles.get(id);
-      if(profile&&mode)profile.modes=profile.modes.filter(item=>item.mode!==mode||item.team!==row.teamName);
+    if(!mode)continue;
+    for(const [id,profile] of profiles){
+      if(row.characterIds&&!row.characterIds.includes(id))continue;
+      if(row.scopeId){
+        profile.scopedReplacements ||= [];
+        profile.scopedReplacements.push({...row,mode});
+      }else if(!row.effectiveDate||row.effectiveDate<=nowDate()){
+        profile.modes=profile.modes.filter(item=>item.mode!==mode||item.team!==row.teamName);
+      }
     }
   }
   return profiles;
 }
 
-export function strategicRelevance(profile,policy,now=new Date()){
+export function strategicRelevance(profile,policy,now=new Date(),contexts={}){
   const age=strategicAgeMonths(profile?.date,now);
   if(age===null||!profile?.modes?.length)return {score:null,reason:null,mode:null,age};
   const duration=policy?.strategicMonths;
   if(!(duration>0))return {score:null,reason:null,mode:null,age};
-  const candidates=profile.modes.filter(row=>Number.isFinite(policy.modeCoefficients?.[row.mode]))
+  const candidates=profile.modes.filter(row=>Number.isFinite(policy.modeCoefficients?.[row.mode])&&
+    !(profile.scopedReplacements||[]).some(replacement=>replacement.mode===row.mode&&
+      replacement.teamName===row.team&&contexts[row.mode]===replacement.scopeId&&
+      (!replacement.effectiveDate||replacement.effectiveDate<=now.toISOString().slice(0,10))))
     .map(row=>({...row,score:policy.modeCoefficients[row.mode]*Math.max(0,1-age/duration)}))
     .sort((a,b)=>b.score-a.score||a.mode.localeCompare(b.mode));
   if(!candidates.length)return {score:null,reason:null,mode:null,age};

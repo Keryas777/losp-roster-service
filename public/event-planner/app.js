@@ -350,16 +350,16 @@ async function loadCatalog(){
     return response.json();
   };
   try{
-    const [catalog,traits,eventTraits,resourceData,nameData,officialTraits,history,teams,modeEvidence,policy]=await Promise.all([
+    const [catalog,traits,eventTraits,resourceData,nameData,officialTraits,history,teams,modeEvidence,replacements,policy]=await Promise.all([
       load("msf-characters.json"),load("dd-character-traits.json"),load("dd-event-character-traits.json"),
       loadResourceCatalog().catch(()=>({items:[]})),
       api({resource:"character-names"}).catch(()=>({characters:[]})),load("dd-official-traits.json").catch(()=>({traits:[]})),
       load("msf-release-history.json").catch(()=>null),load("team-recommendations.json").catch(()=>null),
-      load("msf-codex-mode-evidence.json").catch(()=>null),
+      load("msf-codex-mode-evidence.json").catch(()=>null),load("msf-mode-replacements.json").catch(()=>null),
       fetch("/admin/events-planner/data/strategic-policy.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
     state.strategicPolicy=policy?.version===1?policy:null;
-    state.strategicProfiles=buildStrategicProfiles(history,teams,state.strategicPolicy,modeEvidence);
+    state.strategicProfiles=buildStrategicProfiles(history,teams,state.strategicPolicy,modeEvidence,replacements);
     state.resourceCatalog=Array.isArray(resourceData?.items)?resourceData.items:[];
     state.traitCatalog=Array.isArray(officialTraits?.traits)?officialTraits.traits:[];
     const officialCharacters=new Map((Array.isArray(nameData?.characters)?nameData.characters:[])

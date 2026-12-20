@@ -48,6 +48,18 @@ test("official replacement removes only the named team in its mode",()=>{
   assert.deepEqual(p.modes.map(m=>m.mode),["war"]);
 });
 
+test("a raid rotation only removes the bonus in its documented scope",()=>{
+  const history={years:{2026:{individualReleases:[{characterId:"A",month:"2026-11"}]}}};
+  const teams={items:[{active:true,mode:"Raids",team_name:"Insidious Six",fixed_characters:["A"]},
+    {active:true,mode:"Guerre",team_name:"War",fixed_characters:["A"]}]};
+  const replacements={modeReplacements:[{evidence:"official",mode:"Raids",teamName:"Insidious Six",
+    scopeId:"trepidation-raid-high",effectiveDate:"2026-12-14",sourceIds:["official"]}]};
+  const p=buildStrategicProfiles(history,teams,policy,null,replacements).get("A");
+  assert.equal(strategicRelevance(p,policy,now).mode,"raid");
+  assert.equal(strategicRelevance(p,policy,now,{raid:"trepidation-raid-high"}).mode,"war");
+  assert.equal(strategicRelevance(p,policy,new Date("2026-12-10T00:00:00Z"),{raid:"trepidation-raid-high"}).mode,"raid");
+});
+
 test("resource pressure retains unknowns, free actions and independent resource pools",()=>{
   assert.equal(resourcePressure([{resource:"gold",quantity:20},{resource:"mat",quantity:2}],{gold:100,mat:4}),0.5);
   assert.equal(resourcePressure([{resource:"gold",quantity:1}],{}),null);
