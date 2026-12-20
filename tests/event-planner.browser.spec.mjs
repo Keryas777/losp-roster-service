@@ -301,7 +301,22 @@ try{
   const page=await context.newPage(),runtimeErrors=[],consoleErrors=[],upgradeResponses=[];
   page.on("response",response=>{if(response.url().includes("resource=upgrade-costs"))upgradeResponses.push({status:response.status(),url:response.url()});});
   page.setDefaultTimeout(8000);
-  page.on("pageerror",error=>{runtimeErrors.push(error.message);console.error("PAGE ERROR",error.message);});
+  let navigating=false;
+  // WebKit reports canceled same-origin fetches as access-control errors when
+  // a document is replaced. Only disregard those during an actual navigation.
+  const navigate=async url=>{
+    await page.waitForLoadState("networkidle");navigating=true;
+    try{return await page.goto(url,{waitUntil:"networkidle"});}finally{navigating=false;}
+  };
+  const reloadPage=async()=>{
+    await page.waitForLoadState("networkidle");navigating=true;
+    try{return await page.reload({waitUntil:"networkidle"});}finally{navigating=false;}
+  };
+  page.on("pageerror",error=>{
+    if(browserName==="webkit"&&navigating&&error.message.includes("127.0.0.1:")&&
+      error.message.includes("due to access control checks."))return;
+    runtimeErrors.push(error.message);console.error("PAGE ERROR",error.message.slice(0,200));
+  });
   page.on("console",message=>{if(message.type()==="error")consoleErrors.push(message.text());});
   const resourceCatalog=JSON.parse(await readFile(join(root,"data","msf-resource-catalog.json"),"utf8"));
   resourceCatalog.items.push(
@@ -380,7 +395,7 @@ try{
     }
   }
   await page.waitForLoadState("networkidle");
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
   assert.equal(await page.locator('.planner-event-card[data-event-id="dc18525de31afbbcfe817764"]').count(),0);
@@ -485,7 +500,7 @@ try{
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
   await page.waitForLoadState("networkidle");
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.getByRole("tab",{name:"Plan global"}).click();
   await panel.getByText("Événement Alpha",{exact:true}).first().waitFor();
   await panel.getByText("Événement Bêta",{exact:true}).first().waitFor();
@@ -513,7 +528,7 @@ try{
     });
     for(const [id,name] of [["da7b20077d49459c8f4eb522","decret-fatalis"],["87773c285b456c4373cda11b","briseur-volontes"]]){
       await page.waitForLoadState("networkidle");
-      await page.goto(base+"?eventId="+id,{waitUntil:"networkidle"});
+      await navigate(base+"?eventId="+id);
       try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
       catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
       const before=await page.locator("#selected-event").evaluate(el=>({contentHeight:Math.ceil(el.getBoundingClientRect().height),
@@ -533,7 +548,7 @@ try{
   await page.unroute("**/admin/events-planner/**");
   await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
   await page.evaluate(async()=>fetch("/__test/regression?enabled=true"));
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
   await page.getByRole("button",{name:"Planifier"}).click();
   const solo=page.locator("#solo-view .strategic-optimizer");
@@ -549,7 +564,7 @@ try{
   await page.getByRole("tab",{name:"Plan global"}).click();
   await panel.getByText("Projection conditionnelle",{exact:true}).first().waitFor();
   await page.evaluate(async()=>fetch("/__test/regression?enabled=true&variant=upgrade"));
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
   await page.getByRole("button",{name:"Planifier"}).click();
   const upgradeSolo=page.locator("#solo-view .strategic-optimizer");
@@ -563,13 +578,13 @@ try{
   await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
   await page.evaluate(async()=>fetch("/__test/incomplete"));
   await page.waitForLoadState("networkidle");
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
   assert.equal(await page.locator(".planner-event-card").count(),0,"incomplete personal eligibility cannot enable planning");
   await page.evaluate(async()=>fetch("/__test/incomplete?enabled=false"));
   await page.evaluate(async()=>fetch("/__test/events-failure"));
-  await page.goto(base,{waitUntil:"networkidle"});
+  await navigate(base);
   await page.getByText("Le compte est connecté, mais la liste des événements n’est pas disponible.").waitFor();
   await page.evaluate(async()=>fetch("/__test/events-failure?enabled=false"));
   const beforeRefresh=apiCalls.length;
@@ -579,7 +594,7 @@ try{
   assert.deepEqual(apiCalls.slice(beforeRefresh).filter(call=>call.resource==="events")
     .map(call=>[call.lang,call.refresh]).sort(),[["en","1"],["fr","1"]]);
   await page.waitForLoadState("networkidle");
-  await page.reload({waitUntil:"networkidle"});
+  await reloadPage();
   assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view").waitFor({state:"visible"});
