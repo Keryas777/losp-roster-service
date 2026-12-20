@@ -742,7 +742,7 @@ async function runRoutes(routes,source,continueArchive=false){
         prior=entry;firstBatch=false;retries=0;
         const received=source==="cache"?(merged.sources||[]).reduce((n,s)=>n+(s.pages||[]).reduce((a,p)=>a+(Array.isArray(p.payload?.data)?p.payload.data.length:1),0),0):merged.rowCount;
         const total=source==="cache"?(merged.sources||[]).find(s=>s.totalAnnounced!=null)?.totalAnnounced:merged.totalAnnounced;
-        if(status)status.textContent=`${route.label} : ${(received??0).toLocaleString("fr-FR")}${total!=null?" / "+total.toLocaleString("fr-FR"):""} lignes${total>0?" — "+Math.min(100,Math.floor(100*received/total))+" %":""} · ${merged.complete?"complet":"collecte en cours"}`;
+        if(status)node("p",`${route.label} : ${(received??0).toLocaleString("fr-FR")}${total!=null?" / "+total.toLocaleString("fr-FR"):""} lignes${total>0?" — "+Math.min(100,Math.floor(100*received/total))+" %":""} · ${merged.complete?"complet":merged.nextPage||(merged.sources||[]).some(s=>s.nextArchivePage)?"collecte en cours":"complétude non confirmée"}`,status,"collection-progress");
         if(route.id==="personal-inventory")renderResources();
         if(source==="live"&&!$("#single-page").checked&&merged.nextPage){
           startPage=merged.nextPage;continue;
