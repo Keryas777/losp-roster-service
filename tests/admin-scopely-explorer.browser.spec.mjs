@@ -64,14 +64,22 @@ const server=createServer(async(req,res)=>{
     assert.equal(body.confirmed,true);assert.equal(body.endpoint,"personal-inventory");
     assert.equal(body.params.itemType,undefined);
     if(holdNextRead){holdNextRead=false;markReadStarted?.();await new Promise(resolve=>{releaseHeldRead=resolve;});}
+    const total=largeInventory?1405:1,size=largeInventory?100:1,start=body.startPage||1;
+    const pages=[];
+    for(let page=start;page<start+2&&(page-1)*size<total;page++){
+      const data=largeInventory?Array.from({length:Math.min(size,total-(page-1)*size)},(_,i)=>{
+        const index=(page-1)*size+i;return {item:"GEAR_TEST_"+index,quantity:index,unknown:{marker:index===1404?"last-page-marker":null}};
+      }):[{id:"SC",item:{id:"SC",name:"Gold"},quantity:1234567,unmodeledField:{futureMetric:42}}];
+      pages.push({page,httpStatus:200,receivedAt:new Date().toISOString(),
+        payload:{data,meta:{page,perPage:size,perTotal:total,asOf:"snapshot-1"}}});
+    }
+    const last=pages.at(-1).page,complete=last*size>=total;
     return send(200,"application/json",JSON.stringify({status:"ok",source:"live-provider",endpoint:body.endpoint,
       category:"Inventaire et ressources",route:"/player/v1/inventory",params:body.params,httpStatus:200,
-      retrievedAt:new Date().toISOString(),rowCount:1,pageCount:1,totalAnnounced:1,complete:true,
-      completeness:"confirmed",bytes:140,pageSizes:[{page:1,requested:100,reported:100,rows:1}],
-      pages:[{page:1,httpStatus:200,receivedAt:new Date().toISOString(),payload:{
-        data:largeInventory?Array.from({length:1405},(_,i)=>({item:"GEAR_TEST_"+i,quantity:i})):
-          [{id:"SC",item:{id:"SC",name:"Gold"},quantity:1234567,unmodeledField:{futureMetric:42}}],
-        meta:{page:1,perPage:100,perTotal:largeInventory?1405:1}}}],normalized:null,normalizationStatus:"no-existing-projection"}));
+      retrievedAt:new Date().toISOString(),rowCount:pages.reduce((n,p)=>n+p.payload.data.length,0),
+      pageCount:pages.length,totalAnnounced:total,complete,completenessReason:complete?null:"batch-limit-reached",
+      ...(complete?{}:{nextPage:last+1}),bytes:140,pages,normalized:null}));
+
   }
   if(pathname==="/admin/api/scopely-explorer/cache"){
     cacheCalls++;return send(200,"application/json",JSON.stringify({status:"not-requested",endpoint:"personal-inventory",
@@ -88,7 +96,7 @@ const server=createServer(async(req,res)=>{
       consentExpiresAt:consentActive?new Date(Date.now()+86400000).toISOString():null,
       scopeAvailable:{profile:true,roster:true,inventory:true,activity:true}}));
   }
-  const assets={"/admin-scopely-explorer.js":"public/admin-scopely-explorer.js",
+  const assets={"/scopely-pagination.js":"public/scopely-pagination.js","/admin-scopely-explorer.js":"public/admin-scopely-explorer.js",
     "/admin-scopely-explorer.css":"public/admin-scopely-explorer.css",
     "/scopely-resource-types.js":"public/scopely-resource-types.js",
     "/msf-universal-reference.js":"public/msf-universal-reference.js",
@@ -104,7 +112,7 @@ const server=createServer(async(req,res)=>{
 
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const address=server.address();const base=`http://127.0.0.1:${address.port}`;
-const browser=await browserType.launch({headless:true});
+const browser=await browserType.launch({headless:true,...(process.env.BROWSER_EXECUTABLE_PATH?{executablePath:process.env.BROWSER_EXECUTABLE_PATH}:{})});
 try{
   const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   await page.goto(base+"/admin/scopely-explorer");
@@ -214,13 +222,17 @@ try{
   await largePage.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
   await largePage.locator('.route-check[data-endpoint="personal-inventory"]').check();
   await largePage.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
-  await largePage.waitForFunction(()=>document.querySelector("#resource-status")?.textContent.includes("1405 lignes"));
+  await largePage.waitForFunction(()=>document.querySelector("#resource-status")?.textContent.includes("1 405 lignes")||document.querySelector("#resource-status")?.textContent.includes("1405 lignes"),null,{timeout:30000});
   assert.equal(await largePage.locator("#resource-table .resource-entry").count(),100);
   assert.ok(await largePage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
   await largePage.locator("#resource-next").click();
   assert.match(await largePage.locator("#resource-status").textContent(),/101–200/);
   await largePage.locator("#resource-query").fill("GEAR_TEST_1404");
   assert.equal(await largePage.locator("#resource-table .resource-entry").count(),1);
+  await largePage.locator("#search-mode").selectOption("text");
+  await largePage.locator("#search-value").fill("last-page-marker");
+  await largePage.locator("#search-run").click();
+  await largePage.waitForFunction(()=>document.querySelectorAll("#search-results li").length===1);
   const download=largePage.waitForEvent("download");
   await largePage.locator("#resource-export").click();
   assert.equal((await download).suggestedFilename(),"ressources-scopely-privees.csv");
@@ -254,3 +266,4 @@ try{
 }finally{
   await browser.close();await new Promise(resolve=>server.close(resolve));
 }
+
