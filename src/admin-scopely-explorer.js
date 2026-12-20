@@ -1,3 +1,4 @@
+import {referenceShard} from "../public/msf-universal-reference.js";
 import {INVENTORY_TYPES} from "./player-extras-archive.js";
 // Consent-bound, read-only exploration of official /player/v1 resources.
 // Every upstream call is GET and uses the selected account's own OAuth grant.
@@ -10,7 +11,7 @@ import { validAccountLinkTag, validMembershipVersion } from "./account-link-prov
 import { API_KEY } from "./player-card.js";
 import { normalizePlannerRoster } from "./personal-roster-normalization.js";
 import { lookupGameItemReferences } from "./game-catalog-archive.js";
-import {catalogResourceReferences,readResourceReference} from "./msf-resource-reference.js";
+import {catalogResourceReferences,readResourceReference,readUniversalResourceBatch} from "./msf-resource-reference.js";
 
 const ORIGIN="https://losp-roster-service.deliriousfan7.workers.dev";
 const API="https://api.marvelstrikeforce.com";
@@ -1060,18 +1061,23 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
   if(path==="/admin/api/scopely-explorer/resources"&&request.method==="POST"){
     if(!sameOrigin(request)||!(request.headers.get("Content-Type")||"").toLowerCase().startsWith("application/json"))
       return fail(403,"origin-or-content-type-not-allowed");
-    let body;try{body=await jsonBody(request,2400);}catch{return fail(400,"invalid-request");}
+    let body;try{body=await jsonBody(request,24000);}catch{return fail(400,"invalid-request");}
     if(Object.keys(body).some(k=>!["playerRef","ids","mode","confirmed"].includes(k))||
-      !Array.isArray(body.ids)||!body.ids.length||body.ids.length>8||
+      !Array.isArray(body.ids)||!body.ids.length||body.ids.length>(body.mode==="universal"?250:8)||
       new Set(body.ids).size!==body.ids.length||
       body.ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))||
-      !["archive","fr","en"].includes(body.mode)||
-      (body.mode!=="archive"&&(body.confirmed!==true||body.ids.length>6)))
+      !["archive","fr","en","universal"].includes(body.mode)||
+      (body.mode==="universal"&&new Set(body.ids.map(id=>referenceShard(id))).size>32)||
+      (["fr","en"].includes(body.mode)&&(body.confirmed!==true||body.ids.length>6)))
       return fail(400,"invalid-request");
     const auth=await cacheAuthorization(request,env,body.playerRef,now);
     if(!auth)return fail(403,"player-consent-revoked-or-expired");
     const grant=await getCaptainRecord(env.CAPTAIN_BUCKET,env.CAPTAIN_ENCRYPTION_KEY_HEX,auth.key,now);
     if(!grant||!hasScope(grant.scope,"m3p.f.pr.inv"))return fail(403,"scope-insufficient");
+    if(body.mode==="universal"){
+      try{return json({status:"complete",items:await readUniversalResourceBatch(env.ASSETS,body.ids)});}
+      catch{return fail(503,"universal-reference-unavailable");}
+    }
     if(body.mode!=="archive"){
       const result=await lookupGameItemReferences(env,body.ids,body.mode,fetchImpl,now);
       return json(result);

@@ -7,6 +7,26 @@ export function referenceShard(id,count=64){
   for(let i=0;i<id.length;i++)hash=Math.imul(hash^id.charCodeAt(i),16777619)>>>0;
   return (hash%count).toString(16).padStart(2,"0");
 }
+// Group requests by asset partition. Each batch stays below the Worker
+// subrequest budget and never contains more than 250 identifiers.
+export function groupUniversalResourceIds(ids){
+  const shards=new Map();
+  for(const id of new Set(ids)){
+    const shard=referenceShard(id);if(shard===null)continue;
+    if(!shards.has(shard))shards.set(shard,[]);
+    shards.get(shard).push(id);
+  }
+  const batches=[];let batch=[],count=0;
+  for(const values of shards.values())for(let i=0;i<values.length;i+=250){
+    const part=values.slice(i,i+250);
+    if(batch.length&&(count===32||batch.length+part.length>250)){
+      batches.push(batch);batch=[];count=0;
+    }
+    batch.push(...part);count++;
+  }
+  if(batch.length)batches.push(batch);
+  return batches;
+}
 export function normalizeUniversalResource(record){
   if(!ID.test(record?.id||""))return null;
   const cost=rows=>Array.isArray(rows)?rows.map(([id,quantity])=>({id,quantity})):null;

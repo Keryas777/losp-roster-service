@@ -50,3 +50,17 @@ test("linked character names remain explicitly derived",async()=>{
   assert.ok(display.text.includes("Abomination"));
   assert.equal(ref.names.fr,undefined);
 });
+test("bulk lookup respects the partition budget and preserves all distinct IDs",async()=>{
+  const {groupUniversalResourceIds}=await import("../public/msf-universal-reference.js");
+  const {readUniversalResourceBatch}=await import("../src/msf-resource-reference.js");
+  const ids=Array.from({length:1424},(_,i)=>"GEAR_TEST_"+i);
+  const batches=groupUniversalResourceIds([...ids,ids[0],"../bad"]);
+  assert.deepEqual(new Set(batches.flat()),new Set(ids));
+  for(const batch of batches){
+    assert.ok(batch.length<=250);
+    assert.ok(new Set(batch.map(id=>referenceShard(id))).size<=32);
+  }
+  const result=await readUniversalResourceBatch(assets,["GEAR_GREEN_BIO_MAT_B2","../bad"]);
+  assert.equal(result[0].resource.names.fr,"Rayons X");
+  assert.equal(result[1].resource,null);
+});
