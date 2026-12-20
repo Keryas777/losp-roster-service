@@ -1582,6 +1582,18 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
       addSafeImage(row,p.character.portrait,"planner-mini-portrait");
       copy.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
       if(option.strategic?.reason)copy.append(el("span","row-detail",option.strategic.reason));
+      for(const [eventId,points] of Object.entries(option.gains||{})){
+        const name=rows.length>1?rows.find(row=>String(row.analysis.event.id)===eventId)?.name:null;
+        copy.append(el("span","row-detail",`+${fmt(points)} points${name?" · "+name:""}`));
+      }
+      if(!Object.keys(option.gains||{}).length&&option.enables?.length)
+        copy.append(el("span","row-detail","Débloque une action à réaliser ensuite."));
+      if(option.costs?.length){
+        const preview=option.costs.slice(0,2).map(item=>`${fmt(item.quantity)} · ${upgradeMaterialName(item.resource,p.kind)}`);
+        copy.append(el("span","row-detail",preview.join(" · ")+(option.costs.length>2?` · + ${option.costs.length-2} ressources`:"")));
+        if(option.costs.some(item=>!upgradeStockValue(item.resource,p.kind)))
+          copy.append(el("span","row-detail","Stock à vérifier"));
+      }
       if(option.costs?.length)compactDetails(copy,"Coût de cette amélioration",details=>{
         for(const item of option.costs){
           const stock=upgradeStockValue(item.resource,p.kind);
