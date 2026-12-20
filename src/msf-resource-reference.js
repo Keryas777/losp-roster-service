@@ -25,6 +25,11 @@ function readerFor(assets){
   }
   return universalReader;
 }
+export async function readUniversalResourceBatch(assets,ids){
+  const reader=readerFor(assets);
+  if(!reader)throw Error("assets-unavailable");
+  return Promise.all(ids.map(async id=>({id,resource:await reader.resource(id)})));
+}
 export async function readResourceReference(bucket,id,now=Date.now(),assets=null){
   const reader=readerFor(assets);
   const universal=reader?await reader.resource(id).catch(()=>null):null;

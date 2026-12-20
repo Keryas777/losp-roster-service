@@ -1,4 +1,4 @@
-import {resourceDisplayName} from "./msf-universal-reference.js";
+import {resourceDisplayName,groupUniversalResourceIds} from "./msf-universal-reference.js";
 import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences,resourceIdentification} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
 const state={catalog:[],accounts:[],identifiedPlayers:[],currentSession:null,selected:null,playerRef:null,
@@ -152,7 +152,7 @@ function resourceFor(row){
     normalizeOfficialResource({id:row.id,name:n[lang].name},{language:lang,source:n[lang].source}):null);
   const archive=n.archive?.resource||(n.archive?.name?
     normalizeOfficialResource({id:row.id,name:n.archive.name,...n.archive},{source:n.archive.source}):null);
-  const ref=mergeResourceReferences(row.embedded,state.referenceCatalog.get(row.id),archive,localized("en"),localized("fr"))||{};
+  const ref=mergeResourceReferences(row.embedded,state.referenceCatalog.get(row.id),n.universal?.resource,archive,localized("en"),localized("fr"))||{};
   const cat=resourceCategory(row.id,ref,row.itemType);
   return {...ref,...(ref.category&&ref.category!=="unknown"?{}:cat)};
 }
@@ -231,9 +231,36 @@ async function syncResourceReferences(force=false){
   const ref=state.playerRef,epoch=state.selectionEpoch;if(!ref)return;
   state.archiveController?.abort();
   const controller=new AbortController();state.archiveController=controller;
-  const ids=[...new Set(currentResourceRows().map(r=>r.id))].filter(id=>force||!state.resourceNames.get(id)?.archive);
-  let offset=0,changed=0;
+  const allIds=[...new Set(currentResourceRows().map(r=>r.id))];
   const current=()=>state.archiveController===controller&&state.playerRef===ref&&state.selectionEpoch===epoch;
+  // Read the shared static catalog in partitioned batches before consulting
+  // individual archive records. No player quantities are sent to the catalog.
+  if(!force){
+    const batches=groupUniversalResourceIds(allIds.filter(id=>!state.resourceNames.get(id)?.universal));
+    let cursor=0;
+    async function catalogWorker(){
+      while(current()){
+        const batch=batches[cursor++];if(!batch)return;
+        try{
+          const response=await api("/admin/api/scopely-explorer/resources",{method:"POST",signal:controller.signal,
+            body:JSON.stringify({playerRef:ref,ids:batch,mode:"universal",confirmed:false})});
+          if(!current())return;
+          for(const item of response.items||[]){
+            const names=state.resourceNames.get(item.id)||{};
+            names.universal=item;
+            if(item.resource?.identityBasis==="archived-game-id"&&!names.archive)
+              names.archive={id:item.id,status:"found",resource:item.resource};
+            state.resourceNames.set(item.id,names);
+          }
+          renderResources();
+        }catch(error){if(!current())return;}
+      }
+    }
+    await Promise.all(Array.from({length:3},catalogWorker));
+    if(!current())return;
+  }
+  const ids=allIds.filter(id=>force||!state.resourceNames.get(id)?.archive);
+  let offset=0,changed=0;
   async function worker(){
     while(current()){
       const batch=ids.slice(offset,offset+8);offset+=8;if(!batch.length)return;
