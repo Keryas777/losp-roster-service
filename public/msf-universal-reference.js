@@ -117,11 +117,43 @@ export async function expandResourceRecipe(id,quantity,lookup,{maxVisits=50000}=
     }
     const next=new Set(path);next.add(key);
     for(const c of ref.directCost){
+      if(!ID.test(c?.id||"")||!Number.isSafeInteger(c.quantity)||c.quantity<0)throw Error("Coût invalide");
       const total=n*c.quantity;
-      if(!ID.test(c.id||"")||!Number.isSafeInteger(total)||total<0)throw Error("Coût invalide");
+      if(!Number.isSafeInteger(total))throw Error("Quantité trop grande");
       await visit(c.id,total,next);
     }
   }
   await visit(id,quantity,new Set());
   return {materials:[...totals].map(([id,quantity])=>({id,quantity})),unresolved:[...unresolved],cycles:[...cycles]};
+}
+
+// Expand several requested items together. The same ingredient is accumulated
+// once per actual use. Direct and flat representations are never added together.
+export async function expandResourceRecipes(requirements,lookup,options={}){
+  if(!Array.isArray(requirements)||typeof lookup!=="function")throw Error("Entrée invalide");
+  const roots=new Map(),cache=new Map(),materials=new Map(),unresolved=new Set(),cycles=new Set();
+  for(const row of requirements){
+    if(!ID.test(row?.id||"")||!Number.isSafeInteger(row.quantity)||row.quantity<0)
+      throw Error("Entrée invalide");
+    const total=(roots.get(row.id)||0)+row.quantity;
+    if(!Number.isSafeInteger(total))throw Error("Quantité trop grande");
+    roots.set(row.id,total);
+  }
+  const resolve=id=>{
+    if(!cache.has(id))cache.set(id,Promise.resolve().then(()=>lookup(id)));
+    return cache.get(id);
+  };
+  for(const [id,quantity] of roots){
+    if(!quantity)continue;
+    const result=await expandResourceRecipe(id,quantity,resolve,options);
+    for(const row of result.materials){
+      const total=(materials.get(row.id)||0)+row.quantity;
+      if(!Number.isSafeInteger(total))throw Error("Quantité trop grande");
+      materials.set(row.id,total);
+    }
+    for(const key of result.unresolved)unresolved.add(key);
+    for(const key of result.cycles)cycles.add(key);
+  }
+  return {materials:[...materials].map(([id,quantity])=>({id,quantity})),
+    unresolved:[...unresolved],cycles:[...cycles]};
 }
