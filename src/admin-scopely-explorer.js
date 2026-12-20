@@ -20,7 +20,7 @@ const CONSENT_INDEX_PREFIX="scopely-explorer-consent-index/v1/";
 const CONSENT_MS=30*24*60*60*1000;
 const CAPTAIN_COOKIE="__Host-losp_captain_session",PLANNER_COOKIE="__Host-losp_planner_session";
 const SESSION_ID=/^[A-Za-z0-9_-]{43}$/;
-const MAX_PAGES=2, MAX_PAGE_INDEX=Number.MAX_SAFE_INTEGER-2, DEFAULT_PAGE_SIZE=100, MAX_PAGE_SIZE=100, MAX_BYTES=2_000_000, MAX_BATCH_BYTES=4_000_000;
+const MAX_PAGES=2, MAX_PAGE_INDEX=Number.MAX_SAFE_INTEGER-2, DEFAULT_PAGE_SIZE=100, MAX_PAGE_SIZE=Number.MAX_SAFE_INTEGER, MAX_BYTES=2_000_000, MAX_BATCH_BYTES=4_000_000;
 const PRIVATE_HEADERS={"Cache-Control":"private, no-store, max-age=0",
   "CDN-Cache-Control":"no-store","Surrogate-Control":"no-store",
   "Pragma":"no-cache","X-Robots-Tag":"noindex, nofollow, noarchive",
@@ -97,7 +97,7 @@ const PARAM_RULES={
   quantityFormat:v=>["int","local"].includes(v),
   itemType:v=>["GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"].includes(v),
   since:v=>typeof v==="string"&&v.length<=80&&!/[\u0000-\u001f]/.test(v),
-  page:v=>Number.isSafeInteger(Number(v))&&Number(v)>=1&&Number(v)<=1000,
+  page:v=>Number.isSafeInteger(Number(v))&&Number(v)>=1&&Number(v)<=MAX_PAGE_INDEX,
   perPage:v=>Number.isSafeInteger(Number(v))&&Number(v)>=1&&Number(v)<=MAX_PAGE_SIZE
 };
 const PARAM_OPTIONS={urls:["none","part","full"],
@@ -106,7 +106,7 @@ const PARAM_OPTIONS={urls:["none","part","full"],
   eventInfo:["none","part","full"],objRewards:["none","part","full"],
   eventType:[null,"info","bonus","blitz","episodic","milestone","raid","raidSeason","warSeason","donation","battlePass","strikePass","tower","pickYourPoison"],
   quantityFormat:["int","local"],itemType:[null,"GEAR","ISOITEM","SHARD","RS","COSTUME","CONSUMABLE","ABILITY_MATERIAL"],
-  perPage:[1,25,50,100]};
+  perPage:[1,25,50,100,10000]};
 const DEFAULT_PARAMS={lang:"fr",urls:"full",statsFormat:"object",itemFormat:"object",
   traitFormat:"object",charInfo:"full",pieceInfo:"full",eventInfo:"full",
   objRewards:"full",quantityFormat:"int"};
@@ -207,7 +207,8 @@ async function providerGet(path,token,params={},fetchImpl=fetch,requestSignal=nu
     const httpStatus=response.status;
     if(!response.ok)return {error:httpStatus===429?"rate-limited":httpStatus===401?"expired-oauth":
       httpStatus===403||httpStatus===464?"scope-or-access-denied":httpStatus===472?"response-too-large":
-      httpStatus===404?"not-found":"provider-error",httpStatus};
+      httpStatus===404?"not-found":"provider-error",httpStatus,
+      retryAfterSeconds:response.headers.get("retry-after")};
     if(Number(response.headers.get("content-length")||0)>MAX_BYTES)return {error:"response-too-large",httpStatus};
     const raw=await response.text();
     const rawBytes=new TextEncoder().encode(raw).length;
@@ -633,12 +634,13 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
   const pageLimit=route.paged&&body.pages!=="one"?(body.batchPages||MAX_PAGES):1;
   const envelopes=[],pageSizes=[],seenIds=new Set();let totalRows=0,totalAnnounced=null,
     duplicateIdCount=0,complete=!route.paged,incompleteReason=null,bytes=0,
-    httpStatus=null,redactedPaths=[],asOf=null,technicalReason=null,nextPage=null;
+    httpStatus=null,redactedPaths=[],asOf=null,technicalReason=null,nextPage=null,effectivePageSize=null;
   for(let offset=0;offset<pageLimit;offset++){
     const page=startPage+offset;
     if(page>MAX_PAGE_INDEX){incompleteReason="page-index-limit-reached";nextPage=null;break;}
     const params=validatedParams(route,body.params||{},route.paged?page:null);
     if(!params)return fail(400,"unsupported-or-invalid-parameters");
+    if(route.paged&&offset>0&&effectivePageSize)params.perPage=String(effectivePageSize);
     if(requestSignal?.aborted)return json({status:"cancelled",endpoint:route.id,
       pagesReceived:envelopes.length,totalRows,complete:false,nextPage:page},499);
     active=await revalidateAccount(request,env,grant,Date.now());
@@ -656,7 +658,7 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
     if(received.error){
       if(envelopes.length){technicalReason=received.error;incompleteReason=received.error;nextPage=page;break;}
       return json({status:"error",endpoint:route.id,reason:received.error,
-        httpStatus:received.httpStatus||null,route:resolved.path,params,receivedAt:new Date(now).toISOString(),
+        httpStatus:received.httpStatus||null,retryAfterSeconds:received.retryAfterSeconds??null,route:resolved.path,params,receivedAt:new Date(now).toISOString(),
         pagesReceived:0,totalRows,complete:false,nextPage:page},received.error==="rate-limited"?429:
         received.error==="scope-or-access-denied"?403:502);
     }
@@ -666,6 +668,12 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
     httpStatus=received.httpStatus;bytes+=received.bytes;
     const payload=received.payload,meta=isObject(payload.meta)?payload.meta:{};
     const count=rowCount(payload),receivedAt=new Date().toISOString();
+    if(route.paged&&Number.isSafeInteger(meta.perPage)&&meta.perPage>0){
+      if(offset===0)effectivePageSize=meta.perPage;
+      else if(meta.perPage!==effectivePageSize){
+        incompleteReason="inconsistent-page-size";nextPage=null;break;
+      }
+    }
     totalRows+=count;redactedPaths.push(...received.redactedPaths);
     if(route.paged&&Array.isArray(payload.data))duplicateIdCount+=duplicateIds(payload.data,seenIds);
     pageSizes.push({page:route.paged?page:null,requested:route.paged?Number(params.perPage)||DEFAULT_PAGE_SIZE:null,
@@ -684,8 +692,8 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
       totalAnnounced=announced;
     }
     if(totalAnnounced!==null){
-      if(totalRows===totalAnnounced){complete=true;nextPage=null;break;}
-      if(totalRows>totalAnnounced){incompleteReason="received-more-than-announced-total";nextPage=page+1;break;}
+      if(startPage===1&&totalRows===totalAnnounced||startPage>1&&effectivePageSize&&(page-1)*effectivePageSize+count===totalAnnounced){complete=true;nextPage=null;break;}
+      if(startPage===1&&totalRows>totalAnnounced){incompleteReason="received-more-than-announced-total";nextPage=page+1;break;}
     }
     if(payload.data.length===0){incompleteReason=totalAnnounced===null?
       "provider-total-not-announced-empty-terminator":"announced-total-not-reached";nextPage=null;break;}
@@ -745,11 +753,12 @@ async function plannerCache(env,account,resource,itemType,now){
       redactedFields:redactedPaths};
   }catch{return {status:"unavailable",reason:"cache-read-failed"};}
 }
-async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1,itemType=null){
+async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1,itemType=null,run=null){
   if(!archiveResource)return null;
   const prefix=`roster-batches/v1/player-extras/${sessionHash}/${archiveResource}${itemType?"-type-"+itemType:""}/self/`;
   try{
-    const latest=await bucket.get(prefix+"latest.json");if(!latest)return null;
+    if(run&&!/^[-a-f0-9]{36}$/.test(run))return null;
+    const latest=await bucket.get(prefix+(run?run+"/manifest.json":"latest.json"));if(!latest)return null;
     const manifest=JSON.parse(await latest.text());
     const captured=Date.parse(manifest?.capturedAt||""),expires=Date.parse(manifest?.expiresAt||"");
     if(manifest?.version!==1||manifest.complete!==true||manifest.resource!==archiveResource||
@@ -776,7 +785,7 @@ async function archivedRaw(bucket,sessionHash,archiveResource,now,start=1,itemTy
         endpoint:record.endpoint,payload,redactedFields:redactedPaths});
     }
     return {status:"cached",representation:"original-archive",originalAvailable:true,
-      ...(itemType?{itemType}:{}),endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
+      ...(itemType?{itemType}:{}),runId:manifest.pages[0]?.key?.split("/").at(-2)||null,endpoint:pages[0]?.endpoint||null,retrievedAt:manifest.capturedAt,rowCount:manifest.total??null,
       pageCount:manifest.pages.length,totalAnnounced:manifest.total??null,
       bytes:totalBytes,provenance:"private-r2-player-extras",complete:manifest.complete===true,
       collectionMetrics:manifest.metrics||null,
@@ -890,8 +899,8 @@ async function cachedData(env,account,route,now,start=1,run=null,itemType=null){
     "personal-squads":"personal-squads","personal-events":"personal-events"};
   const locator=sessionLocator(account.key),hash=locator?.hash,sources=[];
   if(locator?.type==="captain"&&hash&&archiveMap[route.id]){
-    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,itemType);
-    if(raw&&!run)sources.push(raw);
+    const raw=await archivedRaw(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,itemType,run);
+    if(raw)sources.push(raw);
     if(!sources.length&&route.id==="personal-inventory"&&!itemType){
       const partial=await partialArchive(env.CAPTAIN_BUCKET,hash,archiveMap[route.id],now,start,run);
       if(partial)sources.push(partial);
@@ -976,7 +985,7 @@ export async function handleScopelyExplorerPage(request,env,fetchImpl=fetch){
     '<p id="player-status" role="status">Aucune donnée Scopely n’est demandée au chargement.</p><div id="player-details"></div></section>'+ 
     '<section><h2>Endpoints GET disponibles</h2><p>Le catalogue inclut les endpoints /player/v1 officiellement documentés. Les routes exigeant une autre identité ou un consentement non vérifiable restent bloquées.</p>'+ 
     '<div class="toolbar"><label for="category-select">Catégorie à explorer</label><select id="category-select"><option value="">Choisir une catégorie</option></select><button id="load-cache" class="secondary" type="button">Consulter les données disponibles</button><button id="collect-selected" type="button">Explorer les endpoints sélectionnés</button><button id="collect-category" class="secondary" type="button">Explorer cette catégorie</button><button id="collect-all" class="secondary" type="button">Explorer toutes les routes accessibles</button><label class="inline"><input id="single-page" type="checkbox">Première page seulement (résultat partiel)</label><label class="inline"><input id="force-refresh" type="checkbox">Forcer une nouvelle récupération</label><button id="cancel-collect" class="danger" type="button" disabled>Annuler la campagne</button></div>'+ 
-    '<button id="clear-results" class="secondary" type="button">Effacer les résultats en mémoire</button><p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
+    '<button id="export-original" class="secondary" type="button">Exporter toutes les réponses originales en JSON privé</button><button id="clear-results" class="secondary" type="button">Effacer les résultats en mémoire</button><p id="campaign-status" role="status">Choisis un compte autorisé, puis coche les endpoints.</p><div id="endpoint-catalog"></div></section>'+ 
     '<section><h2>Ressources de l’inventaire chargé</h2><p>Consulte les lignes originales avec leur provenance. Les noms proviennent du référentiel officiel archivé ou d’une recherche explicite dans le catalogue Scopely. Une quantité inconnue reste inconnue.</p>'+
     '<div class="toolbar"><button id="resource-archive" class="secondary" type="button">Actualiser les références archivées</button><button id="resource-fr" class="secondary" type="button">Compléter les noms en français via Scopely</button><button id="resource-en" class="secondary" type="button">Compléter les noms en anglais via Scopely</button><button id="resource-stop" class="danger" type="button">Arrêter la recherche de noms</button><button id="resource-export" class="secondary" type="button">Exporter les lignes en CSV privé</button></div>'+
     '<div class="search-grid"><label>Identifiant, nom, préfixe ou provenance<input id="resource-query" type="search"></label><label>Quantité exacte<input id="resource-quantity" inputmode="decimal" type="text"></label><label>Catégorie<select id="resource-kind"><option value="">Toutes</option></select></label><label>Sous-catégorie<select id="resource-subkind"><option value="">Toutes</option></select></label></div><p id="resource-origin" class="small-note"></p><p id="resource-status" role="status">Charge d’abord un inventaire.</p><div id="resource-table"></div><div class="toolbar"><button id="resource-prev" class="secondary" type="button">Page précédente</button><button id="resource-next" class="secondary" type="button">Afficher la suite</button></div></section>'+
@@ -1158,3 +1167,4 @@ export async function handleAdminScopelyExplorer(request,env,fetchImpl=fetch,now
   }
   return fail(404,"not-found");
 }
+

@@ -1,3 +1,4 @@
+import {mergeLivePages,mergeArchivePages} from "./scopely-pagination.js";
 import {resourceDisplayName,groupUniversalResourceIds} from "./msf-universal-reference.js";
 import {quantityLabel,resourceCategory,RESOURCE_LABELS,officialResourceImage,normalizeOfficialResource,mergeResourceReferences,resourceIdentification} from "./scopely-resource-types.js";
 const $=selector=>document.querySelector(selector);
@@ -23,7 +24,7 @@ const node=(tag,content=null,parent=null,cls="")=>{
   if(cls)el.className=cls;if(parent)parent.append(el);return el;
 };
 const own=obj=>obj&&typeof obj==="object"&&!Array.isArray(obj);
-const MAX_RESULT_BYTES=16_000_000;
+
 function resultBytes(){
   let bytes=0;
   for(const entry of state.results.values())for(const variant of resultVariants(entry))bytes+=variant.memoryBytes||0;
@@ -45,13 +46,18 @@ function pathKey(path,key){
   if(typeof key==="number")return path+"["+key+"]";
   return /^[A-Za-z_$][\w$]*$/.test(key)?path+"."+key:path+"["+JSON.stringify(key)+"]";
 }
+function contextPreview(parent){
+  if(parent===undefined)return null;
+  if(Array.isArray(parent))return `[Tableau — ${parent.length} éléments]`;
+  try{return JSON.stringify(parent).slice(0,1200);}catch{return null;}
+}
 function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="",maximum=""}={}){
   const query=String(value||"").trim().toLocaleLowerCase("fr");
   const exact=normalizeNumericInput(value),tol=normalizeNumericInput(tolerance)??0;
   const min=normalizeNumericInput(minimum),max=normalizeNumericInput(maximum),matches=[];
   if(mode==="range"&&min===null&&max===null)return {matches,total:0,truncated:false};
   function visit(v,path,key,parent,endpoint,meta,ancestors){
-    if(matches.length>=500)return;
+    
     const keyName=String(key);
     if(mode==="field"&&keyName!=="$"&&keyName.toLocaleLowerCase("fr").includes(query)){
       const isArray=Array.isArray(v),isObj=own(v);
@@ -59,11 +65,11 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
       matches.push({endpoint,category:meta.category||"Autres données autorisées",
         retrievedAt:meta.retrievedAt||null,path,key:keyName,value:displayValue,
         type:isArray?"array":isObj?"object":v===null?"null":typeof v,
-        parentContext:parent===undefined?null:JSON.stringify(parent).slice(0,1200),ancestors:[...ancestors]});
-      if(matches.length>=500)return;
+        parentContext:contextPreview(parent),ancestors:[...ancestors]});
+      
     }
     if(Array.isArray(v)){
-      for(let i=0;i<v.length&&matches.length<500;i++){
+      for(let i=0;i<v.length;i++){
         const item=v[i],itemPath=pathKey(path,i);
         const itemAncestors=item&&typeof item==="object"?[...ancestors,itemPath]:ancestors;
         visit(item,itemPath,String(i),v,endpoint,meta,itemAncestors);
@@ -77,7 +83,7 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
         const childPath=pathKey(path,k);
         const nextAncestors=(child&&typeof child==="object")?[...ancestors,childPath]:ancestors;
         visit(child,childPath,k,v,endpoint,childMeta,nextAncestors);
-        if(matches.length>=500)return;
+        
       }
       return;
     }
@@ -93,7 +99,7 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
     }
     if(found)matches.push({endpoint,category:meta.category||"Autres données autorisées",
       retrievedAt:meta.retrievedAt||null,path,key:String(key),value:v,
-      type:v===null?"null":typeof v,parentContext:parent===undefined?null:JSON.stringify(parent).slice(0,1200),
+      type:v===null?"null":typeof v,parentContext:contextPreview(parent),
       ancestors:[...ancestors]});
   }
   let total=0;
@@ -102,9 +108,9 @@ function searchExplorer(collection,{mode="text",value="",tolerance="1",minimum="
     const before=matches.length;visit(data,"$["+JSON.stringify(endpoint)+"]","$",undefined,
       endpoint,{category:entry.category,retrievedAt:entry.retrievedAt},["$["+JSON.stringify(endpoint)+"]"]);
     total+=matches.length-before;
-    if(matches.length>=500)break;
+    
   }
-  return {matches,total,truncated:matches.length>=500};
+  return {matches,total,truncated:false};
 }
 
 export function explorerLoadErrorMessage(error,phase="request"){
@@ -126,11 +132,12 @@ export function inventoryResourceRows(entries){
       const data=page.payload?.data;if(!Array.isArray(data))continue;
       for(const row of data){
         const item=row?.item,id=typeof item==="string"?item:own(item)?item.id:null;
-        if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,180}$/.test(id))continue;
-        const quantity=Object.hasOwn(row,"quantity")?row.quantity:null;
+        const validId=typeof id==="string"&&/^[A-Za-z0-9_-]{1,180}$/.test(id)?id:"";
+        const hasQuantity=own(row)&&Object.hasOwn(row,"quantity");
+        const quantity=hasQuantity?row.quantity:null;
         const embedded=own(item)?normalizeOfficialResource(item,{source:"inventory-item",
           language:typeof entry.data.params?.lang==="string"&&["fr","en"].includes(entry.data.params.lang)?entry.data.params.lang:null}):null;
-        rows.push({id,quantity,embedded,quantityState:!Object.hasOwn(row,"quantity")?"unexposed":quantity===null?"unknown":quantity===0?"zero":"known",source:source.provenance||entry.source,
+        rows.push({id:validId,original:row,quantity,embedded,quantityState:!hasQuantity?"unexposed":quantity===null?"unknown":quantity===0?"zero":"known",source:source.provenance||entry.source,
           endpoint:page.endpoint||entry.route.path,retrievedAt:page.receivedAt||source.retrievedAt||entry.retrievedAt||null,
           itemType:entry.data.itemType||null});
       }
@@ -197,7 +204,7 @@ function renderResources(){
   const page=rows.slice(state.resourceOffset,state.resourceOffset+100);
   const list=node("div",null,root,"resource-list");
   for(const row of page){
-    const ref=resourceFor(row),names=ref.names||{},display=resourceDisplayName(ref,row.id),name=display.text;
+    const ref=resourceFor(row),names=ref.names||{},display=resourceDisplayName(ref,row.id),name=display.text||"Identifiant inconnu";
     const detail=node("details",null,list,"resource-entry"),summary=node("summary",null,detail,"resource-summary");
     const image=officialResourceImage(ref.image);
     if(image){const img=node("img",null,summary,"resource-image");img.src=image;img.alt="";img.loading="lazy";img.decoding="async";
@@ -251,7 +258,7 @@ async function syncResourceReferences(force=false){
   const ref=state.playerRef,epoch=state.selectionEpoch;if(!ref)return;
   state.archiveController?.abort();
   const controller=new AbortController();state.archiveController=controller;
-  const allIds=[...new Set(currentResourceRows().map(r=>r.id))];
+  const allIds=[...new Set(currentResourceRows().map(r=>r.id).filter(Boolean))];
   const current=()=>state.archiveController===controller&&state.playerRef===ref&&state.selectionEpoch===epoch;
   // Read the shared static catalog in partitioned batches before consulting
   // individual archive records. No player quantities are sent to the catalog.
@@ -366,13 +373,20 @@ async function enrichResources(mode){
   }catch(error){if(current())status.textContent=error.name==="AbortError"?"Recherche arrêtée.":"Recherche interrompue : "+error.message;}
   finally{if(state.resourceController===controller)state.resourceController=null;}
 }
+function exportOriginal(){
+  const data=Object.fromEntries([...state.results].flatMap(([id,entry])=>
+    resultVariants(entry).map((variant,i)=>[id+(i?"-"+i:""),originalView(variant)])));
+  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+  const link=document.createElement("a");link.href=url;link.download="reponses-scopely-privees.json";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function exportResources(){
   const rows=currentResourceRows();if(!rows.length)return;
   const cell=value=>{let s=value===null||value===undefined?"":String(value);
     if(/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const lines=[["id","nom_fr","nom_en","nom_archive","categorie","sous_categorie","illustration","etat_quantite","quantite","provenance","endpoint","date","itemType"]];
+  const lines=[["id","nom_fr","nom_en","nom_archive","categorie","sous_categorie","illustration","etat_quantite","quantite","provenance","endpoint","date","itemType","original_json"]];
   for(const r of rows){const ref=resourceFor(r),n=ref.names||{};
-    lines.push([r.id,n.fr,n.en,n.archived,ref.category,ref.subcategory,ref.image,r.quantityState,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType]);}
+    lines.push([r.id,n.fr,n.en,n.archived,ref.category,ref.subcategory,ref.image,r.quantityState,r.quantity,r.source,r.endpoint,r.retrievedAt,r.itemType,JSON.stringify(r.original)]);}
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.map(row=>row.map(cell).join(";")).join("\r\n")],
     {type:"text/csv;charset=utf-8"}));
   const link=document.createElement("a");link.href=url;link.download="ressources-scopely-privees.csv";link.click();
@@ -425,7 +439,7 @@ function paramValue(section,key){
   const input=section.querySelector(`[data-param="${CSS.escape(key)}"]`);return input?input.value:"";
 }
 function paramsFor(route,section){
-  const params={};for(const key of route.params){if(["page","perPage"].includes(key))continue;
+  const params={};for(const key of route.params){if(key==="page")continue;
     const value=paramValue(section,key);if(value!=="")params[key]=value;}
   return params;
 }
@@ -488,10 +502,9 @@ function renderRoute(route,container){
     const historyWrap=node("label",null,params,"param-field");node("span","historyId (utilise full avec prudence)",historyWrap);
     const history=node("input",null,historyWrap);history.dataset.special="historyId";history.maxLength=128;
   }
-  if(route.paged){const wrap=node("label",null,params,"param-field");node("span","perPage (limite de l’outil: 100 par page; l’OpenAPI n’indique pas de maximum)",wrap);
-    const select=node("select",null,wrap);select.dataset.param="perPage";
-    for(const count of [25,50,100]){const opt=node("option",String(count),select);opt.value=String(count);}
-    select.value="100";}
+  if(route.paged){const wrap=node("label",null,params,"param-field");node("span","perPage (adaptation automatique si la réponse est trop grande)",wrap);
+    const input=node("input",null,wrap);input.type="number";input.min="1";input.step="1";
+    input.dataset.param="perPage";input.value="10000";}
   const result=node("div",null,card,"endpoint-status");result.id="endpoint-status-"+route.id;
 }
 function renderCatalog(){
@@ -641,10 +654,6 @@ function renderEndpointMeta(route,data){
       node("p",`Source ${source.endpoint||route.path}; récupéré ${source.retrievedAt||source.receivedAt||"date inconnue"}; pages ${source.pageCount??source.pages?.length??"inconnues"}; total annoncé ${source.totalAnnounced??"inconnu"}; complétude ${source.complete===true?"confirmée":"non confirmée"}.`,details);
       node("p",`Provenance ${source.provenance||"cache personnel"} · ${source.rowCount??"—"} lignes · ${source.bytes??"—"} octets chargés.`,details,"small-note");
       if(source.completeness==="partial")node("p",`Archive partielle · ${source.pageCount} pages disponibles / ${source.expectedPages??"?"} attendues · ${source.percentage?.toFixed(1)??"?"} % · ${source.completenessReason}`,details,"unavailable");
-      if(source.nextArchivePage){
-        const more=node("button",`Charger les pages R2 suivantes (à partir de ${source.nextArchivePage})`,details,"secondary");
-        more.addEventListener("click",()=>runRoutes([route],"cache",true));
-      }
       if(source.originalAvailable===false)node("p","La vue originale est indisponible pour cette source.",details,"unavailable");}
   }
   if(data.refreshPolicy)node("p",data.refreshPolicy,details,"small-note");
@@ -679,22 +688,25 @@ async function runRoutes(routes,source,continueArchive=false){
         done++;continue;
       }
       const key=routeQueryKey(route,fields.params,fields.targetId,fields.allianceHistoryMode,fields.historyId)+($("#single-page").checked?"|one":"|all");
-      const prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
-      const archiveRun=continueArchive?prior?.data?.sources?.find(item=>item.nextArchivePage)?.runId:null;
-      const archivePage=continueArchive&&source==="cache"?
+      let prior=resultVariants(state.results.get(route.id)).find(item=>item.queryKey===key);
+      let archiveRun=continueArchive?prior?.data?.sources?.find(item=>item.nextArchivePage)?.runId:null;
+      let archivePage=continueArchive&&source==="cache"?
         prior?.data?.sources?.find(item=>item.nextArchivePage)?.nextArchivePage||1:1;
       if(source==="live"&&!force&&prior?.data?.complete===true){
         done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label} déjà complet; requête ignorée.`;continue;
       }
-      const startPage=source==="live"&&!force&&Number.isSafeInteger(prior?.data?.nextPage)?prior.data.nextPage:1;
+      let startPage=source==="live"&&!force&&Number.isSafeInteger(prior?.data?.nextPage)?prior.data.nextPage:1;
       const status=$("#endpoint-status-"+route.id);if(status)status.textContent=source==="cache"?"Lecture du cache…":startPage>1?`Reprise à la page ${startPage}…`:"Requête GET explicite…";
+      let retries=0,restarts=0,pageSize=Number(startPage>1?prior?.data?.pages?.[0]?.payload?.meta?.perPage:fields.params?.perPage)||10000;
+      let firstBatch=true;
+      while(isCurrent()){
       try{
         let data;
         if(source==="cache"){
           data=await api(`/admin/api/scopely-explorer/cache?playerRef=${encodeURIComponent(playerRef)}&endpoint=${encodeURIComponent(route.id)}&archivePage=${archivePage}${route.id==="personal-inventory"&&fields.params.itemType?"&inventoryType="+encodeURIComponent(fields.params.itemType):""}${archiveRun?"&archiveRun="+encodeURIComponent(archiveRun):""}`,{signal:campaign.controller.signal});
         }else{
           data=await api("/admin/api/scopely-explorer/read",{method:"POST",signal:campaign.controller.signal,
-            body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:fields.params,
+            body:JSON.stringify({playerRef,endpoint:route.id,confirmed:true,params:route.paged?{...fields.params,perPage:pageSize}:fields.params,
               pages:$("#single-page").checked?"one":"all",batchPages:2,...(startPage>1?{startPage}:{}),
               ...(fields.targetId?{targetId:fields.targetId}:{}),
               ...(fields.allianceHistoryMode?{allianceHistoryMode:fields.allianceHistoryMode}:{}),
@@ -708,49 +720,59 @@ async function runRoutes(routes,source,continueArchive=false){
           break;
         }
         let merged=data;
-        if(source==="cache"&&continueArchive&&archivePage>1&&prior?.data?.sources&&data.sources){
-          const previous=prior.data.sources;
-          merged={...data,sources:data.sources.map(current=>{
-            const old=previous.find(item=>item.provenance===current.provenance&&item.representation===current.representation&&item.runId===current.runId);
-            return old&&Array.isArray(old.pages)&&Array.isArray(current.pages)?
-              {...current,pages:[...old.pages,...current.pages],bytes:(old.bytes||0)+(current.bytes||0)}:current;
-          })};
+        if(source==="cache"&&data.sources)merged=mergeArchivePages(archivePage>1?prior?.data:null,data);
+        if(source==="live"&&route.paged&&!(firstBatch&&$("#single-page").checked)){
+          try{merged=mergeLivePages(startPage>1?prior?.data:null,data,startPage);}
+          catch(error){
+            if(error.message==="snapshot-changed"&&restarts++<2){
+              startPage=1;prior=null;firstBatch=true;retries=0;
+              if(status)status.textContent="Données modifiées, reprise depuis la première page.";
+              continue;
+            }
+            throw error;
+          }
+          const effective=merged.pages?.[0]?.payload?.meta?.perPage;
+          if(Number.isSafeInteger(effective)&&effective>0)pageSize=effective;
         }
-        if(source==="live"&&prior&&startPage>1&&Array.isArray(prior.data.pages)&&Array.isArray(data.pages)){
-          const pages=[...prior.data.pages,...data.pages].sort((x,y)=>(x.page||0)-(y.page||0));
-          const rowCount=prior.data.rowCount+data.rowCount;
-          const totalAnnounced=data.totalAnnounced!==null&&data.totalAnnounced!==undefined?
-            data.totalAnnounced:(prior.data.totalAnnounced??null);
-          const complete=Number.isSafeInteger(totalAnnounced)&&rowCount===totalAnnounced||
-            data.complete===true&&startPage===1;
-          merged={...prior.data,...data,pages,rowCount,pageCount:pages.length,bytes:(prior.data.bytes||0)+(data.bytes||0),
-            pageSizes:[...(prior.data.pageSizes||[]),...(data.pageSizes||[])],
-            duplicateIdCount:(prior.data.duplicateIdCount||0)+(data.duplicateIdCount||0),
-            totalAnnounced,complete,completeness:complete?"confirmed":"unconfirmed",
-            completenessReason:complete?"announced-total-confirmed-across-batches":data.completenessReason,
-            normalized:Array.isArray(prior.data.normalized)&&Array.isArray(data.normalized)?
-              [...prior.data.normalized,...data.normalized]:(data.normalized??prior.data.normalized),
-            normalizationStatus:data.normalizationStatus||prior.data.normalizationStatus,
-            nextPage:complete?undefined:data.nextPage,retrievedAt:data.retrievedAt||prior.data.retrievedAt};
-        }
-        const memoryBytes=new TextEncoder().encode(JSON.stringify(merged)).length;
-        if(resultBytes()-(prior?.memoryBytes||0)+memoryBytes>MAX_RESULT_BYTES){
-          if(status)status.textContent="Limite mémoire de 16 Mo atteinte. Efface les résultats en mémoire pour poursuivre.";
-          $("#campaign-status").textContent="Campagne arrêtée à la limite mémoire. Les résultats précédents restent disponibles.";
-          break;
-        }
+        const memoryBytes=merged.bytes||0;
         const entry={data:merged,route,source,memoryBytes,retrievedAt:merged.retrievedAt||merged.receivedAt||null,
           category:route.category,queryKey:key,searchData:source==="cache"?merged.sources||[]:merged};
         const variants=resultVariants(state.results.get(route.id)).filter(item=>item.queryKey!==key);
         variants.push(entry);entry.variants=variants;state.results.set(route.id,entry);renderEndpointMeta(route,merged);
-        if(route.id==="personal-inventory"){renderResources();if(!state.archiveController)void syncResourceReferences();}
-        if(merged.nextPage&&status)status.textContent=`Lot terminé à la page ${merged.pages?.[merged.pages.length-1]?.page??startPage}; reprendre pour continuer à la page ${merged.nextPage}.`;
+        prior=entry;firstBatch=false;retries=0;
+        const received=source==="cache"?(merged.sources||[]).reduce((n,s)=>n+(s.pages||[]).reduce((a,p)=>a+(Array.isArray(p.payload?.data)?p.payload.data.length:1),0),0):merged.rowCount;
+        const total=source==="cache"?(merged.sources||[]).find(s=>s.totalAnnounced!=null)?.totalAnnounced:merged.totalAnnounced;
+        if(status)node("p",`${route.label} : ${(received??0).toLocaleString("fr-FR")}${total!=null?" / "+total.toLocaleString("fr-FR"):""} lignes${total>0?" — "+Math.min(100,Math.floor(100*received/total))+" %":""} · ${merged.complete?"complet":merged.nextPage||(merged.sources||[]).some(s=>s.nextArchivePage)?"collecte en cours":"complétude non confirmée"}`,status,"collection-progress");
+        if(route.id==="personal-inventory")renderResources();
+        if(source==="live"&&!$("#single-page").checked&&merged.nextPage){
+          startPage=merged.nextPage;continue;
+        }
+        if(source==="cache"){
+          const next=(merged.sources||[]).find(item=>item.nextArchivePage);
+          if(next){archivePage=next.nextArchivePage;archiveRun=next.runId||null;continue;}
+        }
+        break;
       }catch(error){
         if(!isCurrent())break;
         if(error.status===403&&["player-consent-revoked-or-expired","player-consent-or-session-unavailable","session-unavailable","scope-insufficient"].includes(error.body?.reason)){
           clearResults();state.liveAccess=false;state.playerRef=null;
           $("#campaign-status").textContent="Autorisation révoquée ou session expirée. Toutes les réponses de cette session ont été effacées.";
           break;
+        }
+        if(source==="live"&&[400,422,472].includes(error.body?.httpStatus)&&pageSize>1){
+          startPage=1;prior=null;firstBatch=true;
+          pageSize=Math.max(1,Math.floor(pageSize/2));continue;
+        }
+        if(source==="live"&&(error.body?.reason==="response-too-large"||error.body?.reason==="invalid-provider-json"&&error.body?.httpStatus===472)&&pageSize>1){
+          startPage=1;prior=null;firstBatch=true;pageSize=Math.max(1,Math.floor(pageSize/2));continue;
+        }
+        if(source==="live"&&(error.status===429||["provider-timeout","provider-unavailable"].includes(error.body?.reason))&&
+          error.body?.reason!=="offers-refresh-window-active"&&retries<3){
+          const header=error.body?.retryAfterSeconds;
+          const seconds=header&&/^\d+$/.test(header)?Number(header):header?Math.max(0,(Date.parse(header)-Date.now())/1000):NaN;
+          const delay=Number.isFinite(seconds)?seconds*1000:Math.min(8000,1000*2**retries);
+          retries++;if(status)status.textContent=`Nouvelle tentative dans ${Math.ceil(delay/1000)} s.`;
+          try{await resourceWait(delay,campaign.controller.signal);}catch(waitError){if(campaign.controller.signal.aborted)break;throw waitError;}continue;
         }
         if(error.status===429){if(status)status.textContent=error.body?.reason==="offers-refresh-window-active"?
             `Offres conservées jusqu’au ${error.body.nextAllowedAt||"rafraîchissement Scopely"}; aucune requête répétée.`:
@@ -761,13 +783,15 @@ async function runRoutes(routes,source,continueArchive=false){
           node("p",`Indisponible : ${body.reason||error.message}${error.status?" (HTTP "+error.status+")":""}`,status);
           if(body.route||body.params)node("p",`Route: ${body.route||route.path}; paramètres: ${JSON.stringify(body.params||fields.params||{})}; récupéré: ${body.receivedAt||"inconnue"}.`,status);
           if(body.message)node("p",body.message,status);}
+        break;
+      }
       }
       if(!isCurrent())break;
       done++;$("#campaign-status").textContent=`${done}/${eligible.length} — ${route.label}; progression de la campagne.`;
     }
     if(state.campaign===campaign&&state.playerRef===playerRef&&state.selectionEpoch===selectionEpoch){
       if(campaign.controller.signal.aborted)$("#campaign-status").textContent="Campagne annulée. Les réponses déjà chargées restent affichées jusqu’au changement de compte.";
-      else if(done>=eligible.length)$("#campaign-status").textContent=`Lot terminé : ${done}/${eligible.length} endpoints traités; relance la collecte pour poursuivre les routes incomplètes.`;
+      else if(done>=eligible.length)$("#campaign-status").textContent=`Campagne terminée : ${done}/${eligible.length} routes examinées. Vérifie la complétude de chaque route.`;
     }
   }finally{
     if(state.campaign===campaign){$("#cancel-collect").disabled=true;state.controller=null;state.campaign=null;renderGlobal();renderResources();if(!state.archiveController)void syncResourceReferences();}
@@ -870,14 +894,21 @@ function showSearch(){
   const found=searchExplorer(collection,{mode,value,tolerance:$("#search-tolerance").value,
     minimum:$("#search-min").value,maximum:$("#search-max").value});
   const root=$("#search-results");root.replaceChildren();
-  for(const match of found.matches){const item=node("li",null,root,"search-hit");
+  let offset=0;
+  function drawMatches(){
+  root.replaceChildren();
+  for(const match of found.matches.slice(offset,offset+100)){const item=node("li",null,root,"search-hit");
     node("strong",match.endpoint+" · "+match.category,item);node("p","Chemin JSON : "+match.path,item,"json-path");
     node("p",`Champ ${match.key}; type ${match.type}; valeur ${searchValueText(match.value,match.type)}`,item);
     if(match.retrievedAt)node("p","Récupéré : "+match.retrievedAt,item);
     if(match.parentContext)node("details",null,item).append(node("summary","Contexte parent"),node("code",match.parentContext));
     const button=node("button","Ouvrir dans l’arborescence JSON",item,"secondary");
     button.addEventListener("click",()=>openSearchPath(match));}
-  $("#search-status").textContent=`${found.matches.length} correspondances affichées${found.truncated?" (affichage limité à 500)":""}. Une valeur numérique identique reste une piste à vérifier.`;
+  $("#search-status").textContent=`${found.total} correspondances · ${found.total?offset+1:0}–${Math.min(offset+100,found.total)} affichées. Recherche sur toutes les données chargées.`;
+  if(offset>0){const prev=node("button","Précédentes",null,"secondary");root.append(prev);prev.onclick=()=>{offset-=100;drawMatches();};}
+  if(offset+100<found.total){const next=node("button","Suivantes",null,"secondary");root.append(next);next.onclick=()=>{offset+=100;drawMatches();};}
+  }
+  drawMatches();
 }
 function openSearchPath(match){
   $("[data-view='original']")?.click();const root=$("#global-view");const entry=[...root.querySelectorAll("details[data-json-path]")].find(el=>el.dataset.jsonPath===match.ancestors[0]);
@@ -899,6 +930,7 @@ function bind(){
   $("#resource-archive")?.addEventListener("click",()=>syncResourceReferences(true));
   $("#resource-stop")?.addEventListener("click",()=>{state.resourceController?.abort();state.archiveController?.abort();state.archiveController=null;renderResources();});
   $("#resource-export")?.addEventListener("click",exportResources);
+  $("#export-original")?.addEventListener("click",exportOriginal);
   for(const id of ["resource-query","resource-quantity","resource-kind","resource-subkind"])$("#"+id)?.addEventListener("input",()=>{
     state.resourceOffset=0;renderResources();});
   $("#resource-next")?.addEventListener("click",()=>{state.resourceOffset+=100;renderResources();});
@@ -922,3 +954,4 @@ async function init(){
   window.addEventListener("pagehide",()=>{state.controller?.abort();state.resourceController?.abort();state.archiveController?.abort();state.resourceNames.clear();state.results.clear();clearInterval(state.pollTimer);});
 }
 if(typeof document!=="undefined"&&$("#endpoint-catalog"))init();
+

@@ -1,3 +1,4 @@
+import {mergeLivePages} from "../public/scopely-pagination.js";
 import {resourceBusyRetryDelay} from "../public/admin-scopely-explorer.js";
 import {handleAdmin} from "../src/admin-routes.js";
 import test from "node:test";
@@ -455,17 +456,18 @@ test("R2 personal inventory returns original pages progressively without OAuth o
   const now=Date.now(),capturedAt=new Date(now-1000).toISOString();
   const expiresAt=new Date(now+86400000).toISOString();
   const prefix="roster-batches/v1/player-extras/"+account.hash+"/personal-inventory/self/";
-  const pages=[];
+  const pages=[],run="12345678-1234-1234-1234-123456789abc";
   for(let page=1;page<=3;page++){
-    const key=prefix+"run/page-"+page+".json";pages.push({key,page,count:1});
+    const key=prefix+run+"/page-"+page+".json";pages.push({key,page,count:1});
     fixture.objects.set(key,JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",capturedAt,
       endpoint:"/player/v1/inventory",httpStatus:200,providerResponse:{
         data:[{id:"SC",quantity:1234567,unknown:null,accessToken:"secret"}],meta:{page}}}));
   }
-  fixture.objects.set(prefix+"latest.json",JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
-    mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:3,pages}));
+  const manifest=JSON.stringify({version:1,resource:"personal-inventory",scope:"m3p.f.pr.inv",
+    mode:"oauth-personal",complete:true,capturedAt,expiresAt,total:3,pages});
+  fixture.objects.set(prefix+"latest.json",manifest);fixture.objects.set(prefix+run+"/manifest.json",manifest);
   const read=async page=>handleAdminScopelyExplorer(fixture.request(
-    "/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+account.playerRef+"&archivePage="+page),
+    "/admin/api/scopely-explorer/cache?endpoint=personal-inventory&playerRef="+account.playerRef+"&archivePage="+page+(page>1?"&archiveRun="+run:"")),
     fixture.env,fixture.fetchImpl);
   const first=await (await read(1)).json(),second=await (await read(3)).json();
   assert.equal(first.sources[0].nextArchivePage,3);
@@ -618,4 +620,28 @@ test("resource reference retries are bounded and apply only to lock contention",
   assert.equal(resourceBusyRetryDelay(3,119000),1000);
   assert.equal(resourceBusyRetryDelay(1,120000),null);
   assert.equal(resourceBusyRetryDelay(-1,0),null);
+});
+
+
+test("live inventory follows provider-clamped pages to the announced total",async()=>{
+  const f=await authFixture(),account=f.addConsent();let calls=[];
+  const fetchImpl=async url=>{
+    if(String(url)===`https://${f.domain}/cdn-cgi/access/certs`)return Response.json({keys:[f.jwk]});
+    const u=new URL(url),page=Number(u.searchParams.get("page")),size=Number(u.searchParams.get("perPage"));
+    calls.push({page,size});
+    const count=Math.max(0,Math.min(100,1424-(page-1)*100));
+    return Response.json({data:Array.from({length:count},(_,i)=>({item:"ITEM_"+((page-1)*100+i),quantity:i})),
+      meta:{page,perPage:100,perTotal:1424,asOf:"snapshot"}});
+  };
+  let result=null,next=1;
+  while(next){
+    const response=await handleAdminScopelyExplorer(f.request("/admin/api/scopely-explorer/read",{
+      playerRef:account.playerRef,endpoint:"personal-inventory",confirmed:true,params:{perPage:10000},
+      batchPages:2,...(next>1?{startPage:next}:{})},"POST"),f.env,fetchImpl);
+    assert.equal(response.status,200);
+    result=mergeLivePages(result,await response.json(),next);next=result.nextPage;
+  }
+  assert.equal(result.complete,true);assert.equal(result.rowCount,1424);
+  assert.equal(result.distinctIdCount,1424);assert.equal(calls.length,15);
+  assert.equal(calls[0].size,10000);assert.equal(calls[1].size,100);
 });
