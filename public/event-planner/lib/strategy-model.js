@@ -275,7 +275,7 @@ export function missingStrategicPrerequisiteLevers(analyses,getCost){
 }
 
 export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
-  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true,strategicFor=()=>null,strategicPolicy=null}={}){
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true,strategicFor=()=>null,strategicPolicy=null,assumedStockIds=new Set()}={}){
   const originalStock=stockFor;
   stockFor=(id,kind)=>{
     const value=originalStock(id,kind),budget=finiteInt(budgets[id]);
@@ -325,6 +325,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
       stock[item.resource]=value&&Number.isSafeInteger(value.quantity)&&value.quantity>=0?value.quantity:null;
     }
   }
+  for(const id of assumedStockIds)relevantResourceMeta[id]={...(relevantResourceMeta[id]||{}),stockUnconfirmed:true};
   const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
     strategicPolicy,maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
   // Unknown stock is explored separately, using a search ceiling only. It never
@@ -338,7 +339,10 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
       return {quantity:budget===null?ceiling:Math.min(ceiling,budget)};
     };
     const conditional=buildStrategicOptimization({analyses:included,targets,now,getCost,
-      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,strategicFor,strategicPolicy,budgets:{},includeConditional:false});
+      stockFor:conditionalStock,resourceFor,resourceMeta,criterion,priorityEventId,strategicFor,strategicPolicy,budgets:{},
+      assumedStockIds:new Set([...optionResourceIds,...candidates.flatMap(c=>(c.costVariants||[])
+        .flatMap(v=>v.costs.map(item=>item.resource))),...included.flatMap(a=>(a.uncappedResources||[])
+        .map(row=>resourceFor(row.resource)?.itemId).filter(Boolean))].filter(id=>!stockFor(id))),includeConditional:false});
     result.conditionalStrategies=(conditional.strategies||[]).filter(strategy=>
       strategy.costs.some(item=>!stockFor(item.resource))).map(strategy=>({...strategy,
         missingStocks:strategy.costs.filter(item=>!stockFor(item.resource)).map(item=>({...item}))}));

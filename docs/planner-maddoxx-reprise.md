@@ -161,3 +161,21 @@ La vérification physique reste à effectuer sur les recommandations et les rais
 La PR #288, fusionnée au SHA `db957ec3d3ec9ec31f4b7822d4f2e954227494b3`, écarte les dates de rework issues d’observations automatiques non confirmées. Les 152 tests ciblés réussissent. Les [tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50635563870) et les [navigateurs mobiles](https://github.com/Keryas777/losp-roster-service/actions/runs/50635563866) réussissent. La suite générale donne 1 183 réussites sur 1 188, avec les cinq échecs historiques déjà reproduits sur le parent.
 
 La [publication contrôlée #67](https://github.com/Keryas777/losp-roster-service/actions/runs/50636204560) réussit. Cloudflare confirme la version `b6e28dc0-1906-4ab7-8c16-0b958c14e9b8` à 100 %, déploiement `a7d8d048-76a5-4e6a-8500-256c30bf5ea1`. Le bundle actif correspond au SHA-256 indiqué ci-dessus. Wrangler confirme 154 fichiers d’assets examinés et aucun transfert supplémentaire nécessaire.
+
+## Reprise après validation physique du 20 décembre
+
+Décret de Fatalis atteint 1 077 500 points, avec 10 500 points de connexions estimées et un déficit de 12 000 pour le palier 62. Le code de la V350 figeait la sélection avant la réception des coûts et ne la recalculait pas après leur réception. La recherche bornée traitait les améliorations avant les dépenses et pouvait épuiser ses limites avant de les examiner. Les stocks inconnus restent distincts des stocks insuffisants.
+
+La découverte demande les coûts disponibles de tous les leviers pertinents, par lots de dix avec trois requêtes simultanées au maximum. Les résultats actualisent automatiquement la sélection. Les combinaisons restent bornées et les actions indépendantes sont évaluées séparément. Les stocks inconnus sont réservés aux projections conditionnelles et ne produisent aucun bonus économique confirmé. Une actualisation explicite permet de réessayer les lectures en échec. Aucun accès OAuth ou R2 historique modifié.
+
+Les tests couvrent 875 candidats, l’ordre inverse du roster, les 600 noyaux, les stocks inconnus, les budgets, les préférences et la mutualisation. Le scénario mobile anonymisé vérifie la projection conditionnelle affichée dans le plan solo et le plan global. Les données physiques du compte ne sont pas incluses dans les tests. La qualification navigateur et le déploiement restent à consigner après leur exécution.
+
+### Qualification de la reprise conditionnelle
+
+Les tests navigateur Chromium et WebKit ont réussi sur les scénarios représentatifs. Les captures complètes et du premier écran sont disponibles dans les artefacts du workflow mobile. La revue des captures a également révélé un ancien palier cible conservé dans la synthèse après changement de contexte. Une cible déjà dépassée est maintenant remplacée par le prochain palier avant affichage.
+
+À 390 × 844, navigation et pied de page compris, la fiche Décret mesure 960–964 px, le plan solo 1 134–1 140 px, Briseur 844 px et le plan global 1 176–1 183 px. La navigation occupe 61–62 px. Les quatre dimensions testées ne présentent aucun débordement horizontal et les contrôles mesurés atteignent au moins 44 px.
+
+Le scénario de 12 000 points affiche une projection conditionnelle de 600 noyaux lorsque le stock est inconnu. Un scénario distinct affiche Bastion et la justification stratégique de raid. Les captures utilisent des données anonymisées et ne prouvent pas la disponibilité réelle des ressources du compte.
+
+La saisie des limites de ressources conserve son brouillon pendant les mises à jour asynchrones. Les préférences précédentes restent disponibles. La suite générale donne 1 205 réussites sur 1 210, avec les cinq échecs historiques de collecte différentielle reproduits sur le parent. La publication contrôlée et la vérification du Worker restent à effectuer.
