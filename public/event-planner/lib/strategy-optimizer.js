@@ -2,7 +2,8 @@ import { resourcePressure, strategicEconomicScore } from "./strategic-relevance.
 const DEFAULT_EXACT_COMBINATIONS = 5_000;
 const DEFAULT_MAX_STATES = 256;
 const DEFAULT_MAX_NODES = 80_000;
-const MAX_OPTIONS = 320;
+// Candidate reduction happens upstream after individual evaluation.
+const MAX_OPTIONS = 2000;
 const MAX_USES = 1_000_000_000_000;
 
 const safeQty = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -185,16 +186,16 @@ function rankState(a,b,{criterion,priorityEventId,strategicPolicy},events,target
     else if(!order)order=cmp(sb.tiers,sa.tiers)||cmp(sb.eventsWithTiers,sa.eventsWithTiers);
   }
   if(order)return order;
-  if(["steps","feasible"].includes(criterion)){
-    const count=state=>criterion==="feasible"?[...state.selectedUpgrades].length:[...state.choices.values()].reduce((sum,n)=>sum+n,0);
-    order=cmp(count(a),count(b));if(order)return order;
-  }
   // With incomplete targets, preserve progress that can lead to the next tier.
   if(sa.targetsReached<events.length||sb.targetsReached<events.length){
     for(const event of events){
       order=cmp(b.effectivePoints[event.id]||0,a.effectivePoints[event.id]||0);
       if(order)return order;
     }
+  }
+  if(["steps","feasible"].includes(criterion)){
+    const count=state=>criterion==="feasible"?[...state.selectedUpgrades].length:[...state.choices.values()].filter(n=>n>0).length;
+    order=cmp(count(a),count(b));if(order)return order;
   }
   // A common reference cancels in pairwise comparisons. Free plans are separate.
   if(strategicPolicy){
@@ -427,10 +428,23 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
     if(missingStock){skipped.unknownStock++;continue;}
     normalizedOptions.push(option);
   }
-  normalizedOptions.sort((a,b)=>{
-    const rank=option=>option.kind==="upgrade"?(option.requires.length||option.requiresAny.length?1:0):2;
-    return rank(a)-rank(b)||a.id.localeCompare(b.id);
-  });
+  // Score free actions and resource spends before upgrades. Dependent actions
+  // follow their prerequisites regardless of roster or API response order.
+  const ordered=[],remaining=new Map(normalizedOptions.map(option=>[option.id,option]));
+  const readyRank=option=>option.kind==="action"&&!option.requires.length&&!option.requiresAny.length&&
+    !option.gainRows.some(row=>row.requiresAny.length)?0:option.kind==="spend"?1:option.kind==="upgrade"?2:3;
+  while(remaining.size){
+    const ready=[...remaining.values()].filter(option=>
+      !option.requires.some(id=>remaining.has(id))&&
+      (!option.requiresAny.length||option.requiresAny.some(group=>group.every(id=>!remaining.has(id)))))
+      .sort((a,b)=>readyRank(a)-readyRank(b)||a.id.localeCompare(b.id));
+    if(!ready.length)break;
+    // Re-evaluate readiness after each option to keep gated actions behind
+    // all upgrades, even when the latter were already ready in this pass.
+    const option=ready[0];ordered.push(option);remaining.delete(option.id);
+  }
+  normalizedOptions.splice(0,normalizedOptions.length,...ordered);
+  skipped.invalid+=remaining.size;
   const possible=normalizedOptions.reduce((product,option)=>{
     const factor=option.maxUses+1;
     return product>exactCombinations/factor?exactCombinations+1:product*factor;
@@ -444,6 +458,18 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
     ...(Object.hasOwn(knownStock,id)?{availableQuantity:knownStock[id]}:{})}]));
   const initial={points:{},effectivePoints:{},spent:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
   const eventById=new Map(validEvents.map(event=>[event.id,event]));
+  // Evaluate every standalone option even when the combination search is
+  // bounded. In particular a spend or a late roster entry must not disappear
+  // because earlier combinations exhausted the node budget.
+  const individualStates=[];
+  for(const option of normalizedOptions){
+    if(option.requires.length||option.requiresAny.length)continue;
+    for(const uses of boundedQuantities(option,initial,validEvents,selectedTargets,initial.selectedUpgrades)){
+      if(!uses)continue;
+      const next=applyChoice(initial,option,uses,initial.selectedUpgrades,knownStock,eventById,targetGoals);
+      if(next)individualStates.push(next);
+    }
+  }
   let states=[initial],nodes=0,truncated=false;
   for(const option of normalizedOptions){
     const expanded=[];
@@ -469,7 +495,7 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
       truncated=true;
     }
   }
-  const strategies=evaluateStrategies(states,validEvents,selectedTargets,{criterion,priorityEventId,strategicPolicy,maxAlternatives},resourceMeta,{mode,options:normalizedOptions});
+  const strategies=evaluateStrategies([...states,...individualStates],validEvents,selectedTargets,{criterion,priorityEventId,strategicPolicy,maxAlternatives},resourceMeta,{mode,options:normalizedOptions});
   return {status:strategies.length?"available":"no-feasible-options",searchMode:mode,
     searchComplete:mode==="exhaustive"&&!truncated,nodes,optionsConsidered:normalizedOptions.length,
     targets:selectedTargets,skipped,strategies};
