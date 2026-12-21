@@ -537,6 +537,16 @@ try{
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources nécessaires",{exact:true}).click();
   await panel.locator(".planner-cost-preview").filter({hasText:"1 · Composant d’équipement"}).waitFor();
+  const expanded=await panel.evaluate(root=>({
+    width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
+    contentHeight:Math.ceil(root.getBoundingClientRect().height),
+    expandedDetails:[...root.querySelectorAll("details[open]")].map(d=>({
+      title:d.querySelector("summary")?.textContent,height:Math.ceil(d.getBoundingClientRect().height)}))
+  }));
+  assert.ok(expanded.documentWidth<=expanded.width+1);
+  assert.ok(expanded.expandedDetails.some(d=>d.title==="Ressources nécessaires"));
+  measurements.push({name:"plan-global-ressources-depliees",...expanded});
+  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-ressources-depliees.png`),fullPage:true});
   // Finish the detail requests before changing the simulated account or
   // navigating. WebKit reports canceled in-flight fetches as CORS errors.
   await page.waitForLoadState("networkidle");
@@ -630,6 +640,10 @@ try{
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view").waitFor({state:"visible"});
   assert.deepEqual(runtimeErrors,[]);
+  if(captureScreenshots){
+    const {writeFile}=await import("node:fs/promises");
+    await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
+  }
   console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
 }finally{
