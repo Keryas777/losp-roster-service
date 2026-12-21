@@ -1723,9 +1723,10 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
     if(!Object.hasOwn(targetStore,id)||targetStore[id]!=="off"&&!tiers.some(t=>String(t.tier)===String(targetStore[id])))
       targetStore[id]=tiers.length?String(tiers[0].tier):"off";
   }
-  strategySettings(panel,individual,supported,targetStore);
+  const settingsHost=individual?panel:el("div","planner-global-settings");
+  strategySettings(settingsHost,individual,supported,targetStore);
   const selectedRows=supported.filter(row=>targetStore[String(row.analysis.event.id)]!=="off");
-  if(!selectedRows.length){panel.append(el("p","muted","Aucun palier restant sélectionné."));parent.append(panel);return;}
+  if(!selectedRows.length){panel.append(el("p","muted","Aucun palier restant sélectionné."));if(!individual)panel.append(settingsHost);parent.append(panel);return;}
   const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),Number(targetStore[String(row.analysis.event.id)])]));
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
   const stockFor=(id,kind)=>upgradeStockValue(id,kind);
@@ -1824,6 +1825,7 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
       if(result.searchMode==="bounded")details.append(el("p","row-detail","Les combinaisons explorées sont limitées. Une meilleure solution peut exister."));
       if(result.unknown?.cost||result.unknown?.prerequisite)details.append(el("p","row-detail","Certains coûts ou prérequis restent indisponibles."));
     });
+  if(!individual)panel.append(settingsHost);
   parent.append(panel);
 }
 function renderSolo(){
