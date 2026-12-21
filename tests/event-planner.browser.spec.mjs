@@ -408,6 +408,21 @@ try{
   await page.locator("#selected-event .planner-summary").waitFor();
   assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
   await measure("classique");
+  for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    const layout=await page.locator("#selected-event .planner-detail-actions").evaluate(bar=>{
+      const buttons=[...bar.querySelectorAll("button")];
+      return {sizes:buttons.map(b=>[b.getBoundingClientRect().width,b.getBoundingClientRect().height]),
+        clipped:buttons.some(b=>b.scrollWidth>b.clientWidth+1),scroll:document.documentElement.scrollWidth,
+        progress:document.querySelector("#selected-event .progress-track")?.getBoundingClientRect().height};
+    });
+    assert.equal(layout.sizes.length,3);
+    assert.ok(layout.sizes.every(([w,h])=>Math.abs(w-layout.sizes[0][0])<1&&Math.abs(h-layout.sizes[0][1])<1));
+    assert.equal(layout.clipped,false);assert.ok(layout.scroll<=width+1);
+    if(layout.progress)assert.ok(layout.progress>=10);
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator('a').filter({hasText:"Révoquer l’autorisation"}).count(),0);
   await page.getByRole("button",{name:"Planifier"}).click();
   await page.locator("#solo-view .strategic-optimizer").waitFor();
   assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
@@ -503,8 +518,13 @@ try{
   }
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await navigate(base);
   await page.locator(".skipped-wrap summary").click();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await page.locator('#skipped-list button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Planifier"}).isDisabled(),true);
+  await page.locator('#selected-event button[data-action="restore"]').click();
+  await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').waitFor();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
   await page.waitForLoadState("networkidle");

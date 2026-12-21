@@ -86,3 +86,15 @@ test("verified intermediate stock replaces its raw recipe without double countin
   const cyclic={GEAR:{directCost:[{id:"PART",quantity:1}]},PART:{directCost:[{id:"GEAR",quantity:1}]}};
   assert.deepEqual(gearResourceRoutes(cost,()=>null,id=>cyclic[id]).costs,cost.costs);
 });
+test("unknown stock alternatives reaching the same tier prefer the smaller surplus",()=>{
+  const result=optimizeStrategicPlan({now,events:[{id:"fatalis",currentPoints:1077500,freePoints:9000,
+    endTime:now+100,tiers:[{tier:62,goal:1100000},{tier:63,goal:1200000}]}],targets:{fatalis:62},
+    stock:{HC:1000,MAT:100},resourceMeta:{HC:{stockUnconfirmed:true},MAT:{stockUnconfirmed:true}},
+    strategicPolicy:{economicCoefficient:5},
+    options:[{id:"cores",kind:"spend",maxUses:1000,costsPerUse:[{resource:"HC",quantity:1}],
+      gainRows:[{eventId:"fatalis",pointsPerUse:20,capPoints:20000}]},
+      {id:"gear",kind:"upgrade",maxUses:1,gains:{fatalis:75000},costs:[{resource:"MAT",quantity:100}],
+        presentation:{kind:"gearTier",character:{id:"Bastion"}},strategic:{score:100}}]});
+  assert.equal(result.strategies[0].costs[0].resource,"HC");
+  assert.equal(result.strategies[0].events[0].pointsAfter,1100000);
+});

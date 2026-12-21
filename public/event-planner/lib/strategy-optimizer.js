@@ -217,6 +217,15 @@ function rankState(a,b,{criterion,priorityEventId,strategicPolicy},events,target
   // A common reference cancels in pairwise comparisons. Free plans are separate.
   if(strategicPolicy){
     const pa=statePressure(a,resourceMeta),pb=statePressure(b,resourceMeta);
+    // Unknown inventories cannot establish comparable resource pressure. For
+    // equal reached tiers, prefer the plan with less unused event score.
+    if(pa===null&&pb===null&&sa.targetsReached===events.length&&sb.targetsReached===events.length){
+      const excess=state=>events.reduce((sum,event)=>{
+        const goal=event.tiers.find(tier=>tier.tier===targets[event.id])?.goal??event.currentPoints;
+        return sum+Math.max(0,event.currentPoints+(state.points[event.id]||0)-goal);
+      },0);
+      order=cmp(excess(a),excess(b));if(order)return order;
+    }
     if(pa===0||pb===0){if(pa!==pb)return pa===0?-1:1;}
     else if(pa!==null&&pb!==null){
       const sa=strategicEconomicScore(strategicMean(a)||0,pa,1,strategicPolicy.economicCoefficient);
