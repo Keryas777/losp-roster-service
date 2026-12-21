@@ -17,7 +17,8 @@ export async function readPlannerItemReferences(bucket,ids,now=Date.now(),assets
     const ref=universal.get(id);
     if(ref?.names?.fr){
       items.push({id,status:"known",name:ref.names.fr,nameEn:ref.names.en||null,
-        icon:ref.image||null,language:"fr",category:ref.category});
+        icon:ref.image||null,language:"fr",category:ref.category,
+        directCost:ref.directCost||null,flatCost:ref.flatCost||null});
       continue;
     }
     let source;

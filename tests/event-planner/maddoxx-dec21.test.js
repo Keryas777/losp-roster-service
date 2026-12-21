@@ -75,3 +75,14 @@ test("shared stock cannot be spent twice across upgrades",()=>{
   assert.equal(result.strategies[0].events[0].targetReached,false);
   assert.equal(result.strategies[0].costs[0].quantity,1);
 });
+test("verified intermediate stock replaces its raw recipe without double counting",()=>{
+  const cost={status:"known",costs:[{itemId:"RAW",quantity:12}],gearPieces:[
+    {itemId:"GEAR",flatCost:[{itemId:"RAW",quantity:12}]}]};
+  const refs={GEAR:{directCost:[{id:"PART",quantity:2}]},
+    PART:{directCost:[{id:"RAW",quantity:6}],flatCost:[{id:"RAW",quantity:6}]}};
+  const result=gearResourceRoutes(cost,id=>id==="PART"?{quantity:1}:null,id=>refs[id]);
+  assert.deepEqual(result.costs,[{itemId:"PART",quantity:1},{itemId:"RAW",quantity:6}]);
+  assert.deepEqual(result.gearStrategies.flat.costs,cost.costs);
+  const cyclic={GEAR:{directCost:[{id:"PART",quantity:1}]},PART:{directCost:[{id:"GEAR",quantity:1}]}};
+  assert.deepEqual(gearResourceRoutes(cost,()=>null,id=>cyclic[id]).costs,cost.costs);
+});

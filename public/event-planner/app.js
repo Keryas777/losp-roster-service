@@ -303,7 +303,7 @@ function resolvedUpgradeCost(target){
       trainingRouteMode:routes.stockCovered?"stock-covered":"minimum-gold",trainingStrategies:routes};
     return cost;
   }
-  if(target?.kind==="gearTier")return gearResourceRoutes(cost,id=>upgradeStockValue(id));
+  if(target?.kind==="gearTier")return gearResourceRoutes(cost,id=>upgradeStockValue(id),id=>state.itemReferences.get(id));
   if(target?.kind!=="yellowStars")return cost||null;
   const character=state.characters.find(item=>item.id===target.id);
   const mappedIds=[cost?.yellowStarShardItemId,character?.yellowStarShardItemId].filter(value=>typeof value==="string");
@@ -1288,7 +1288,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   if(image)addSafeImage(header,image,"planner-heading-art");
   header.append(heading);root.append(header);host.append(root);
   const actions=el("div","detail-action-bar planner-detail-actions");
-  const plan=el("button","button","Planifier");plan.type="button";plan.dataset.action="open-solo";
+  const plan=el("button","button","Planifier");plan.type="button";plan.dataset.action="open-solo";plan.disabled=state.skipped.has(String(event.id));
   const objectives=el("button","button button-secondary","Objectifs");objectives.type="button";objectives.dataset.action="open-objectives";
   const skip=el("button","button "+(state.skipped.has(String(event.id))?"button-restore":"button-ignore"),state.skipped.has(String(event.id))?"Réintégrer":"Ignorer");
   skip.type="button";skip.dataset.action=state.skipped.has(String(event.id))?"restore":"skip";skip.dataset.eventId=String(event.id);
@@ -1559,8 +1559,25 @@ function strategySettings(panel,individual,rows,targets){
   });
   panel.append(settings);
 }
-async function loadStrategyItemReferences(strategies){
-  const ids=[...new Set(strategies.flatMap(strategy=>(strategy?.costs||[]).map(cost=>cost.resource)))]
+async function loadStrategyItemReferences(strategies,options=[]){
+  const wanted=new Set(strategies.flatMap(strategy=>(strategy?.costs||[]).map(cost=>cost.resource)));
+  const byId=new Map(options.map(option=>[option.id,option]));
+  for(const strategy of strategies)for(const choice of strategy?.selected||[]){
+    const presentation=byId.get(choice.id)?.presentation;
+    if(presentation?.kind!=="gearTier")continue;
+    const target=upgradeCostTarget(presentation),cost=target?state.upgradeCosts.get(upgradeCostKey(target)):null;
+    for(const piece of cost?.gearPieces||[])wanted.add(piece.itemId);
+  }
+  // Request the next level of documented recipes as previous levels arrive.
+  const queue=[...wanted],visited=new Set();
+  while(queue.length&&visited.size<300){
+    const id=queue.shift();if(!id||visited.has(id))continue;visited.add(id);
+    for(const part of state.itemReferences.get(id)?.directCost||[]){
+      if(!part?.id||wanted.has(part.id))continue;
+      wanted.add(part.id);queue.push(part.id);
+    }
+  }
+  const ids=[...wanted]
     .filter(id=>id&&!state.itemReferences.has(id)&&!state.itemReferenceRequests.has(id));
   if(!ids.length)return;
   for(const id of ids)state.itemReferenceRequests.add(id);
@@ -1571,12 +1588,12 @@ async function loadStrategyItemReferences(strategies){
       try{
         const result=await api({resource:"item-references",ids:JSON.stringify(batch)});
         for(const row of result.items||[])if(batch.includes(row.id)){
-          state.itemReferences.set(row.id,row);changed ||= Boolean(row.name||row.icon);
+          state.itemReferences.set(row.id,row);changed ||= Boolean(row.name||row.icon||row.directCost?.length);
         }
       }catch{for(const id of batch)state.itemReferences.set(id,{status:"unknown"});}
     }
   }finally{for(const id of ids)state.itemReferenceRequests.delete(id);}
-  if(changed)refreshStrategyView();
+  if(changed){state.strategyCandidateScope=null;state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
 }
 function refreshStrategyView(){
   if(!["solo","plan"].includes(state.tab))return;
@@ -1759,7 +1776,7 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
   const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,
     resourceMeta:strategyResourceMetadata(),criterion:state.strategyCriterion,budgets:state.strategyBudgets,
     strategicFor,strategicPolicy:state.strategicPolicy});
-  void loadStrategyItemReferences([...(result.strategies||[]).slice(0,3),...(result.conditionalStrategies||[]).slice(0,2)]);
+  void loadStrategyItemReferences([...(result.strategies||[]).slice(0,3),...(result.conditionalStrategies||[]).slice(0,2)], [...(result.options||[]),...(result.conditionalOptions||[])]);
   if(result.strategies?.length){
     appendStrategy(panel,result.strategies[0],result.options,selectedRows);
     if(result.strategies.length>1)compactDetails(panel,"Autres stratégies",details=>{
