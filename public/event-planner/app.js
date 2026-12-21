@@ -1182,6 +1182,50 @@ function objectiveStateLabel(action){
   return "À vérifier";
 }
 // Character facts remain visible even when the event counter is missing.
+function requirementResources(parent,character,fact){
+  if(!character?.id||!["gearTier","level","yellowStars"].includes(fact.code)||
+    !Number.isSafeInteger(fact.have)||fact.have>=fact.need)return;
+  const target=upgradeCostTarget({kind:fact.code,character,from:fact.have,to:fact.need});
+  if(!target)return;
+  const details=el("details","planner-more"),body=el("div","planner-requirement-resources");
+  details.append(el("summary","","Ressources nécessaires"),body);parent.append(details);
+  let loaded=false;
+  details.addEventListener("toggle",async()=>{
+    if(!details.open||loaded)return;
+    loaded=true;body.replaceChildren(el("p","row-detail","Vérification des ressources…"));
+    const namespace=state.storageNamespace,key=upgradeCostKey(target);
+    try{
+      if(!state.upgradeCosts.has(key)){
+        const response=await api({resource:"upgrade-costs",targets:JSON.stringify([target])});
+        if(state.storageNamespace!==namespace)return;
+        const row=response.results?.find(item=>item.id===target.id&&item.kind===target.kind&&item.from===target.from&&item.to===target.to);
+        if(row)state.upgradeCosts.set(key,row);
+      }
+      const cost=resolvedUpgradeCost(target);
+      if(cost?.status!=="known"||!Array.isArray(cost.costs)){
+        body.replaceChildren(el("p","row-detail","Coût à vérifier."));return;
+      }
+      const ids=[...new Set(cost.costs.map(item=>item.itemId))].filter(id=>!state.itemReferences.has(id));
+      for(let i=0;i<ids.length;i+=6){
+        try{
+          const refs=await api({resource:"item-references",ids:JSON.stringify(ids.slice(i,i+6))});
+          if(state.storageNamespace!==namespace)return;
+          for(const row of refs.items||[])state.itemReferences.set(row.id,row);
+        }catch{}
+      }
+      if(state.storageNamespace!==namespace)return;
+      body.replaceChildren();
+      if(cost.costQuality==="verified-upper-bound")body.append(el("p","row-detail","Coût maximal · emplacements déjà équipés à vérifier."));
+      for(const item of cost.costs){
+        const stock=upgradeStockValue(item.itemId,fact.code),row=el("div","planner-result-row");
+        addSafeImage(row,state.itemReferences.get(item.itemId)?.icon,"planner-mini-portrait");
+        row.append(el("span","row-detail",`${fmt(item.quantity)} · ${upgradeMaterialName(item.itemId,fact.code)}`+
+          (stock?` · ${fmt(stock.quantity)} détenus · ${fmt(Math.max(0,item.quantity-stock.quantity))} manquants`:" · stock à vérifier")));
+        body.append(row);
+      }
+    }catch{loaded=false;body.replaceChildren(el("p","row-detail","Ressources temporairement indisponibles."));}
+  });
+}
 function renderRequirementFacts(parent,action){
   const details=action.requirementDetails||[];
   const groups=details.length&&details[0]?.facts?details:[{facts:details}];
@@ -1206,6 +1250,7 @@ function renderRequirementFacts(parent,action){
       if(fact.missing>0)line.append(el("span","row-detail",fact.code==="gearTier"?`${fact.missing} palier(s) manquant(s)`:`${fact.missing} ${labels[fact.code]} manquant(e)s`));
       line.append(el("span","row-detail",fact.status==="unknown"?"Valeur actuelle à vérifier":fact.status==="met"?"Prérequis satisfait":"Prérequis non satisfait"));
       parent.append(line);
+      requirementResources(parent,group.character||action.character,fact);
     }
   }
 }
