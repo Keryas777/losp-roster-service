@@ -1,0 +1,81 @@
+{
+  "description": "Extraits publics de définitions Scopely archivées, aucune donnée de compte.",
+  "item": {
+    "path": "/game/v1/items/SC",
+    "sha256": "4d5da37784ced071bd6035156ced00303ca0649218c75e6e8f21617407f2128d",
+    "storedAt": "2026-12-17T16:57:10.955Z",
+    "checkedAt": "2026-12-21T05:21:10.799Z",
+    "sourceRun": "ced5b23f-504c-428b-9ca8-02171f2a21ef",
+    "response": {
+      "data": {
+        "id": "SC",
+        "name": "Gold",
+        "description": "Gold is required to upgrade your character's level, abilities, and Star rank. Earn Gold in Campaign missions and Challenges.",
+        "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png"
+      },
+      "meta": {
+        "version": 1,
+        "hashes": {
+          "events": "5d7dbe76f0395a0159a3",
+          "drops": "159033d130a5458ea27f",
+          "locs": "e600fc5c85a2f5fd66e0",
+          "nodes": "2f73175809738e2baf69",
+          "chars": "74b633fa5209dea23c1e",
+          "other": "670af705fa00d19e6d83",
+          "all": "5e88213eb6824abcadfc"
+        }
+      }
+    }
+  },
+  "yellowStarCosts": {
+    "path": "/game/v1/upgradeData/yellowStarTotalCosts",
+    "sha256": "f7668223e6f04955aa4fe0f0ddccdf6b4b7292e8d2f19664e73e14dabb3628fb",
+    "storedAt": "2026-11-27T08:36:11.813Z",
+    "checkedAt": "2026-12-18T07:18:09.207Z",
+    "sourceRun": "ced5b23f-504c-428b-9ca8-02171f2a21ef",
+    "data": {
+      "6": [
+        {
+          "item": {
+            "id": "SC",
+            "name": "Gold",
+            "description": "Gold is required to upgrade your character's level, abilities, and Star rank. Earn Gold in Campaign missions and Challenges.",
+            "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png"
+          },
+          "quantity": 500000
+        }
+      ]
+    }
+  },
+  "darkDimensionReward": {
+    "path": "/game/v1/dds/dd_id_insanity_event_card_info_09/A2",
+    "sha256": "bda189ef388e22fb3d1b14d334f4d503cd9c88f62ed9e0bc5315e94692e2a0ae",
+    "storedAt": "2026-12-21T15:16:15.359Z",
+    "checkedAt": "2026-12-21T15:16:15.359Z",
+    "sourceRun": "ced5b23f-504c-428b-9ca8-02171f2a21ef",
+    "data": {
+      "reward": {
+        "item": {
+          "id": "SC",
+          "name": "Gold",
+          "description": "Gold is required to upgrade your character's level, abilities, and Star rank. Earn Gold in Campaign missions and Challenges.",
+          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png"
+        },
+        "quantity": 9000000
+      }
+    }
+  },
+  "powerCores": {
+    "path": "/game/v1/items/HC",
+    "sha256": "ce91b57282e8d50471d83dbf91d91a448228a49b51710b1f692c05a6b21a6e89",
+    "storedAt": "2026-12-17T16:57:10.955Z",
+    "checkedAt": "2026-12-21T05:21:10.799Z",
+    "sourceRun": "ced5b23f-504c-428b-9ca8-02171f2a21ef",
+    "item": {
+      "id": "HC",
+      "name": "Power Cores",
+      "description": "Use Power Cores to purchase Orbs, Energy Refills, Health Packs, Supplies, and Blitz Charges.",
+      "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png"
+    }
+  }
+}
