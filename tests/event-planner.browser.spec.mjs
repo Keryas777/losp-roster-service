@@ -198,6 +198,30 @@ for(const feeder of [qualDay,qualWeek,qualPermanent])for(const tier of [0,1,2])
 const qualNoUpgrade=qEvent("c9d5e575619404d1fad499a3","Actions sans amélioration",[
   qLine("Play Blitz with Bastion",100,0,10),qLine("Daily Login",100,0,10)
 ],0,[[1,10],[2,50],[3,100]]);
+// Representative phase-two replay. Character state and inventories are fictional.
+const phase2Event=qEvent("da7b20077d49459c8f4eb522","Décret de Fatalis",[
+  qLine("Play Blitz with Bastion at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with Mole Man at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with M.O.D.O.K. at 7 Yellow Stars",10000,null),
+  qLine("Play Blitz with Bastion at Gear Tier 21",75000,0),
+  qLine("Play Blitz with Doctor Doom at 7 Yellow Stars",10000,10000),
+  qLine("Daily Login",24000,13500,1500)
+],1077500,[[61,1000000],[62,1100000]]);
+phase2Event.details="Phase Décret de Fatalis\nProgressez dans cet événement en : - Vous connectant chaque jour. - Dépensant des noyaux d’énergie. - Améliorant Homme-taupe et l’iso-8.\nRécompenses : obtenez des récompenses.\nClassement : consultez votre rang.";
+phase2Event.milestone.brackets[0].objective.progress.completedTier=61;
+phase2Event.milestone.scoring.methods=[
+  {description:"Spend Power Cores",points:20},{description:"Upgrade any character Level to 100",points:10000},
+  {description:"Upgrade any character to Gear Tier 21",points:75000},{description:"Upgrade any character to T4 Level 3 Iso-8",points:75000}
+];
+const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
+phase2Event.subName="Alliance de Fatalis";
+const phase2Roster=()=>[
+  {id:"Bastion",activeYellow:3,gearTier:19,level:100},
+  {id:"MoleMan",activeYellow:2,gearTier:19,level:100},
+  {id:"MODOK",activeYellow:2,gearTier:19,level:100},
+  {id:"DoctorDoom",activeYellow:7,gearTier:21,level:110}
+];
+let phase2Enabled=false;
 const qualificationEvents=[decree,qualParent,qualDay,qualWeek,qualPermanent,qualNoUpgrade];
 let qualificationEnabled=false;
 let incompleteEligibility=false;
@@ -223,6 +247,7 @@ const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
   if(pathname==="/__test/events-failure"){failEvents=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/incomplete"){incompleteEligibility=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/phase2"){phase2Enabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/qualification"){qualificationEnabled=new URL(req.url,"http://localhost").searchParams.get("enabled")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/profile"){const params=new URL(req.url,"http://localhost").searchParams;currentNamespace=params.get("namespace")||currentNamespace;currentConnected=params.get("connected")!=="false";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
@@ -237,19 +262,40 @@ const server=createServer(async(req,res)=>{
     else apiCalls.push({resource,lang:params.get("lang"),itemType:params.get("itemType"),eventId:params.get("eventId"),refresh:params.get("refresh")});
     let body;
     if(resource==="status")body=currentConnected?{status:"connected",storageNamespace:currentNamespace,scopes:["m3p.f.pr.act","m3p.f.pr.ros","m3p.f.pr.inv"]}:{status:"disconnected",reason:"session-revoked"};
+    else if(resource==="character-names"&&phase2Enabled)body={status:"ok",characters:[
+      {id:"Bastion",nameFr:"Bastion",nameEn:"Bastion",yellowStarShardItemId:"SHARD_BASTION"},
+      {id:"MoleMan",nameFr:"Homme-taupe",nameEn:"Mole Man",yellowStarShardItemId:"SHARD_MOLE_MAN"},
+      {id:"MODOK",nameFr:"M.O.D.O.K.",nameEn:"M.O.D.O.K.",yellowStarShardItemId:"SHARD_MODOK"},
+      {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
+    else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
+      id,status:"known",name:id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
+      icon:id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
+        id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art
+    }))};
     else if(resource==="character-names")body={status:"ok",source:"verified-r2-game-archive",total:2,characters:[
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body=regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
+    else if(resource==="events")body=phase2Enabled?{status:"ok",data:[params.get("lang")==="fr"?phase2Event:phase2EventEn]}:regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
       {status:"ok",data:[...privateById.values()].map(item=>
         xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:regressionEnabled?qualificationRoster():qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:phase2Enabled?phase2Roster():regressionEnabled?qualificationRoster():qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
       [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
+    else if(resource==="upgrade-costs"&&phase2Enabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>{
+      const threshold=[0,15,45,100,180,310,510,810],gold=[0,100,1000,20000,100000,250000,500000,1000000];
+      const shardIds={Bastion:"SHARD_BASTION",MoleMan:"SHARD_MOLE_MAN",MODOK:"SHARD_MODOK",DoctorDoom:"SHARD_DOOM"};
+      return {...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",
+        ...(target.kind==="yellowStars"?{yellowStarShardItemId:shardIds[target.id],
+          shardRange:{minimum:0,maximum:threshold[target.to]-threshold[target.from]},
+          costs:[{itemId:"SC",quantity:gold[target.to]-gold[target.from]}]}:
+          {costs:[{itemId:"SC",quantity:15000},{itemId:"MAT_UPGRADE_TEST",quantity:13},
+            {itemId:"MAT_UPGRADE_UNKNOWN",quantity:8},{itemId:"MAT_UNKNOWN_STOCK",quantity:2}]}),
+        prerequisite:{status:"met"}};
+    })};
     else if(resource==="upgrade-costs"&&regressionEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
       ...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",
       costs:regressionUpgrade&&target.id==="Bastion"&&target.kind==="gearTier"
@@ -265,13 +311,16 @@ const server=createServer(async(req,res)=>{
       prerequisite:target.kind==="gearTier"&&target.to===21?{status:"unmet",currentCharacterLevel:qualificationRoster().find(r=>r.id===target.id)?.level,characterLevel:110}:{status:"met"}
     }))};
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
+    else if(resource==="inventory"&&phase2Enabled)body={status:"ok",retrievedAt:new Date().toISOString(),
+      data:params.get("itemType")==="SHARD"?[{item:"SHARD_BASTION",quantity:24},{item:"SHARD_MOLE_MAN",quantity:30},{item:"SHARD_MODOK",quantity:5}]:
+      params.get("itemType")==="GEAR"?[{item:"MAT_UPGRADE_TEST",quantity:20},{item:"MAT_UPGRADE_UNKNOWN",quantity:1}]:[]};
     else if(resource==="inventory"&&regressionEnabled)body={status:"ok",retrievedAt:new Date().toISOString(),
       data:params.get("itemType")==="CONSUMABLE"?[{item:"SC",quantity:10000000},...(regressionUpgrade?[{item:"HC",quantity:0}]:[])]:[]};
     else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
       {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
-      regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
+      phase2Enabled?params.get("lang")==="fr"?phase2Event:phase2EventEn:regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="events"&&body.status==="ok"){body.resource="events";body.retrievedAt=new Date().toISOString();body.upstream={pages:1,total:body.data.length,totalVerified:!incompleteEligibility};}
@@ -331,14 +380,16 @@ try{
     if(url.endsWith("msf-characters.json"))body=[
       {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:"Nom français de test",portraitUrl:art,player_Character:true},
       {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
-      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true}))
+      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true})),
+      ...(phase2Enabled?[{id:"MoleMan",nameEn:"Mole Man",nameFr:"Homme-taupe",portraitUrl:art,player_Character:true},
+        {id:"MODOK",nameEn:"M.O.D.O.K.",nameFr:"M.O.D.O.K.",portraitUrl:art,player_Character:true}]:[])
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(regressionEnabled&&url.endsWith("msf-release-history.json"))body={years:{current:{individualReleases:[
       {characterId:"Bastion",month:new Date().toISOString().slice(0,7)}]}}};
     else if(regressionEnabled&&url.endsWith("team-recommendations.json"))body={items:[
       {active:true,mode:"Raid",team_name:"Qualification",fixed_characters:["Bastion"]}]};
-    else if(url.endsWith("evenements-snapshot.json"))body=regressionEnabled?{...snapshot,events:[regressionEvent]}:optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
+    else if(url.endsWith("evenements-snapshot.json"))body=phase2Enabled?{...snapshot,locale:"en",localizationStatus:"awaiting-daily-french-collection",events:[phase2EventEn]}:regressionEnabled?{...snapshot,events:[regressionEvent]}:optimizerFixtureEnabled?{...snapshot,events:optimizerEventsFr,pages:1}:qualificationEnabled?{...snapshot,events:qualificationEvents}:snapshot;
     else if(url.endsWith("msf-resource-catalog.json")){externalResourceCatalogRequests++;body={items:[
       {id:"SC",names:{fr:"Or"},group:"gold",priority:true,sortOrder:1,categoryLabelFr:"Monnaie"},
       {id:"HC",names:{fr:"Noyaux d’énergie"},group:"cores",priority:true,sortOrder:2,categoryLabelFr:"Monnaie"},
@@ -524,6 +575,8 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
   assert.equal(await page.getByRole("button",{name:"Planifier"}).isDisabled(),true);
   await page.locator('#selected-event button[data-action="restore"]').click();
+  await page.locator('#selected-event button[data-action="skip"]').waitFor();
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').waitFor();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
@@ -639,6 +692,111 @@ try{
   assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view").waitFor({state:"visible"});
+  {
+  // Phase 2 list and analysis journeys, including persisted state.
+  await page.evaluate(async()=>fetch("/__test/phase2?enabled=true"));
+  await navigate(base);
+  const eventId="da7b20077d49459c8f4eb522";
+  const card=page.locator(`#events-list .planner-event-card[data-event-id="${eventId}"]`);
+  await card.waitFor();
+  assert.match(await card.innerText(),/Décret de Fatalis/);
+  assert.match(await card.innerText(),/Alliance de Fatalis/);
+  assert.doesNotMatch(await card.innerText(),/Doom.s Decree/);
+  const shot=async(name,locator=null)=>{
+    if(!captureScreenshots)return;
+    const path=resolve("artifacts","planner-tabs",`${browserName}-phase2-${name}.png`);
+    if(locator)await locator.screenshot({path});else await page.screenshot({path,fullPage:false});
+  };
+  await page.setViewportSize({width:390,height:844});
+  await shot("liste-francaise");
+  await card.locator('[data-action="skip"]').click();
+  await page.locator(".skipped-wrap summary").click();
+  const skipped=page.locator(`#skipped-list [data-action="select"][data-event-id="${eventId}"]`);
+  await skipped.click();
+  const restore=page.locator('#selected-event [data-action="restore"]');
+  await restore.waitFor();assert.equal(await restore.innerText(),"Réintégrer");
+  assert.equal(await restore.evaluate(el=>el.classList.contains("button-restore")),true);
+  await shot("ignore-reintegrer");
+  await reloadPage();
+  await page.locator(".skipped-wrap summary").click();
+  await page.locator(`#skipped-list [data-action="select"][data-event-id="${eventId}"]`).click();
+  await page.locator('#selected-event [data-action="restore"]').click();
+  await page.locator('#selected-event [data-action="skip"]').waitFor();
+  await page.getByRole("tab",{name:"Événements"}).click();
+  await card.waitFor();
+  await shot("reintegre");
+  await card.locator('[data-action="select"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
+  await page.waitForLoadState("networkidle");
+  await shot("fiche");
+  // Ignoring from the detail keeps the same source of truth as the list.
+  await page.locator('#selected-event [data-action="skip"]').click();
+  await page.locator('#selected-event [data-action="restore"]').waitFor();
+  await page.locator('#selected-event [data-action="restore"]').click();
+  await page.locator('#selected-event [data-action="skip"]').waitFor();
+  const section=label=>page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
+  const open=async label=>{const d=section(label);await d.locator(":scope > summary").click();return d;};
+  await open("Ressources à obtenir");
+  for(const name of ["Bastion","Homme-taupe","M.O.D.O.K."]){
+    const row=page.locator(".planner-compact-row").filter({hasText:name}).filter({hasText:"étoiles jaunes"}).first();
+    await row.locator("summary").evaluate(el=>{el.focus();});
+    await page.keyboard.press("Enter");
+    await row.locator(".overview-shards").waitFor();
+  }
+  const shards=page.locator(".overview-shards").filter({hasText:"Bastion"});
+  await shards.waitFor();assert.match(await shards.innerText(),/710 éclats nécessaires/);
+  assert.match(await shards.innerText(),/24 éclats détenus.*686 éclats manquants/);
+  assert.match(await page.locator(".overview-shards").filter({hasText:"Homme-taupe"}).innerText(),/765 éclats nécessaires/);
+  await shot("eclats",shards);
+  assert.equal(await page.locator(".planner-stars").count()>=3,true);
+  const equipment=page.locator(".planner-requirement").filter({hasText:"G19 → G21"}).first();
+  if(!await equipment.count())await open("Personnages à améliorer");
+  const gearResources=equipment.locator("..").locator("details").filter({hasText:"Ressources nécessaires"}).first();
+  await gearResources.locator("summary").click();
+  await page.locator(".overview-resource-grid").waitFor();
+  const grid=page.locator(".overview-resource-grid").first();
+  assert.equal(await grid.locator(".is-covered").count(),1);
+  assert.equal(await grid.locator(".is-missing").count(),1);
+  assert.equal(await grid.locator(".is-unknown").count(),1);
+  assert.equal(await page.locator(".overview-gold").filter({hasText:"Solde inconnu"}).count()>0,true);
+  assert.equal(await grid.locator(".overview-gold").count(),0);
+  await shot("equipement-ressources",gearResources);
+  for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    const layout=await grid.evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(" ").length,
+      scroll:document.documentElement.scrollWidth,viewport:innerWidth,
+      images:[...el.querySelectorAll("img")].map(img=>getComputedStyle(img).objectFit)}));
+    assert.equal(layout.columns,4);
+    assert.ok(layout.scroll<=layout.viewport+1,JSON.stringify(layout));
+    assert.ok(layout.images.every(fit=>fit==="contain"));
+  }
+  await page.setViewportSize({width:390,height:844});
+  const sources=await open("Sources sans plafond");
+  assert.match(await sources.innerText(),/Dépenser des noyaux d’énergie/);
+  assert.match(await sources.innerText(),/Passer un personnage G21/);
+  await shot("sources",sources);
+  const background=()=>page.evaluate(()=>{const s=getComputedStyle(document.body,"::before");return {
+    position:s.position,image:s.backgroundImage,size:s.backgroundSize,height:s.height};});
+  const before=await background();
+  const description=await open("Description");
+  assert.ok(await description.locator("li").count()>=3);
+  assert.match(await description.innerText(),/Homme-taupe et l’iso-8/);
+  assert.deepEqual(await background(),before);
+  await shot("description",description);
+  const rewards=section("Récompenses et paliers");
+  if(await rewards.count()){
+    await rewards.locator(":scope > summary").click();
+    assert.deepEqual(await background(),before);
+    await rewards.locator(":scope > summary").click();
+    assert.deepEqual(await background(),before);
+  }
+  assert.equal(before.position,"fixed");
+  await page.getByRole("tab",{name:"Événements"}).click();
+  await card.waitFor();
+  await reloadPage();await card.waitFor();
+  assert.equal(await page.locator(`#events-list [data-action="skip"][data-event-id="${eventId}"]`).count(),1);
+  await page.evaluate(async()=>fetch("/__test/phase2?enabled=false"));
+  }
   assert.deepEqual(runtimeErrors,[]);
   if(captureScreenshots){
     const {writeFile}=await import("node:fs/promises");
