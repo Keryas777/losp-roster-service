@@ -74,7 +74,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
     let ids;
     try{const raw=url.searchParams.get("ids");if(!raw||raw.length>1500)throw Error();ids=JSON.parse(raw);}
     catch{return json({error:"invalid-items"},400);}
-    return readPlannerItemReferences(env.CAPTAIN_BUCKET,ids,now);
+    return readPlannerItemReferences(env.CAPTAIN_BUCKET,ids,now,env.ASSETS);
   }
   if(resource==="upgrade-costs"){
     let targets;
@@ -146,7 +146,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
     (["detail"].includes(resource)&&!['en','fr'].includes(lang))||
     (["roster","inventory"].includes(resource)&&lang!=="fr"))return json({error:"invalid-request"},400);
   if(resource==="detail"&&(!eventId||!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)))return json({error:"invalid-request"},400);
-  if(resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(itemType))return json({error:"invalid-request"},400);
+  if(resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD','GEAR','ABILITY_MATERIAL'].includes(itemType))return json({error:"invalid-request"},400);
   if(url.searchParams.has("refresh")&&!refresh)return json({error:"invalid-request"},400);
   const scope=requiredScope[resource];
   if(!granted.has(scope))return json({error:"scope-insufficient",requiredScope:scope},403);

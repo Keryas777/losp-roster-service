@@ -1,14 +1,25 @@
+import {readUniversalResourceBatch} from "./msf-resource-reference.js";
 import {readVerifiedGameObject} from "./event-planner-upgrade-costs.js";
 
 // Read only the existing verified archive. No Scopely request or collection is triggered.
-export async function readPlannerItemReferences(bucket,ids,now=Date.now()){
+export async function readPlannerItemReferences(bucket,ids,now=Date.now(),assets=null){
   const headers={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
   const reply=(body,status=200)=>Response.json(body,{status,headers});
   if(!Array.isArray(ids)||!ids.length||ids.length>6||new Set(ids).size!==ids.length||
     ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9:_-]{1,120}$/.test(id)))
     return reply({error:"invalid-items"},400);
   const items=[];
+  let universal=new Map();
+  if(assets)try{
+    universal=new Map((await readUniversalResourceBatch(assets,ids)).map(row=>[row.id,row.resource]));
+  }catch{}
   for(const id of ids){
+    const ref=universal.get(id);
+    if(ref?.names?.fr){
+      items.push({id,status:"known",name:ref.names.fr,nameEn:ref.names.en||null,
+        icon:ref.image||null,language:"fr",category:ref.category});
+      continue;
+    }
     let source;
     try{source=await readVerifiedGameObject(bucket,"/game/v1/items/"+id,now);}catch{}
     const item=source?.status==="available"?source.payload:null;

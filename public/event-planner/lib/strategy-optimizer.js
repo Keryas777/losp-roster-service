@@ -16,6 +16,7 @@ function sanitizeEvents(events,now) {
     .map(event => ({
       id:event.id,name:String(event.name||event.id),currentPoints:event.currentPoints,
       currentTier:Number.isSafeInteger(event.currentTier)?event.currentTier:0,
+      freePoints:safeQty(event.freePoints)??0,
       endTime:event.endTime,
       tiers:event.tiers.filter(tier=>Number.isSafeInteger(tier?.tier)&&Number.isSafeInteger(tier?.goal)&&tier.goal>event.currentPoints)
         .sort((a,b)=>a.goal-b.goal||a.tier-b.tier)
@@ -76,14 +77,15 @@ function scoreState(state,events,targets){
   const byEvent={};
   for(const event of events){
     const points=event.currentPoints+(state.points[event.id]||0);
-    const reached=event.tiers.filter(tier=>tier.goal<=points&&tier.tier<=targets[event.id]);
+    const reached=event.tiers.filter(tier=>tier.goal<=points);
     const tierCount=reached.length;
     tiers+=tierCount;
     if(reached.some(tier=>tier.tier===targets[event.id]))targetsReached++;
     if(tierCount)eventsWithTiers++;
     if((state.points[event.id]||0)>0)eventsBenefited++;
     byEvent[event.id]={id:event.id,name:event.name,currentPoints:event.currentPoints,
-      pointsAfter:points,pointsGained:state.points[event.id]||0,
+      pointsAfter:points,pointsGained:state.points[event.id]||0,freePoints:event.freePoints,
+      additionalTiers:reached.filter(tier=>tier.tier>targets[event.id]).length,
       reachedTier:reached.length?reached[reached.length-1].tier:event.currentTier,
       tiersReached:reached.map(tier=>({tier:tier.tier,goal:tier.goal,rewards:Array.isArray(tier.rewards)?tier.rewards:[]})),
       targetTier:targets[event.id],targetReached:reached.some(tier=>tier.tier===targets[event.id])};
@@ -343,7 +345,7 @@ function hasRedundantChoice(state,optionById,events,targets){
       const option=optionById.get(id);
       return !hasRequirement(selected,option.requires,option.requiresAny);
     }))continue;
-    const points={};
+    const points=Object.fromEntries(events.map(event=>[event.id,event.freePoints||0]));
     for(const [id,uses] of remaining){
       const option=optionById.get(id);
       for(const [eventId,gain] of Object.entries(optionGains(option,uses,selected)))
@@ -359,7 +361,7 @@ function evaluateStrategies(states,events,targets,config,resourceMeta,search){
   const optionById=new Map(search.options.map(option=>[option.id,option]));
   const unique=new Map();
   for(const state of states){
-    if(!state.choices.size||!Object.values(state.effectivePoints).some(value=>value>0))continue;
+    if(!Object.values(state.effectivePoints).some(value=>value>0))continue;
     if(config.strategicPolicy&&hasRedundantChoice(state,optionById,events,targets))continue;
     const key=[eventIds.map(id=>state.effectivePoints[id]||0).join(";"),resourceIds.map(id=>state.spent[id]||0).join(";")].join("|");
     const previous=unique.get(key);
@@ -460,7 +462,8 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
   resourceIds.sort();
   resourceMeta=Object.fromEntries(resourceIds.map(id=>[id,{...(resourceMeta[id]||{}),
     ...(Object.hasOwn(knownStock,id)?{availableQuantity:knownStock[id]}:{})}]));
-  const initial={points:{},effectivePoints:{},spent:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
+  const freePoints=Object.fromEntries(validEvents.map(event=>[event.id,event.freePoints]));
+  const initial={points:{...freePoints},effectivePoints:Object.fromEntries(validEvents.map(event=>[event.id,Math.min(event.freePoints,Math.max(0,targetGoals[event.id]-event.currentPoints))])),spent:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
   const eventById=new Map(validEvents.map(event=>[event.id,event]));
   // Evaluate every standalone option even when the combination search is
   // bounded. In particular a spend or a late roster entry must not disappear
