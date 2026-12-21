@@ -1,6 +1,11 @@
 name: Controlled Cloudflare Worker deploy
 
 on:
+  workflow_call:
+    inputs:
+      commit_sha:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       commit_sha:

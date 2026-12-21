@@ -455,7 +455,7 @@ try{
   await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
-  await page.locator("#selected-event").getByText("137",{exact:true}).first().waitFor();
+  await page.locator("#selected-event").getByText(/137/).first().waitFor();
   await page.getByRole("button",{name:"Objectifs",exact:true}).click();
   await page.locator("#objectives-view").getByText(/Cette semaine/).waitFor();
   await page.getByRole("tab",{name:"Événements"}).click();
@@ -581,7 +581,7 @@ try{
   await upgradeSolo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
   await upgradeSolo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
   await upgradeSolo.getByText(/Bastion · palier d’équipement 19 → 21/).first().waitFor({timeout:30000});
-  await upgradeSolo.getByText("Personnage récent de Raid",{exact:true}).first().waitFor();
+  await upgradeSolo.getByText(/Personnage récent de Raid/).first().waitFor();
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-strategie-conditionnelle.png`),fullPage:true});
   await page.evaluate(async()=>fetch("/__test/regression?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();

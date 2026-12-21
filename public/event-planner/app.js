@@ -1630,7 +1630,7 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
       copy.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
       const modeLabels={raid:"Raid",war:"Guerre",battleworld:"Battleworld",crucible:"Épreuve cosmique",arena:"Arène",dimensionArena:"Arène dimensionnelle"};
       if(option.strategic?.reason)copy.append(el("span","row-detail",option.strategic.reason+
-        (modeLabels[option.strategic.mode]?" · "+modeLabels[option.strategic.mode]:"")+
+        (modeLabels[option.strategic.mode]&&!option.strategic.reason.includes(modeLabels[option.strategic.mode])?" · "+modeLabels[option.strategic.mode]:"")+
         (Number.isFinite(option.strategic.age)?` · ${Math.round(option.strategic.age)} mois`:"")));
       else copy.append(el("span","row-detail","Pertinence stratégique à vérifier"));
       for(const [eventId,points] of Object.entries(option.gains||{})){
