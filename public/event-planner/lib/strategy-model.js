@@ -161,6 +161,7 @@ function sharedCombatGroups(rows){
     const fight=["fight","mode"].includes(action.kind);
     const any=fight&&!character&&!trait&&(action.subject?.type==="any"||action.kind==="mode")&&requirementsEmpty(action);
     const canJoin=group=>{
+      if(Boolean(row.requiresAny.length)!==group.blocked)return false;
       if(login||group.login)return login&&group.login;
       if(!fight||!group.fight)return false;
       if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
@@ -195,6 +196,7 @@ function combatOption(group,index){
     (group.trait?"Équipe de trait":"Personnage admissible");
   const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
   return {id:`action:${group.login?"login":index}`,label,kind:"action",
+    baseline:group.rows.every(row=>row.action.status==="doable"&&!row.action.assumedUnknownProgress),
     maxUses:Math.max(...group.rows.map(row=>row.available)),
     presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))]},
@@ -214,7 +216,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
     const eventId=String(analysis.event.id),actions=new Map((analysis.actions||[]).map(action=>[action.index,action]));
     for(const group of analysis.groups||[]){
       for(const action of (group.actions||[]).map(index=>actions.get(index)).filter(Boolean)){
-        if(action.status!=="blocked"||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
+        if(!["doable","blocked"].includes(action.status)||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
         const remaining=finiteInt(action.remaining);
         if(remaining===null||remaining<=0||action.phasePoints===null||action.phasePoints===0)continue;
         let requiresAny=[];
@@ -291,7 +293,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   const events=included.map(analysis=>({id:String(analysis.event.id),name:String(analysis.event.name||analysis.event.id),
     currentPoints:analysis.event.points,currentTier:Number.isSafeInteger(analysis.event.currentTier)?analysis.event.currentTier:0,
     endTime:analysis.event.endTime,tiers:analysis.tiers,
-    freePoints:summarizePlayableActions(analysis).reduce((sum,group)=>sum+group.points,0)}));
+    freePoints:summarizePlayableActions(analysis).filter(group=>!group.conditionalProgress).reduce((sum,group)=>sum+group.points,0)}));
   if(!events.length)return {status:"unavailable",reason:"select-an-event-with-known-progress",strategies:[],options:[],
     unknown:{cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0}};
   const candidates=addPrerequisiteLevers(candidateLevers(included),getCost);

@@ -470,8 +470,9 @@ function inventoryItemId(row){
 }
 function inventoryRows(row){return Array.isArray(row?.data)?row.data:[];}
 function installInventoryResult(type,result){
+  manualInventoryRevision++;state.strategyCandidateScope=null;
   if(result?.error){
-    if(type==="SHARD"){
+    if(["SHARD","GEAR","ABILITY_MATERIAL"].includes(type)){
       state.inventoryTypes[type]={error:result.error,rows:[],retrievedAt:null,asOf:null,cache:null};
       return;
     }
@@ -608,7 +609,13 @@ function renderEvents(){
   const skippedList=$("skipped-list");skippedList.replaceChildren();
   const skipped=events.filter(event=>state.skipped.has(String(event.id)));
   if(!skipped.length){skippedList.append(el("p","muted","Aucun événement ignoré."));}
-  for(const event of skipped){const row=el("div","event-card");row.append(el("span","",displayName(getEvent(event.id,"fr")||event)));const restore=el("button","small-button","Réintégrer");restore.type="button";restore.dataset.action="restore";restore.dataset.eventId=String(event.id);row.append(restore);skippedList.append(row);}
+  for(const event of skipped){
+    const row=el("div","event-card");row.append(el("span","",displayName(getEvent(event.id,"fr")||event)));
+    const inspect=el("button","small-button","Analyser");inspect.type="button";inspect.dataset.action="select";inspect.dataset.eventId=String(event.id);
+    inspect.disabled=event.calendarEligibility!=="eligible";
+    const restore=el("button","small-button button-restore","Réintégrer");restore.type="button";restore.dataset.action="restore";restore.dataset.eventId=String(event.id);
+    row.append(inspect,restore);skippedList.append(row);
+  }
   if(state.selectedId&&!events.some(event=>String(event.id)===String(state.selectedId))){state.selectedId=null;$("selected-event").hidden=true;$("event-list-view").hidden=false;}
 }
 function statusTag(status){const labels={done:"Terminé confirmé",doable:"Faisable gratuitement",resource:"Ressource à prévoir",blocked:"Personnages à améliorer",unknown:"Progression ou faisabilité inconnue"};return labels[status]||"Données indisponibles";}
@@ -1476,7 +1483,7 @@ function strategyResourceMetadata(){
   metadata.SC={...(metadata.SC||{}),name:"Or",category:"gold"};
   for(const [key,resource] of Object.entries(RESOURCES))if(resource?.itemId){
     const category=key.toLowerCase().includes("energy")?"energy":null;
-    metadata[resource.itemId]={...(metadata[resource.itemId]||{}),name:resource.label?.fr||key,
+    metadata[resource.itemId]={...(metadata[resource.itemId]||{}),name:resource.itemId==="HC"?"Noyaux de puissance":resource.label?.fr||key,
       ...(category?{category}:{})};
   }
   for(const id of Object.keys(state.inventory||{}))if(!metadata[id])metadata[id]={name:upgradeMaterialName(id)};
@@ -1621,7 +1628,9 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
     if(choice.kind==="upgrade"&&p?.character){
       addSafeImage(row,p.character.portrait,"planner-mini-portrait");
       copy.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
+      const modeLabels={raid:"Raid",war:"Guerre",battleworld:"Battleworld",crucible:"Épreuve cosmique",arena:"Arène",dimensionArena:"Arène dimensionnelle"};
       if(option.strategic?.reason)copy.append(el("span","row-detail",option.strategic.reason+
+        (modeLabels[option.strategic.mode]?" · "+modeLabels[option.strategic.mode]:"")+
         (Number.isFinite(option.strategic.age)?` · ${Math.round(option.strategic.age)} mois`:"")));
       else copy.append(el("span","row-detail","Pertinence stratégique à vérifier"));
       for(const [eventId,points] of Object.entries(option.gains||{})){
@@ -1819,7 +1828,7 @@ function renderPlan(){
   $("plan-back").hidden=true;
   renderStrategicOptimizer(target);
 }
-function resourceLabel(key){return RESOURCES[key]?.label?.fr||"Ressource non identifiée";}
+function resourceLabel(key){return key==="CORE"?"noyaux de puissance":RESOURCES[key]?.label?.fr||"Ressource non identifiée";}
 function resourceForItemId(id){return Object.values(RESOURCES).find(resource=>resource.itemId===id)||null;}
 function isoCrystalCatalogItem(id){
   const parsed=parseIsoCrystalId(id);
@@ -1871,7 +1880,7 @@ function renderSyncedInventory(){
     matrix.append(el("p","muted","Les quantités de cristaux ISO-8 ne sont pas disponibles."));
   }
   const rows=inventoryAllRows(),byId=new Map(rows.map(row=>[row.id,row]));
-  const groups={gold:"Or",cores:"Noyaux d’énergie",training:"Modules d’entraînement",iso8Ions:"Ions ISO-8"};
+  const groups={gold:"Or",cores:"Noyaux de puissance",training:"Modules d’entraînement",iso8Ions:"Ions ISO-8"};
   const priorities=state.resourceCatalog.filter(item=>item.priority===true).sort((a,b)=>(a.sortOrder||99)-(b.sortOrder||99));
   const priorityIds=new Set(priorities.map(item=>item.id));
   if(!priorities.length)priority.append(el("p","muted","Les ressources principales ne sont pas encore disponibles."));
@@ -2159,7 +2168,7 @@ $("events-list").addEventListener("click",event=>{
   if(button.dataset.action==="select")showSelected(id);
   if(button.dataset.action==="skip"){state.skipped.add(id);state.strategyCandidateScope=null;saveLocal();if(state.selectedId===id){state.selectedId=null;returnToList();}renderEvents();}
 });
-$("skipped-list").addEventListener("click",event=>{const button=event.target.closest('[data-action="restore"]');if(button){state.skipped.delete(button.dataset.eventId);state.strategyCandidateScope=null;saveLocal();renderEvents();}});
+$("skipped-list").addEventListener("click",event=>{const button=event.target.closest("[data-action]");if(!button)return;if(button.dataset.action==="select")showSelected(button.dataset.eventId);if(button.dataset.action==="restore"){state.skipped.delete(button.dataset.eventId);state.strategyCandidateScope=null;saveLocal();renderEvents();}});
 $("selected-event").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;const id=button.dataset.eventId;
   if(button.dataset.action==="back-list"){returnToList();return;}

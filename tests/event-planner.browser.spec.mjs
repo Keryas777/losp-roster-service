@@ -415,6 +415,8 @@ try{
   await page.waitForLoadState("networkidle");
   await measure("plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator("#event-list-view").waitFor({state:"visible"});
+  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
   const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
   assert.ok(await finished.count()>0);
   assert.equal(await finished.evaluate(el=>el.open),false);
@@ -433,7 +435,6 @@ try{
   assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),true);
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(apiCalls.length,readsBeforeTabs,"changing tabs does not repeat personal reads");
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.evaluate(async()=>fetch("/__test/qualification"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
@@ -445,10 +446,12 @@ try{
   await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
   await measure("decret-plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   assert.ok(await page.locator("#selected-event").getByText(/901.?000/).count()>0);
   const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
   await unknown.locator("summary").click();await unknown.locator("p,li").first().waitFor();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
@@ -456,8 +459,10 @@ try{
   await page.getByRole("button",{name:"Objectifs",exact:true}).click();
   await page.locator("#objectives-view").getByText(/Cette semaine/).waitFor();
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
   await measure("sans-amelioration");
@@ -497,7 +502,6 @@ try{
     await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
   }
   await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.locator(".skipped-wrap summary").click();
   await page.locator('#skipped-list button[data-action="restore"][data-event-id="c9d5e575619404d1fad499a3"]').click();
@@ -560,7 +564,7 @@ try{
   await solo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
   await page.locator("#solo-view .planner-summary").getByText(/Palier visé 62/).waitFor();
   await page.locator("#solo-view .planner-summary").getByText(/12.?000 pts restants/).waitFor();
-  assert.ok(await solo.getByText(/Dépenser 600 · noyaux d’énergie/i).count()>0,
+  assert.ok(await solo.getByText(/Dépenser 600 · noyaux de puissance/i).count()>0,
     "the actual solo view offers the conditional core spend");
   assert.ok(await solo.getByText(/1.100.000/).count()>0,"the target is reached");
   if(captureScreenshots){
