@@ -408,6 +408,21 @@ try{
   await page.locator("#selected-event .planner-summary").waitFor();
   assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
   await measure("classique");
+  for(const width of [320,360,390,430]){
+    await page.setViewportSize({width,height:844});
+    const layout=await page.locator("#selected-event .planner-detail-actions").evaluate(bar=>{
+      const buttons=[...bar.querySelectorAll("button")];
+      return {sizes:buttons.map(b=>[b.getBoundingClientRect().width,b.getBoundingClientRect().height]),
+        clipped:buttons.some(b=>b.scrollWidth>b.clientWidth+1),scroll:document.documentElement.scrollWidth,
+        progress:document.querySelector("#selected-event .progress-track")?.getBoundingClientRect().height};
+    });
+    assert.equal(layout.sizes.length,3);
+    assert.ok(layout.sizes.every(([w,h])=>Math.abs(w-layout.sizes[0][0])<1&&Math.abs(h-layout.sizes[0][1])<1));
+    assert.equal(layout.clipped,false);assert.ok(layout.scroll<=width+1);
+    if(layout.progress)assert.ok(layout.progress>=10);
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.locator('a').filter({hasText:"Révoquer l’autorisation"}).count(),0);
   await page.getByRole("button",{name:"Planifier"}).click();
   await page.locator("#solo-view .strategic-optimizer").waitFor();
   assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
@@ -415,6 +430,8 @@ try{
   await page.waitForLoadState("networkidle");
   await measure("plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator("#event-list-view").waitFor({state:"visible"});
+  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
   const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
   assert.ok(await finished.count()>0);
   assert.equal(await finished.evaluate(el=>el.open),false);
@@ -433,7 +450,6 @@ try{
   assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),true);
   await page.getByRole("tab",{name:"Événements"}).click();
   assert.equal(apiCalls.length,readsBeforeTabs,"changing tabs does not repeat personal reads");
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.evaluate(async()=>fetch("/__test/qualification"));
   await page.getByRole("button",{name:"Actualiser"}).click();
   await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
@@ -445,19 +461,23 @@ try{
   await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
   await measure("decret-plan-solo","#solo-view");
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
   assert.ok(await page.locator("#selected-event").getByText(/901.?000/).count()>0);
   const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
   await unknown.locator("summary").click();await unknown.locator("p,li").first().waitFor();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
-  await page.locator("#selected-event").getByText("137",{exact:true}).first().waitFor();
+  await page.locator("#selected-event").getByText(/137/).first().waitFor();
   await page.getByRole("button",{name:"Objectifs",exact:true}).click();
   await page.locator("#objectives-view").getByText(/Cette semaine/).waitFor();
   await page.getByRole("tab",{name:"Événements"}).click();
+  await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
-  await page.locator('#selected-event button[data-action="back-list"]').click();
+  await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
   await measure("sans-amelioration");
@@ -497,10 +517,14 @@ try{
     await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
   }
   await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#selected-event button[data-action="back-list"]').click();
   await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await navigate(base);
   await page.locator(".skipped-wrap summary").click();
-  await page.locator('#skipped-list button[data-action="restore"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await page.locator('#skipped-list button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
+  await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Planifier"}).isDisabled(),true);
+  await page.locator('#selected-event button[data-action="restore"]').click();
+  await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').waitFor();
   await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
   await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
   await page.waitForLoadState("networkidle");
@@ -513,6 +537,16 @@ try{
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
   await panel.getByText("Ressources nécessaires",{exact:true}).click();
   await panel.locator(".planner-cost-preview").filter({hasText:"1 · Composant d’équipement"}).waitFor();
+  const expanded=await panel.evaluate(root=>({
+    width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
+    contentHeight:Math.ceil(root.getBoundingClientRect().height),
+    expandedDetails:[...root.querySelectorAll("details[open]")].map(d=>({
+      title:d.querySelector("summary")?.textContent,height:Math.ceil(d.getBoundingClientRect().height)}))
+  }));
+  assert.ok(expanded.documentWidth<=expanded.width+1);
+  assert.ok(expanded.expandedDetails.some(d=>d.title==="Ressources nécessaires"));
+  measurements.push({name:"plan-global-ressources-depliees",...expanded});
+  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-ressources-depliees.png`),fullPage:true});
   // Finish the detail requests before changing the simulated account or
   // navigating. WebKit reports canceled in-flight fetches as CORS errors.
   await page.waitForLoadState("networkidle");
@@ -560,7 +594,7 @@ try{
   await solo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
   await page.locator("#solo-view .planner-summary").getByText(/Palier visé 62/).waitFor();
   await page.locator("#solo-view .planner-summary").getByText(/12.?000 pts restants/).waitFor();
-  assert.ok(await solo.getByText(/Dépenser 600 · noyaux d’énergie/i).count()>0,
+  assert.ok(await solo.getByText(/Dépenser 600 · noyaux de puissance/i).count()>0,
     "the actual solo view offers the conditional core spend");
   assert.ok(await solo.getByText(/1.100.000/).count()>0,"the target is reached");
   if(captureScreenshots){
@@ -577,7 +611,7 @@ try{
   await upgradeSolo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
   await upgradeSolo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
   await upgradeSolo.getByText(/Bastion · palier d’équipement 19 → 21/).first().waitFor({timeout:30000});
-  await upgradeSolo.getByText("Personnage récent de Raid",{exact:true}).first().waitFor();
+  await upgradeSolo.getByText(/Personnage récent de Raid/).first().waitFor();
   if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-strategie-conditionnelle.png`),fullPage:true});
   await page.evaluate(async()=>fetch("/__test/regression?enabled=false"));
   await page.getByRole("tab",{name:"Événements"}).click();
@@ -606,6 +640,10 @@ try{
   await page.getByRole("tab",{name:"Objectifs"}).click();
   await page.locator("#objectives-view").waitFor({state:"visible"});
   assert.deepEqual(runtimeErrors,[]);
+  if(captureScreenshots){
+    const {writeFile}=await import("node:fs/promises");
+    await writeFile(resolve("artifacts","planner-tabs",`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
+  }
   console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
 }finally{

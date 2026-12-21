@@ -23,8 +23,9 @@ function normalizedCostVariants(lever,cost){
   const base=normalizedCost(lever,cost);
   if(!base)return null;
   const strategies=lever.kind==="level"&&cost.trainingStrategies?.status==="known"?cost.trainingStrategies:null;
+  const gear=lever.kind==="gearTier"?cost.gearStrategies:null;
   const sources=strategies?[...["stockCovered","lowestGold","leastOverfill"].map(key=>({key,route:strategies[key]}))
-    .filter(row=>row.route&&Array.isArray(row.route.costs))]:[{key:"selected",route:{costs:cost.costs}}];
+    .filter(row=>row.route&&Array.isArray(row.route.costs))]:gear?[{key:"selected",route:gear.stockCovered},{key:"flat",route:gear.flat}]:[{key:"selected",route:{costs:cost.costs}}];
   const variants=[],seen=new Set();
   for(const source of sources){
     const variant=normalizedCost(lever,{...cost,costs:source.route.costs});
@@ -32,7 +33,7 @@ function normalizedCostVariants(lever,cost){
     const signature=JSON.stringify(variant.costs.map(item=>[item.resource,item.quantity]).sort(([a],[b])=>a.localeCompare(b)));
     if(seen.has(signature))continue;
     seen.add(signature);
-    const labels={stockCovered:"route couverte par le stock connu",lowestGold:"route à l’or minimal",leastOverfill:"surplus d’XP minimal"};
+    const labels={stockCovered:"route couverte par le stock connu",lowestGold:"route à l’or minimal",leastOverfill:"surplus d’XP minimal",flat:"fabrication à partir des composants"};
     variants.push({...variant,routeKey:source.key,labelSuffix:source.key==="selected"?"":labels[source.key]||source.key});
   }
   return variants.length?variants:null;
@@ -160,6 +161,7 @@ function sharedCombatGroups(rows){
     const fight=["fight","mode"].includes(action.kind);
     const any=fight&&!character&&!trait&&(action.subject?.type==="any"||action.kind==="mode")&&requirementsEmpty(action);
     const canJoin=group=>{
+      if(Boolean(row.requiresAny.length)!==group.blocked)return false;
       if(login||group.login)return login&&group.login;
       if(!fight||!group.fight)return false;
       if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
@@ -194,6 +196,7 @@ function combatOption(group,index){
     (group.trait?"Équipe de trait":"Personnage admissible");
   const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
   return {id:`action:${group.login?"login":index}`,label,kind:"action",
+    baseline:group.rows.every(row=>row.action.status==="doable"&&!row.action.assumedUnknownProgress),
     maxUses:Math.max(...group.rows.map(row=>row.available)),
     presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))]},
@@ -289,7 +292,8 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   const included=valid.filter(analysis=>requested.has(String(analysis.event.id)));
   const events=included.map(analysis=>({id:String(analysis.event.id),name:String(analysis.event.name||analysis.event.id),
     currentPoints:analysis.event.points,currentTier:Number.isSafeInteger(analysis.event.currentTier)?analysis.event.currentTier:0,
-    endTime:analysis.event.endTime,tiers:analysis.tiers}));
+    endTime:analysis.event.endTime,tiers:analysis.tiers,
+    freePoints:summarizePlayableActions(analysis).filter(group=>!group.conditionalProgress).reduce((sum,group)=>sum+group.points,0)}));
   if(!events.length)return {status:"unavailable",reason:"select-an-event-with-known-progress",strategies:[],options:[],
     unknown:{cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0}};
   const candidates=addPrerequisiteLevers(candidateLevers(included),getCost);
@@ -307,7 +311,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   const maxGaps=Object.fromEntries(events.map(event=>{
     const maxTier=Number(targets[event.id]);
     const goal=event.tiers.find(tier=>tier.tier===maxTier)?.goal??event.tiers[0]?.goal??event.currentPoints;
-    return [event.id,Math.max(1,goal-event.currentPoints)];
+    return [event.id,Math.max(0,goal-event.currentPoints-(event.freePoints||0))];
   }));
   const actionOptions=groupActionOptions(included,candidates,stockFor,resourceFor,maxGaps);
   unknownStock+=actionOptions.filter(option=>option.available===false&&option.reason==="unknown-stock").length;

@@ -459,3 +459,23 @@ footer a{color:var(--muted)}
 .planner-compact-row{align-items:flex-start}
 .planner-focused .planner-tabs .ev-stat{min-height:44px}
 .planner-focused footer{padding:8px 4px}
+
+/* Shared event controls and readable scores on narrow screens. */
+.planner-detail-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-items:stretch}
+.planner-detail-actions .button{width:100%;min-width:0;height:44px;min-height:44px;padding:4px 2px;border-radius:10px;font-size:clamp(.70rem,3.35vw,.92rem);line-height:1;white-space:nowrap;display:flex;align-items:center;justify-content:center}
+.button-ignore{background:#692b35;color:#fff;border-color:#a34a58}
+.button-restore{background:#185843;color:#fff;border-color:#329370}
+.planner-summary-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.planner-summary-metrics .planner-score{white-space:nowrap;overflow-wrap:normal;font-size:clamp(.85rem,3.7vw,1.3rem);font-variant-numeric:tabular-nums}
+.progress-track,.event-card__progress-track,.event-player-progress-track,.planner-summary-progress .progress-track{height:11px}
+.roster-freshness{font-size:.82rem}
+.connection:has(.roster-freshness){padding:6px 10px;border-radius:9px;box-shadow:none}
+.roster-loading{display:grid;gap:6px;font-size:.85rem}
+.roster-loading-bar{position:relative;overflow:hidden;height:8px;border-radius:9px;background:rgba(255,255,255,.13)}
+.roster-loading-bar::after{content:"";position:absolute;inset:0 auto 0 0;width:38%;border-radius:inherit;background:var(--planner-green);animation:roster-load 1.15s ease-in-out infinite}
+@keyframes roster-load{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
+@media(prefers-reduced-motion:reduce){.roster-loading-bar::after{animation:none;transform:none;width:100%;opacity:.65}}
+.planner-requirement{display:grid;gap:2px;justify-items:start;font-size:.82rem}
+.planner-stars{display:flex;gap:2px;color:#717782;font-size:1.15rem;line-height:1.15}
+.planner-stars .is-owned{color:#ffd05c}
+.planner-stars--red .is-owned{color:#f36d75}

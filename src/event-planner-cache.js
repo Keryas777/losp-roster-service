@@ -225,13 +225,13 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     (input.resource==="detail"&&!['en','fr'].includes(input.lang))||
     (input.resource==="inventory"&&input.lang!=="fr")||
     input.resource==="detail"&&!/^[A-Za-z0-9_-]{1,128}$/.test(input.eventId||"")||
-    input.resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD'].includes(input.itemType)||
+    input.resource==="inventory"&&!['CONSUMABLE','ISOITEM','SHARD','GEAR','ABILITY_MATERIAL'].includes(input.itemType)||
     typeof input.refresh!=="boolean"||
     input.cacheOnly!==undefined&&typeof input.cacheOnly!=="boolean")return json({error:"invalid-request"},400);
   if(input.resource==="roster")return handlePersonalRoster.call(this,input,fetchImpl,this);
   // SHARD inventory is read only for this request. It contains personal
   // character resources, so never read or write it in Durable Object storage.
-  const ephemeralInventory=input.resource==="inventory"&&input.itemType==="SHARD";
+  const ephemeralInventory=input.resource==="inventory"&&["SHARD","GEAR","ABILITY_MATERIAL"].includes(input.itemType);
   const suffix=input.resource==="detail"?input.eventId+":"+input.lang:input.resource==="inventory"?input.itemType:
     input.resource==="events"?input.lang+":full-v2":"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");

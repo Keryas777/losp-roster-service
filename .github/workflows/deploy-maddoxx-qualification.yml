@@ -1,0 +1,20 @@
+name: Publish qualified Maddoxx corrections
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'work/maddoxx-qualification-20261221'
+    uses: ./.github/workflows/deploy-worker-controlled.yml
+    with:
+      commit_sha: ${{ github.event.pull_request.merge_commit_sha }}
+    secrets: inherit

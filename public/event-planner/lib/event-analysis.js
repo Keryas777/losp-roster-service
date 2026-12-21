@@ -81,6 +81,16 @@ const rosterValue = (kind, rosterEntry, abilityType = null) => {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
 };
 
+// Keep character requirements independent from the event counter and cost data.
+export function requirementFacts(rosterEntry, requirements={}, rosterKnown=true){
+    return Object.entries(ROSTER_FIELDS).filter(([code])=>Number.isSafeInteger(requirements[code])&&requirements[code]>=0)
+      .map(([code,field])=>{
+        const have=rosterKnown?rosterValue(code,rosterEntry):null,need=requirements[code];
+        return {code,have,need,missing:have===null?null:Math.max(0,need-have),
+          status:have===null?'unknown':have>=need?'met':'unmet'};
+      });
+}
+
 // Première exigence non remplie (ordre : possession, étoiles, équipement, niveau), ou null
 function unmetRequirement(rosterEntry, requirements) {
     if (!rosterEntry) return { code: 'notOwned' };
@@ -231,15 +241,18 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         let subject = null;
         let unmet = null;
         const assumptions = [];
+        let requirementDetails=[];
         if (parsed.kind === 'fight') {
             const resolved = resolveSubject(parsed.subject);
             if (resolved.type === 'unknown') return skip(resolved.reasonCode);
             if (resolved.type === 'character') {
                 character = characterRef(resolved.id);
                 subject = { type: 'character' };
+                requirementDetails=requirementFacts(rosterById.get(resolved.id),parsed.requirements,rosterKnown);
                 unmet = rosterKnown ? unmetRequirement(rosterById.get(resolved.id), parsed.requirements) : { code: 'rosterUnavailable' };
             } else if (resolved.type === 'characters') {
                 subject = {type:'characters',characters:resolved.ids.map(characterRef)};
+                requirementDetails=resolved.ids.map(id=>({character:characterRef(id),facts:requirementFacts(rosterById.get(id),parsed.requirements,rosterKnown)}));
                 const missing=resolved.ids.find(id=>!rosterById.has(id));
                 if(!rosterKnown)unmet={code:'rosterUnavailable'};
                 else if(missing)unmet={code:'notOwned'};
@@ -281,7 +294,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             interpretationState:'recognized',completionState:remaining===null?'unknown':'incomplete',
             eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
-            requirements: parsed.requirements || {}, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
+            requirements: parsed.requirements || {}, requirementDetails, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
             remainingActions, loginResetWindows,
             fightsLeft: parsed.kind !== 'login' && remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
             doablePoints, status, reason: ['blocked', 'unknown'].includes(status) ? unmet : null,
@@ -296,7 +309,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             : action.subject?.type === 'trait' ? `trait:${action.subject.traitId}|${action.mode}` : `${action.kind}|${action.index}`;
         if (!groupsByKey.has(key)) {
             const rosterEntry = action.character && rosterById.get(action.character.id);
-            const stats = rosterEntry ? Object.fromEntries(Object.entries(ROSTER_FIELDS).map(([code, field]) => [code, Number(rosterEntry[field]) || 0])) : null;
+            const stats = rosterEntry ? Object.fromEntries(Object.entries(ROSTER_FIELDS).map(([code, field]) => [code, rosterValue(code,rosterEntry)])) : null;
             groupsByKey.set(key, { key, kind: action.kind, mode: action.mode, character: action.character, stats, actions: [] });
         }
         groupsByKey.get(key).actions.push(action.index);

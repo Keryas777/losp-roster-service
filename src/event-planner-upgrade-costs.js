@@ -73,7 +73,7 @@ function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
     return {status:"unknown",reason:"cost-data-unavailable"};
   const hasInstalledSlots=Array.isArray(installedSlots)&&installedSlots.length===6&&
     installedSlots.every(value=>typeof value==="boolean");
-  const totals=new Map();let requiredCharacterLevel=0,prerequisiteKnown=true;
+  const totals=new Map(),gearPieces=[];let requiredCharacterLevel=0,prerequisiteKnown=true;
   // Official GearTier.slots are the pieces equippable at this tier which are
   // required to advance to the next tier. Thus G20 -> G21 consumes G20 slots;
   // the terminal G21 entry can legitimately contain stats and no slots.
@@ -89,12 +89,15 @@ function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
       else requiredCharacterLevel=Math.max(requiredCharacterLevel,slot.level);
       const piece=slot?.piece&&typeof slot.piece==="object"?slot.piece:slot;
       const pieces=piece?.flatCost;
+      const pieceId=typeof piece?.id==="string"&&CHAR_ID.test(piece.id)?piece.id:null;
+      const flatCost=[];
       // A base material is itself the equipped item. A crafted piece has an
       // explicit flatCost expansion; missing that expansion is ambiguous.
       if(pieces===undefined){
         if(typeof piece?.id!=="string"||!CHAR_ID.test(piece.id))
           return {status:"unknown",reason:"incomplete-flat-cost"};
         totals.set(piece.id,(totals.get(piece.id)||0)+1);
+        gearPieces.push({itemId:piece.id,flatCost:null});
         continue;
       }
       if(!Array.isArray(pieces))return {status:"unknown",reason:"incomplete-flat-cost"};
@@ -103,12 +106,15 @@ function gearTierCosts(data,from,to,installedSlots=null,characterLevel=null){
         if(typeof id!=="string"||!CHAR_ID.test(id)||!Number.isSafeInteger(quantity)||quantity<0)
           return {status:"unknown",reason:"invalid-cost-entry"};
         totals.set(id,(totals.get(id)||0)+quantity);
+        flatCost.push({itemId:id,quantity});
       }
+      if(!pieceId)return {status:"unknown",reason:"incomplete-piece-identity"};
+      gearPieces.push({itemId:pieceId,flatCost});
     }
   }
   if(!totals.size)return {status:"unknown",reason:"empty-cost"};
   return {status:"known",costQuality:hasInstalledSlots?"exact":"verified-upper-bound",
-    costScope:"complete-tier-recipes",installedSlotsKnown:hasInstalledSlots,
+    costScope:"complete-tier-recipes",installedSlotsKnown:hasInstalledSlots,gearPieces,
     prerequisite:{characterLevel:requiredCharacterLevel,
       status:prerequisiteKnown&&Number.isSafeInteger(characterLevel)?
         characterLevel>=requiredCharacterLevel?"met":"unmet":"unknown",
