@@ -70,7 +70,7 @@ test("personal events enrich matching approved catalog rows but never add their 
   const personal=[{...approved,name:"Nom personnel",milestone:{brackets:[{objective:{progress:{points:17}}}]}},excluded];
   const enriched=enrichCalendarEvents([approved],personal);
   assert.equal(enriched.length,1);
-  assert.equal(enriched[0].name,"approved");
+  assert.equal(enriched[0].name,"Nom personnel");
   assert.equal(enriched[0].milestone.brackets[0].objective.progress.points,17);
   assert.deepEqual(enriched.map(event=>event.id),["approved"]);
 });
@@ -82,7 +82,7 @@ test("personal details enrich a curated card while public artwork and placement 
     episodic:{type:"personal-campaign",ids:["private-campaign"],rewards:{daily:{description:"Bonus reçu"}}}}),
     milestone:{brackets:[{objective:{progress:{points:125}}}]}};
   const merged=mergeCalendarEvent(catalog,personal);
-  assert.equal(merged.name,"Public name");
+  assert.equal(merged.name,"Private localized name");
   assert.equal(merged.cardArt,ART);
   assert.deepEqual(merged.locationHints,["lohub_wrapper"]);
   assert.equal(merged.episodic.type,"eventCampaign");
@@ -93,12 +93,13 @@ test("personal details enrich a curated card while public artwork and placement 
 
 test("personal details cannot change official event identity, dates, or eligibility hints",()=>{
   const catalog=base("official",{name:"Nom catalogue",startTime:NOW/1000-60,endTime:NOW/1000+60,locationHints:[]});
-  const personal={...catalog,id:"forged",name:"Nom personnel",type:"blitz",startTime:0,endTime:1,locationHints:["lohub_wrapper"],
+  const personal={...catalog,name:"Nom personnel",type:"blitz",startTime:0,endTime:1,locationHints:["lohub_wrapper"],
     milestone:{brackets:[{objective:{progress:{points:7}}}]}};
   const merged=mergeCalendarEvent(catalog,personal);
   assert.deepEqual([merged.id,merged.name,merged.type,merged.startTime,merged.endTime,merged.locationHints],
-    ["official","Nom catalogue","milestone",NOW/1000-60,NOW/1000+60,[]]);
+    ["official","Nom personnel","milestone",NOW/1000-60,NOW/1000+60,[]]);
   assert.equal(merged.milestone.brackets[0].objective.progress.points,7);
+  assert.equal(mergeCalendarEvent(catalog,{...personal,id:"forged"}),catalog);
 });
 
 test("known completed events sort after actionable events while missing claim state stays unknown",()=>{

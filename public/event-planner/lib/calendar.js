@@ -236,7 +236,7 @@ export function currentCalendarGroups(events,eligibility,now=Date.now(),filter="
 }
 export function mergeCalendarEvent(catalogEvent,personalEvent,language="fr"){
   if(!catalogEvent)return personalEvent||null;
-  if(!personalEvent)return catalogEvent;
+  if(!personalEvent||String(catalogEvent.id)!==String(personalEvent.id))return catalogEvent;
   const merge=(catalog,personal)=>{
     if(!catalog||typeof catalog!=="object"||Array.isArray(catalog)||!personal||typeof personal!=="object"||Array.isArray(personal))return personal??catalog;
     const result={...catalog};

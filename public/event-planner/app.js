@@ -1318,7 +1318,7 @@ function requirementResources(parent,character,fact){
           const text=el("div","overview-gold-copy");text.append(el("strong","",characterNameFr(character)),
             el("span","",fmt(row.required)+" éclats nécessaires"),
             el("span","row-detail",row.held===null?"Éclats détenus inconnus":
-              fmt(row.held)+" éclats détenus · "+fmt(row.missing)+" éclat"+(row.missing===1?"":"s")+" manquant"+(row.missing===1?"":"s")));
+              fmt(row.held)+" éclat"+(row.held===1?"":"s")+" détenu"+(row.held===1?"":"s")+" · "+fmt(row.missing)+" éclat"+(row.missing===1?"":"s")+" manquant"+(row.missing===1?"":"s")));
           line.append(text);body.append(line);continue;
         }
         const cell=el("details","overview-resource-cell is-"+row.status),summary=el("summary");
@@ -1360,7 +1360,7 @@ function renderRequirementFacts(parent,action){
         const noun=fact.code==="gearTier"?"palier":fact.code==="level"?"niveau":"étoile";
         const plural=fact.missing!==1?"s":"",adjective=noun==="étoile"?"manquante":"manquant";
         const suffix=fact.code==="yellowStars"?" jaune":fact.code==="redStars"?" rouge":"";
-        line.append(el("span","row-detail",`${fact.missing} ${noun}${plural}${suffix}${plural} ${adjective}${plural}`));
+        line.append(el("span","row-detail",`${fact.missing} ${noun}${plural}${suffix}${suffix?plural:""} ${adjective}${plural}`));
       }
       if(fact.status==="unknown")line.append(el("span","row-detail","Valeur actuelle à vérifier"));
       parent.append(line);
@@ -1419,11 +1419,14 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   }
   const actions=analysis.actions||[];
   const category=a=>overviewCategory(a,overviewAssessment(a));
-  const upgrade=actions.filter(a=>["upgrade","doable","resource"].includes(category(a))&&a.status!=="doable"||a.status==="resource");
   const unknown=actions.filter(a=>category(a)==="unknown");
-  const done=actions.filter(a=>a.status==="done");
+  const done=actions.filter(a=>category(a)==="done");
   const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
-  if(upgrade.length)compactDetails(parent,`Améliorations ou dépenses · ${upgrade.length}`,body=>compactObjectiveRows(body,upgrade,{phase}));
+  for(const [key,title] of [["upgrade","Personnages à améliorer"],["resource","Ressources à obtenir"],
+    ["doable","Améliorations réalisables"]]){
+    const rows=actions.filter(a=>category(a)===key&&a.status!=="doable");
+    if(rows.length)compactDetails(parent,`${title} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase}));
+  }
   if(unknown.length||unparsed.length)compactDetails(parent,`À vérifier · ${unknown.length+unparsed.length}`,body=>{
     if(unknown.length)compactObjectiveRows(body,unknown,{phase});
     for(const item of unparsed)body.append(el("p","row-detail",unparsedObjectiveLabel(item)+" · objectif non interprété"));
@@ -1460,7 +1463,7 @@ function compactEventSections(parent,analysis,{phase=false}={}){
       }else label=stripTags(source.label)||"Obtenir des points de phase";
       const copy=el("span","overview-source-label",label);
       const points=el("strong","overview-source-points",`+${fmt(source.points)} pts`+
-        (source.action==="spend"?" par unité":""));
+        (source.action==="spend"?(source.key==="CORE"?" par noyau":" par unité"):""));
       row.append(icon,copy,points);list.append(row);
     }
   });
