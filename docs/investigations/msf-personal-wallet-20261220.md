@@ -65,9 +65,21 @@ Le scan ne couvre pas toutes les réponses historiques ni les offres non archiv�
 
 Les valeurs d’écran fournies sont historiques et arrondies. Elles n’ont pas servi de quantités exactes. Aucune quantité inconnue n’est remplacée par zéro.
 
-## Observation du client officiel
+## Observation du client officiel — reprise du 21 décembre
 
-Le site officiel propose « Play on Web » et ouvre une connexion Scopely. L’écran de connexion a été atteint. L’authentification personnelle et l’observation des échanges du jeu restent à qualifier. Le navigateur disponible ne fournit pas de journal réseau exploitable pour établir la réponse source. Aucune interface privée n’a été réutilisée et aucun achat ni dépense n’a été déclenché. Aucun secret n’est conservé ici.
+Une nouvelle tentative a utilisé le parcours officiel Play on Web et le code reçu par Gmail, avec l’autorisation explicite du propriétaire. Après la validation, le navigateur est revenu sur le site MSF. Le client a affiché « Your browser does not support WebGL ». La fermeture de l’alerte et un unique rechargement ont reproduit la même erreur.
+
+Le jeu n’a pas atteint l’écran principal. Les boutiques et soldes affichés n’ont pas pu être ouverts ou comparés. Aucune réponse réseau contenant un solde n’a été observée. Le navigateur disponible expose les journaux de console, sans capture des corps réseau dans son interface. Aucun achat ni dépense n’a été déclenché. Aucun secret ni code n’a été écrit dans les fichiers de ce chantier. Les onglets temporaires ont été fermés.
+
+Ce blocage concerne l’environnement utilisé. Il ne prouve pas qu’aucune source de soldes n’existe chez Scopely. L’accessibilité à une application tierce reste indéterminée.
+
+## Observateur local préparé
+
+`tools/investigations/observe-wallet.mjs` ouvre Chrome avec Playwright dans un contexte temporaire. La connexion et la navigation restent manuelles. L’outil écoute les réponses JSON et trames WebSocket textuelles sur les domaines MSF, en mémoire, et affiche uniquement les paires candidates SC/HC et quantités entières avec un chemin expurgé. Il ignore les chemins d’authentification, les paramètres d’URL, les corps bruts et les routes hors domaine. Il ne crée ni HAR ni fichier de session. Chrome peut utiliser un profil temporaire pendant son exécution.
+
+Sur un ordinateur disposant de Chrome avec WebGL fonctionnel, installer Playwright dans un répertoire temporaire, placer les deux fichiers de l’observateur dans ce répertoire, puis exécuter `node observe-wallet.mjs`. Se connecter manuellement au site officiel et ouvrir les écrans en lecture seule. Entrée dans le terminal termine l’observation. Ne pas rediriger la sortie vers un fichier partagé. Les données affichées sont des candidats à confronter à l’écran et à leur contexte.
+
+L’observateur couvre uniquement les JSON HTTP avec longueur annoncée inférieure à 4 Mio et les trames WebSocket textuelles de taille limitée. Il ignore les formats binaires, les domaines externes, les champs inconnus non associés à SC/HC et les requêtes sans longueur annoncée. Les segments de route non reconnus sont masqués. Un résultat vide ne démontre aucune absence de solde. Une source repérée dans le client nécessite encore une autorisation tierce indépendante. Les tests sur données synthétiques réussissent, sans qualification sur un client de jeu réel.
 
 ## Conclusion et suite
 
@@ -75,7 +87,7 @@ Le site officiel propose « Play on Web » et ouvre une connexion Scopely. L’�
 2. Noyaux automatiques via OAuth LoSP : non démontré.
 3. Autres soldes accessibles : aucun vérifié dans ce chantier.
 4. Reproductibilité sur plusieurs comptes : non démontrée.
-5. Intégration dans Maddoxx : l’infrastructure existante pourrait transporter des données si une route autorisée est confirmée. Aucune intégration de soldes n’est justifiée à ce stade.
+5. Intégration dans Maddoxx : l’infrastructure existante pourrait transporter des données si une route autorisée est confirmée. Aucune intégration de soldes n’est justifiée à ce stade. L’observation réseau reste à réaliser dans un environnement compatible WebGL.
 
 Conserver les soldes inconnus dans Maddoxx. Une éventuelle source interne observée dans le client ne serait exploitable que si Scopely autorise explicitement l’accès tiers. Une demande de documentation au fournisseur pourrait préciser l’existence d’un scope ou d’une route appropriée. Aucun changement de scope n’a été fait.
 
@@ -83,4 +95,5 @@ Conserver les soldes inconnus dans Maddoxx. Une éventuelle source interne obser
 
 - `tools/investigations/audit-openapi-wallet.mjs` lit un fichier OpenAPI local sans accès réseau. Exécution avec `node tools/investigations/audit-openapi-wallet.mjs msf-api.json`.
 - Tests synthétiques avec `node --test tools/investigations/audit-openapi-wallet.test.mjs`.
+- Tests synthétiques de l’observateur avec `node --test tools/investigations/observe-wallet.test.mjs`.
 - `tools/investigations/scan-r2-noninventory.js` est une fonction asynchrone à exécuter dans le connecteur Cloudflare autorisé, avec `cloudflare`, l’identifiant du compte et le nom du bucket en paramètres. Elle ne retourne que des compteurs et chemins de champs. Les résultats peuvent varier avec la rétention et les nouveaux relevés.
