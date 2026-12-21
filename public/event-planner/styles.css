@@ -479,3 +479,44 @@ footer a{color:var(--muted)}
 .planner-stars{display:flex;gap:2px;color:#717782;font-size:1.15rem;line-height:1.15}
 .planner-stars .is-owned{color:#ffd05c}
 .planner-stars--red .is-owned{color:#f36d75}
+
+/* The shared LoSP artwork stays anchored to the viewport as details expand. */
+html{background:#05070d}
+body.ev-body{background:none;position:relative;isolation:isolate}
+body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:#05070d url("https://keryas777.github.io/msf/Background.webp") center center/cover no-repeat}
+@supports(height:100lvh){body.ev-body::before{height:100lvh;bottom:auto}}
+.planner-skip-button.button-ignore{background:#692b35;color:#fff;border-color:#a34a58}
+.planner-skip-button.button-restore{background:#185843;color:#fff;border-color:#329370}
+.planner-detail-content .planner-mini-portrait,.overview-resource-icon{object-fit:contain;object-position:center;border-radius:4px}
+.planner-requirement-resources{display:grid;gap:7px;padding:4px 0 8px;min-width:0}
+.overview-gold,.overview-shards{display:flex;align-items:center;gap:9px;min-width:0;
+  padding:7px 9px;border:1px solid var(--border);border-radius:9px;background:rgba(0,0,0,.15)}
+.overview-gold-copy{display:grid;gap:1px;min-width:0;font-size:.86rem}
+.overview-gold .overview-resource-icon,.overview-shards .overview-resource-icon{width:42px;height:42px;flex:0 0 42px}
+.overview-resource-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;min-width:0}
+.overview-resource-cell{min-width:0;border:1px solid var(--border);border-radius:8px;
+  background:rgba(0,0,0,.15);text-align:center;font-size:clamp(10px,2.9vw,13px)}
+.overview-resource-cell.is-covered{background:rgba(42,143,93,.22);border-color:#398360}
+.overview-resource-cell.is-missing{background:rgba(177,55,64,.22);border-color:#994651}
+.overview-resource-cell>summary{display:grid;justify-items:center;gap:2px;cursor:pointer;list-style:none;padding:5px 2px}
+.overview-resource-cell>summary::-webkit-details-marker{display:none}
+.overview-resource-cell .overview-resource-icon{width:min(100%,36px);height:36px}
+.overview-resource-held,.overview-resource-state{line-height:1.2;overflow-wrap:anywhere}
+.overview-resource-name{display:none;overflow-wrap:anywhere;padding:2px 3px 5px}
+.overview-resource-cell[open] .overview-resource-name{display:block}
+.overview-source-list{list-style:none;padding:0;margin:3px 0;display:grid;gap:4px}
+.overview-source{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:7px;
+  padding:5px 6px;border-radius:8px;background:rgba(0,0,0,.14);font-size:.84rem}
+.overview-source-art,.overview-source-art .overview-resource-icon{width:28px;height:28px}
+.overview-source-points{white-space:nowrap;color:var(--planner-green);font-variant-numeric:tabular-nums}
+.event-description-section{padding:4px 3px;font-size:.87rem;line-height:1.5}
+.event-description-section+.event-description-section{border-top:1px solid var(--border);margin-top:5px}
+.event-description-text{margin:4px 0;white-space:pre-line}
+.event-description-bullets{padding-left:1.35rem;margin:4px 0}
+.event-description-bullets li{margin:2px 0}
+@media(max-width:350px){
+  .overview-source{grid-template-columns:22px minmax(0,1fr);gap:4px}
+  .overview-source-art,.overview-source-art .overview-resource-icon{width:22px;height:22px}
+  .overview-source-points{grid-column:2}
+}
