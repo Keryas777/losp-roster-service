@@ -1,0 +1,2614 @@
+{
+  "source": "MSF WebGL 10.5.0 global-metadata.dat IL2CPP v31",
+  "dataSha256": "8263126da3a767f42d3306d9f7045f98aeab8d5ff69014cf8a194ac1f88c2c2d",
+  "types": {
+    "HeroCurrencyConversionData": {
+      "type": "HeroCurrencyConversionData",
+      "fields": [
+        {
+          "name": "<HeroId>k__BackingField",
+          "type": "type-index:63434"
+        },
+        {
+          "name": "<ConvertedCurrencyId>k__BackingField",
+          "type": "type-index:63434"
+        },
+        {
+          "name": "<Redeems>k__BackingField",
+          "type": "type-index:25450"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_HeroId",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "get_ConvertedCurrencyId",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "get_Redeems",
+          "return": "type-index:25445",
+          "parameters": []
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        }
+      ]
+    },
+    "CurrencyItem": {
+      "type": "CurrencyItem",
+      "fields": [
+        {
+          "name": "m_icon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_amount",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_button",
+          "type": "type-index:41496"
+        },
+        {
+          "name": "log",
+          "type": "type-index:53654"
+        },
+        {
+          "name": "_isBeingDestroyed",
+          "type": "type-index:41206"
+        }
+      ],
+      "methods": [
+        {
+          "name": "OnDestroy",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "SetIconAndAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "itemId",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "SetIconAndAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "itemId",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "SetIconAndAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            },
+            {
+              "name": "amount",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "UpdateAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "newAmount",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "UpdateAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "newAmount",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "ShowCurrencyItem",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetTextColor",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "color",
+              "type": "UnityEngine.Color"
+            }
+          ]
+        },
+        {
+          "name": "SetOnClick",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "onClick",
+              "type": "System.Action"
+            }
+          ]
+        },
+        {
+          "name": "SetIconGrayscale",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "bw",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetIcon",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "itemId",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        }
+      ]
+    },
+    "TopBarCurrencyTypes": {
+      "type": "TopBarCurrencyTypes",
+      "fields": [
+        {
+          "name": "value__",
+          "type": "type-index:52562"
+        },
+        {
+          "name": "NONE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA_ISO8",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA_ELDER",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT01",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT02",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT03",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT04",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT05",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT06",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT07",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT08",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT09",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT10",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT11",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_CAMPAIGN_STAMINA_EVENT12",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SOFT",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_HARD",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVA_ELITE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVA_STAMINA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVA_HEAL",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVA_WAR_CONSUMABLE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ALLIANCE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_ELITE",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT01",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT02",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT03",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT04",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT05",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT06",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT07",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT08",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_STAMINA_EVENT09",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_ULTIMUS",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_HYDRA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT01",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT02",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT03",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT04",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT05",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT06",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT07",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT08",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_AVE_KEY_EVENT09",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_DAILY_LIMIT",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ARENA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ARENA_COOLDOWN",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA_REFILL",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA_REFILL_ISO8",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_STAMINA_REFILL_ELDER",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SHARD_CONVERSION",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_BATTLEGROUND_STAMINA",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_BATTLEGROUND",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_0",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_1_A",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_1_B",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_1_C",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_2_A",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_2_B",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_2_C",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_3_A",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_3_B",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ISO8_TIER_3_C",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ELITE_4",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ELITE_5",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ELITE_6",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_ELITE_7",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_PROMOTION",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_PROMOTION_ADV",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_PROMOTION_ULT",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_LTC",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC2",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC3",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC4",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC5",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC6",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC7",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC8",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC9",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_SKIN_STC10",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_GT_REWARD",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_GT_ELITE_REWARD",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_GT_ATTACK_ENERGY",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_UNIVERSAL",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_PD_PROMOTION",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_PD_PROMOTION_ULT",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_BFYB",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_BATTLEWORLD",
+          "type": "type-index:82194"
+        },
+        {
+          "name": "CUR_LEGACY",
+          "type": "type-index:82194"
+        }
+      ],
+      "methods": []
+    },
+    "ShellTopBar": {
+      "type": "ShellTopBar",
+      "fields": [
+        {
+          "name": "log",
+          "type": "type-index:53656"
+        },
+        {
+          "name": "m_backButton",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_currencyItemPrefab",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_globeButton",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_globeButtonOutline",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_homeButtonContainer",
+          "type": "type-index:59432"
+        },
+        {
+          "name": "m_screenTitleIcon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_screenTitle",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_currencyItemParent",
+          "type": "type-index:49059"
+        },
+        {
+          "name": "m_topBarAllianceInfoBar",
+          "type": "type-index:65501"
+        },
+        {
+          "name": "m_topBarParent",
+          "type": "type-index:41992"
+        },
+        {
+          "name": "m_topBarStandard",
+          "type": "type-index:65501"
+        },
+        {
+          "name": "m_topBarStandard_Portrait",
+          "type": "type-index:65501"
+        },
+        {
+          "name": "m_topBarShadow",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_topBarBottomAnchor",
+          "type": "type-index:65501"
+        },
+        {
+          "name": "m_finderBarTitle",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_finderShardHeader",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_finderAvatar",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_finderItemIcon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_finderHeadlineTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_SquadSelectPowerTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_SquadSelectTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_topBarVIP",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_gearButton",
+          "type": "type-index:41496"
+        },
+        {
+          "name": "m_rosterButton",
+          "type": "type-index:41496"
+        },
+        {
+          "name": "m_longBar",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_playerAvatar",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_rosterTabPrefab",
+          "type": "type-index:60435"
+        },
+        {
+          "name": "m_rosterTabContainer",
+          "type": "type-index:59432"
+        },
+        {
+          "name": "m_avatarFrame",
+          "type": "type-index:57987"
+        },
+        {
+          "name": "m_allianceEmblem",
+          "type": "type-index:38616"
+        },
+        {
+          "name": "m_prewarAllianceLabelTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_screenTitleTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_vipTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_vipValueTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_playerNameLevelAndXpBar",
+          "type": "type-index:58016"
+        },
+        {
+          "name": "m_iso8Parent",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_iso8CharRosterPortrait",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_iso8CharNameTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "defaultSettings",
+          "type": "type-index:65338"
+        },
+        {
+          "name": "resizeSettings",
+          "type": "type-index:65338"
+        },
+        {
+          "name": "CURRENCY_RESIZE_THRESHOLD",
+          "type": "type-index:52564"
+        },
+        {
+          "name": "m_tabs",
+          "type": "type-index:15107"
+        },
+        {
+          "name": "OnConfirmExit",
+          "type": "type-index:12435"
+        },
+        {
+          "name": "OnBackButtonPressed",
+          "type": "type-index:37924"
+        },
+        {
+          "name": "OnHomeButtonPressed",
+          "type": "type-index:37924"
+        },
+        {
+          "name": "OnTabSelected",
+          "type": "type-index:11792"
+        },
+        {
+          "name": "m_itemIconFinder",
+          "type": "type-index:52987"
+        },
+        {
+          "name": "m_timerTextTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_timerIcon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_isTimerVisible",
+          "type": "type-index:41206"
+        },
+        {
+          "name": "m_useUtc",
+          "type": "type-index:41206"
+        },
+        {
+          "name": "m_currentTimeS",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "m_endTime",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "m_timeNumPlaces",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "m_OnTimerExpire",
+          "type": "type-index:37917"
+        },
+        {
+          "name": "m_warScoreParent",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_warScorePlayerPointsTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_warScoreEnemyPointsTMP",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_warPlayerAllianceEmblem",
+          "type": "type-index:38616"
+        },
+        {
+          "name": "m_warEnemyAllianceEmblem",
+          "type": "type-index:38616"
+        },
+        {
+          "name": "m_warAttackerRoomSynergyIconPrefab",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_warAttackerRoomSynergyParent",
+          "type": "type-index:47973"
+        },
+        {
+          "name": "m_warAttackerRoomSynergyRow",
+          "type": "type-index:24834"
+        },
+        {
+          "name": "m_warSynergyIconPerRow",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "m_roomBuffIconScale",
+          "type": "type-index:62467"
+        },
+        {
+          "name": "m_roomBuffSpacing",
+          "type": "type-index:62467"
+        },
+        {
+          "name": "m_prevFlags",
+          "type": "type-index:82336"
+        },
+        {
+          "name": "m_avatarReloadCor",
+          "type": "type-index:43636"
+        },
+        {
+          "name": "m_refreshAVECurrencies",
+          "type": "type-index:43636"
+        },
+        {
+          "name": "m_AveCurrenciesSettings",
+          "type": "type-index:82334"
+        },
+        {
+          "name": "m_currencyItemsInPlay",
+          "type": "type-index:25766"
+        },
+        {
+          "name": "WIDESCREEN_OFFSET",
+          "type": "type-index:52564"
+        },
+        {
+          "name": "m_externalCurrencyItems",
+          "type": "type-index:24391"
+        }
+      ],
+      "methods": [
+        {
+          "name": "ShowShardConversionCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowCurrencyItemWithValue",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "redeemersData",
+              "type": "TopBarRedeemersData"
+            },
+            {
+              "name": "amount",
+              "type": "System.Int64"
+            },
+            {
+              "name": "assetTagOverride",
+              "type": "type-index:63445"
+            }
+          ]
+        },
+        {
+          "name": "ShowRedeemerCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "redeemer",
+              "type": "EB.Sparx.RedeemerItem"
+            },
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            }
+          ]
+        },
+        {
+          "name": "ShowCurrencyType",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            },
+            {
+              "name": "displayStr",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "System.Int64"
+            },
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            },
+            {
+              "name": "disablePlusIconOverride",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "HideCurrencyType",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "redeemersData",
+              "type": "TopBarRedeemersData"
+            }
+          ]
+        },
+        {
+          "name": "HideCurrencyType",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "GetSkinTopBarCurrencyTypeFromId",
+          "return": "TopBarCurrencyTypes",
+          "parameters": [
+            {
+              "name": "skinCurrencyId",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "GetSkinCurrencyIdFromTopBarCurrencyType",
+          "return": "System.String",
+          "parameters": [
+            {
+              "name": "skinCurrencyType",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "ShowAvaCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowAvaHealCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowAllianceCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowUltimusCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowRaidBucksCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowArenaBucksCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowArenaBucksOrLegacyCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowArenaCooldownCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowIso8Currency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "currencyKey",
+              "type": "System.String"
+            },
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            },
+            {
+              "name": "disablePlusIcon",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowRedStarPromotionCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowPurpleDiamondPromotionCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowRedStarEliteCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "baseOrb",
+              "type": "type-index:52563"
+            }
+          ]
+        },
+        {
+          "name": "ShowBattlegroundCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowEnergyRefillCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowBattleGroundBucksCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowBattleGroundBucksOrLegacyCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "ShowBattleworldCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "ShowBattleworldCurrencyOrLegacyCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "OnResourceChange",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "status",
+              "type": "EB.Sparx.ResourcesStatus"
+            }
+          ]
+        },
+        {
+          "name": "GetCurrencyItemFromType",
+          "return": "TopBarCurrencyItem",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "UpdateCurrencyItemValue",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "newValue",
+              "type": "System.String"
+            },
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "UpdateCurrencyItemValue",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "resourceType",
+              "type": "System.String"
+            },
+            {
+              "name": "resourceId",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "InitTopBarCurrencyItem",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "currencyItem",
+              "type": "TopBarCurrencyItem"
+            },
+            {
+              "name": "data",
+              "type": "TopBarRedeemersData"
+            },
+            {
+              "name": "isExternal",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "OnAllianceResourceChange",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "status",
+              "type": "EB.Sparx.ResourcesStatus"
+            }
+          ]
+        },
+        {
+          "name": "DeclareExternalCurrencyItem",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "item",
+              "type": "TopBarCurrencyItem"
+            }
+          ]
+        }
+      ]
+    },
+    "TopBarCurrencyItem": {
+      "type": "TopBarCurrencyItem",
+      "fields": [
+        {
+          "name": "m_icon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "m_value",
+          "type": "type-index:64516"
+        },
+        {
+          "name": "m_plusIcon",
+          "type": "type-index:51824"
+        },
+        {
+          "name": "layoutGroup",
+          "type": "type-index:49059"
+        },
+        {
+          "name": "m_type",
+          "type": "type-index:82193"
+        },
+        {
+          "name": "m_iconReloadAttempts",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "m_amount",
+          "type": "type-index:52579"
+        },
+        {
+          "name": "m_disablePlusIconOverride",
+          "type": "type-index:41206"
+        },
+        {
+          "name": "m_redeemer",
+          "type": "type-index:59459"
+        },
+        {
+          "name": "m_redeemerData",
+          "type": "type-index:65331"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_Redeemer",
+          "return": "EB.Sparx.RedeemerItem",
+          "parameters": []
+        },
+        {
+          "name": "get_AmountAsInt",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "Awake",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "Init",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            },
+            {
+              "name": "displayStr",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "System.Int64"
+            },
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            },
+            {
+              "name": "disablePlusIconOverride",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "Init",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "redeemer",
+              "type": "EB.Sparx.RedeemerItem"
+            },
+            {
+              "name": "displayStr",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "System.Int32"
+            },
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            },
+            {
+              "name": "disablePlusIconOverride",
+              "type": "type-index:41229"
+            }
+          ]
+        },
+        {
+          "name": "Init",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "redeemersData",
+              "type": "TopBarRedeemersData"
+            },
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            }
+          ]
+        },
+        {
+          "name": "ApplySettings",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "settings",
+              "type": "TopBarCurrencySettings"
+            }
+          ]
+        },
+        {
+          "name": "Represents",
+          "return": "System.Boolean",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "Represents",
+          "return": "System.Boolean",
+          "parameters": [
+            {
+              "name": "other",
+              "type": "EB.Sparx.RedeemerItem"
+            }
+          ]
+        },
+        {
+          "name": "ShowPlusIcon",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "SetIcon",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "iconOverride",
+              "type": "type-index:63445"
+            }
+          ]
+        },
+        {
+          "name": "SetIconPostLoad",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "RetryLoadingIcon",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "GetSprite",
+          "return": "UnityEngine.Sprite",
+          "parameters": []
+        },
+        {
+          "name": "UpdateValue",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "displayStr",
+              "type": "System.String"
+            },
+            {
+              "name": "amount",
+              "type": "type-index:52595"
+            }
+          ]
+        },
+        {
+          "name": "Refresh",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "OnRedeemerDataSelected",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "OnSelected",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "GoTo",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "type",
+              "type": "TopBarCurrencyTypes"
+            }
+          ]
+        },
+        {
+          "name": "UCTopBarCallback",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "OnDestroy",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        }
+      ]
+    },
+    "UniversalCurrencyManager": {
+      "type": "UniversalCurrencyManager",
+      "fields": [
+        {
+          "name": "UC_ENTITLEMENT",
+          "type": "type-index:63451"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_IsPlayerEntitled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "get_Enabled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "get_PurchasingEnabled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "get_GetMoreRedirectToWeb",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        }
+      ]
+    },
+    "Seasons.SeasonsManager": {
+      "type": "Seasons.SeasonsManager",
+      "fields": [
+        {
+          "name": "s_instance",
+          "type": "type-index:61186"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_Instance",
+          "return": "Seasons.SeasonsManager",
+          "parameters": []
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "IsBattleWorldLegacyCurrencyFeatureEnabled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "IsCurrencyRetirementEnabled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "IsAllianceDonationShowLegacyCurrencyEnabled",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "SetupRetiredCurrencies",
+          "return": "Cysharp.Threading.Tasks.UniTask",
+          "parameters": []
+        },
+        {
+          "name": "IsChapterCurrencyEvent",
+          "return": "System.Boolean",
+          "parameters": [
+            {
+              "name": "shopMode",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "GetMostRecentChapterEventOrNull",
+          "return": "CurrencyEvent",
+          "parameters": []
+        },
+        {
+          "name": "GetMostRecentChapterEventOrNull",
+          "return": "CurrencyEvent",
+          "parameters": [
+            {
+              "name": "currencyEvents",
+              "type": "type-index:24696"
+            }
+          ]
+        },
+        {
+          "name": "GetAllActiveChapterEventsOrderedByMostRecent",
+          "return": "type-index:24696",
+          "parameters": []
+        },
+        {
+          "name": "ShowCurrentAllianceDonationCurrency",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "show",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "RetireResources",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "response",
+              "type": "EB.Sparx.Response"
+            }
+          ]
+        },
+        {
+          "name": "IsThereAnyResourceToConvert",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "GetRetireResourceData",
+          "return": "Seasons.RetireResourcesData",
+          "parameters": [
+            {
+              "name": "response",
+              "type": "EB.Sparx.Response"
+            }
+          ]
+        },
+        {
+          "name": "GetCurrencyConversionModels",
+          "return": "type-index:25372",
+          "parameters": [
+            {
+              "name": "retireData",
+              "type": "Seasons.RetireResourcesData"
+            }
+          ]
+        },
+        {
+          "name": "UpdatePlayerBalances",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "conversionModels",
+              "type": "type-index:25372"
+            }
+          ]
+        },
+        {
+          "name": "UpdateSourceResourceBalance",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "sourceResource",
+              "type": "EB.Sparx.ResourcesType"
+            },
+            {
+              "name": "sourceRetiredAmount",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "UpdateTargetResourceBalance",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "targetResource",
+              "type": "EB.Sparx.ResourcesType"
+            },
+            {
+              "name": "totalConversionAmount",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "ShowCurrencyConversionPopups",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "models",
+              "type": "type-index:25372"
+            }
+          ]
+        }
+      ]
+    },
+    "EB.Sparx.ResourcesAPI": {
+      "type": "EB.Sparx.ResourcesAPI",
+      "fields": [
+        {
+          "name": "ResourcesAPIVersion",
+          "type": "type-index:52548"
+        },
+        {
+          "name": "_api",
+          "type": "type-index:46044"
+        }
+      ],
+      "methods": [
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "api",
+              "type": "EB.Sparx.EndPoint"
+            }
+          ]
+        },
+        {
+          "name": "FetchStatus",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "cb",
+              "type": "type-index:12013"
+            }
+          ]
+        }
+      ]
+    },
+    "EB.Sparx.ResourcesType": {
+      "type": "EB.Sparx.ResourcesType",
+      "fields": [
+        {
+          "name": "RES_EFFECTIVE_INFINITE_MAX",
+          "type": "type-index:52598"
+        },
+        {
+          "name": "RES_TRUE_INFINITE_MAX",
+          "type": "type-index:52598"
+        },
+        {
+          "name": "<Name>k__BackingField",
+          "type": "type-index:63426"
+        },
+        {
+          "name": "<Max>k__BackingField",
+          "type": "type-index:52579"
+        },
+        {
+          "name": "<RetireTime>k__BackingField",
+          "type": "type-index:52579"
+        },
+        {
+          "name": "<ResVersion>k__BackingField",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "<GiftLimits>k__BackingField",
+          "type": "type-index:60028"
+        },
+        {
+          "name": "LastGrowthTime",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "NextGrowthAmount",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "NextGrowthTime",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "NextFullGrowthTime",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "GrowthInterval",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "GrowthCounter",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "GrowthAmountSchedule",
+          "type": "type-index:25066"
+        },
+        {
+          "name": "PeriodicRefreshTime",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "PeriodicRefreshAmount",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "PeriodicRefreshInterval",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "PeriodicRefreshOffset",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "_Amount",
+          "type": "type-index:52579"
+        },
+        {
+          "name": "LastReportedAmount",
+          "type": "type-index:52579"
+        },
+        {
+          "name": "growthAmountBuffs",
+          "type": "type-index:24578"
+        },
+        {
+          "name": "growthTimeReduceBuffs",
+          "type": "type-index:24578"
+        }
+      ],
+      "methods": [
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "name",
+              "type": "System.String"
+            },
+            {
+              "name": "resData",
+              "type": "type-index:48705"
+            }
+          ]
+        },
+        {
+          "name": "ToString",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "GetNextGrowthTime_UTC",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetNextGrowthTime_UTC_unbuffed",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetNextGrowthTime_Local",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetNextFullGrowthTime_UTC",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetNextFullGrowthTime_UTC_unbuffed",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetNextFullGrowthTime_Local",
+          "return": "System.DateTime",
+          "parameters": []
+        },
+        {
+          "name": "GetBuffs",
+          "return": "type-index:24577",
+          "parameters": [
+            {
+              "name": "scope",
+              "type": "EB.Sparx.ResourcesBuffScope"
+            }
+          ]
+        },
+        {
+          "name": "ClearBuffCache",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "GetNextGrowthAmount",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "GetNextGrowthTime",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "GetGrowthInterval",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "GetNextFullGrowthTime",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "EstimateAmountAt",
+          "return": "System.Int64",
+          "parameters": [
+            {
+              "name": "time",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "EstimateNextGrowthTimeAt",
+          "return": "System.Int32",
+          "parameters": [
+            {
+              "name": "time",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "EstimateAmount",
+          "return": "System.Int64",
+          "parameters": []
+        },
+        {
+          "name": "EstimateNextGrowthTime",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "IsReportedAmountOutOfDate",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "UpdateReportedAmount",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "Internal_SetAmount",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "amount",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "Internal_SetMax",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "max",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "Internal_SetRetireTime",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "retireTime",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "Internal_SetGrowth",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "nextAmount",
+              "type": "System.Int32"
+            },
+            {
+              "name": "nextTime",
+              "type": "System.Int32"
+            },
+            {
+              "name": "nextFullGrowthTime",
+              "type": "System.Int32"
+            },
+            {
+              "name": "growthInterval",
+              "type": "System.Int32"
+            },
+            {
+              "name": "lastGrowthTime",
+              "type": "System.Int32"
+            },
+            {
+              "name": "growthCounter",
+              "type": "System.Int32"
+            },
+            {
+              "name": "growthAmountSchedule",
+              "type": "type-index:25065"
+            }
+          ]
+        },
+        {
+          "name": "get_Amount",
+          "return": "System.Int64",
+          "parameters": []
+        },
+        {
+          "name": "get_Name",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "set_Name",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "get_Max",
+          "return": "System.Int64",
+          "parameters": []
+        },
+        {
+          "name": "set_Max",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "get_RetireTime",
+          "return": "System.Int64",
+          "parameters": []
+        },
+        {
+          "name": "set_RetireTime",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int64"
+            }
+          ]
+        },
+        {
+          "name": "get_ResVersion",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "set_ResVersion",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "get_GiftLimits",
+          "return": "EB.Sparx.ResourceGiftLimits",
+          "parameters": []
+        },
+        {
+          "name": "set_GiftLimits",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "EB.Sparx.ResourceGiftLimits"
+            }
+          ]
+        },
+        {
+          "name": "HandleThreshold",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "index",
+              "type": "System.Int32"
+            },
+            {
+              "name": "value",
+              "type": "System.Int32"
+            }
+          ]
+        }
+      ]
+    },
+    "EB.Sparx.ResourcesStatus": {
+      "type": "EB.Sparx.ResourcesStatus",
+      "fields": [
+        {
+          "name": "<Types>k__BackingField",
+          "type": "type-index:25493"
+        }
+      ],
+      "methods": [
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "data",
+              "type": "type-index:48705"
+            }
+          ]
+        },
+        {
+          "name": "Update",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "GetResource",
+          "return": "EB.Sparx.ResourcesType",
+          "parameters": [
+            {
+              "name": "typeName",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "GetGiftableResources",
+          "return": "type-index:25492",
+          "parameters": []
+        },
+        {
+          "name": "GetAmount",
+          "return": "System.Int64",
+          "parameters": [
+            {
+              "name": "typeName",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "OnBuffsUpdated",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "buff",
+              "type": "EB.Sparx.Buff"
+            }
+          ]
+        },
+        {
+          "name": "get_Types",
+          "return": "type-index:25492",
+          "parameters": []
+        },
+        {
+          "name": "set_Types",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "type-index:25492"
+            }
+          ]
+        }
+      ]
+    },
+    "EB.Sparx.ResourceConversion": {
+      "type": "EB.Sparx.ResourceConversion",
+      "fields": [
+        {
+          "name": "<LastConversionTime>k__BackingField",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "<OldResourceValue>k__BackingField",
+          "type": "type-index:52538"
+        },
+        {
+          "name": "<OldResourceName>k__BackingField",
+          "type": "type-index:63426"
+        },
+        {
+          "name": "<NewResourceName>k__BackingField",
+          "type": "type-index:63426"
+        },
+        {
+          "name": "<NewResourceAmountAdded>k__BackingField",
+          "type": "type-index:52538"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_LastConversionTime",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "set_LastConversionTime",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "get_OldResourceValue",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "set_OldResourceValue",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": "get_OldResourceName",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "set_OldResourceName",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "get_NewResourceName",
+          "return": "System.String",
+          "parameters": []
+        },
+        {
+          "name": "set_NewResourceName",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "get_NewResourceAmountAdded",
+          "return": "System.Int32",
+          "parameters": []
+        },
+        {
+          "name": "set_NewResourceAmountAdded",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "value",
+              "type": "System.Int32"
+            }
+          ]
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "name",
+              "type": "System.String"
+            },
+            {
+              "name": "data",
+              "type": "type-index:48705"
+            }
+          ]
+        }
+      ]
+    },
+    "EB.Sparx.ResourcesManager": {
+      "type": "EB.Sparx.ResourcesManager",
+      "fields": [
+        {
+          "name": "_api",
+          "type": "type-index:60074"
+        },
+        {
+          "name": "_status",
+          "type": "type-index:60086"
+        },
+        {
+          "name": "_conversions",
+          "type": "type-index:15094"
+        },
+        {
+          "name": "_resourceResets",
+          "type": "type-index:14983"
+        },
+        {
+          "name": "buffFindParams",
+          "type": "type-index:48693"
+        },
+        {
+          "name": "OnResourceChange",
+          "type": "type-index:80328"
+        },
+        {
+          "name": "OnResourceThreshold",
+          "type": "type-index:80330"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get_Status",
+          "return": "EB.Sparx.ResourcesStatus",
+          "parameters": []
+        },
+        {
+          "name": "get_Conversions",
+          "return": "type-index:15093",
+          "parameters": []
+        },
+        {
+          "name": "get_ResourceResets",
+          "return": "type-index:14982",
+          "parameters": []
+        },
+        {
+          "name": "GetResource",
+          "return": "EB.Sparx.ResourcesType",
+          "parameters": [
+            {
+              "name": "typeName",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "GetBuffs",
+          "return": "type-index:24577",
+          "parameters": [
+            {
+              "name": "scope",
+              "type": "type-index:60079"
+            }
+          ]
+        },
+        {
+          "name": "GetBuffs",
+          "return": "type-index:24577",
+          "parameters": [
+            {
+              "name": "uid",
+              "type": "EB.Sparx.Id"
+            },
+            {
+              "name": "scope",
+              "type": "type-index:60079"
+            }
+          ]
+        },
+        {
+          "name": "GetBuffsForResource",
+          "return": "type-index:24577",
+          "parameters": [
+            {
+              "name": "resName",
+              "type": "System.String"
+            },
+            {
+              "name": "scope",
+              "type": "type-index:60079"
+            }
+          ]
+        },
+        {
+          "name": "GetBuffsForResource",
+          "return": "type-index:24577",
+          "parameters": [
+            {
+              "name": "uid",
+              "type": "EB.Sparx.Id"
+            },
+            {
+              "name": "resName",
+              "type": "System.String"
+            },
+            {
+              "name": "scope",
+              "type": "type-index:60079"
+            }
+          ]
+        },
+        {
+          "name": "GetScopeString",
+          "return": "System.String",
+          "parameters": [
+            {
+              "name": "scope",
+              "type": "EB.Sparx.ResourcesBuffScope"
+            }
+          ]
+        },
+        {
+          "name": "Fetch",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "GetAmount",
+          "return": "System.Int64",
+          "parameters": [
+            {
+              "name": "typeName",
+              "type": "System.String"
+            }
+          ]
+        },
+        {
+          "name": "GetGiftableResources",
+          "return": "type-index:25492",
+          "parameters": []
+        },
+        {
+          "name": "OnFetch",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "err",
+              "type": "System.String"
+            },
+            {
+              "name": "data",
+              "type": "System.Collections.Hashtable"
+            }
+          ]
+        },
+        {
+          "name": "OnResourceData",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "data",
+              "type": "System.Collections.Hashtable"
+            }
+          ]
+        },
+        {
+          "name": "OnConversionData",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "data",
+              "type": "System.Collections.Hashtable"
+            }
+          ]
+        },
+        {
+          "name": "OnResourceResetsData",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "data",
+              "type": "System.Collections.Hashtable"
+            }
+          ]
+        },
+        {
+          "name": "PrintHashTable",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "title",
+              "type": "System.String"
+            },
+            {
+              "name": "data",
+              "type": "System.Collections.Hashtable"
+            }
+          ]
+        },
+        {
+          "name": "UpdateResource",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "status",
+              "type": "EB.Sparx.ResourcesStatus"
+            },
+            {
+              "name": "update",
+              "type": "System.Object"
+            }
+          ]
+        },
+        {
+          "name": "OnUpdate",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "update",
+              "type": "System.Object"
+            }
+          ]
+        },
+        {
+          "name": "OnBuffsUpdated",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "buff",
+              "type": "EB.Sparx.Buff"
+            }
+          ]
+        },
+        {
+          "name": "OnBuffsAvailable",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "db",
+              "type": "EB.Sparx.BuffsDB"
+            }
+          ]
+        },
+        {
+          "name": "Initialize",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "config",
+              "type": "EB.Sparx.Config"
+            }
+          ]
+        },
+        {
+          "name": "get_UpdateOffline",
+          "return": "System.Boolean",
+          "parameters": []
+        },
+        {
+          "name": "Connect",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "Update",
+          "return": "System.Void",
+          "parameters": []
+        },
+        {
+          "name": "Disconnect",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "isLogout",
+              "type": "System.Boolean"
+            }
+          ]
+        },
+        {
+          "name": "Async",
+          "return": "System.Void",
+          "parameters": [
+            {
+              "name": "message",
+              "type": "System.String"
+            },
+            {
+              "name": "payload",
+              "type": "System.Object"
+            }
+          ]
+        },
+        {
+          "name": ".ctor",
+          "return": "System.Void",
+          "parameters": []
+        }
+      ]
+    }
+  }
+}
