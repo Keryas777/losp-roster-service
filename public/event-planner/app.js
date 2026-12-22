@@ -767,13 +767,18 @@ async function loadSelectedDetail(id,options={}){
 }
 async function showSelected(id,options={}){
   if(!canAnalyze(id))return;
-  state.listScrollY=window.scrollY;state.selectedId=String(id);state.detailLoading=true;
+  const reopening=state.selectedId!==String(id)&&state.details.has(String(id))&&!state.refreshing;
+  if(state.selectedId!==String(id))state.listScrollY=window.scrollY;
+  state.selectedId=String(id);state.detailLoading=true;
   const root=$("selected-event");root.dataset.costsReady="false";$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();syncPlannerFocus();
   const bar=el("div","planner-detail-bar");
   const loading=el("div","loading-state");loading.setAttribute("role","status");loading.setAttribute("aria-live","polite");
   loading.append(el("span","loading-spinner"),el("span","","Récupération de la progression, des objectifs et des récompenses…"));
   root.append(bar,loading);scrollImmediately(0);
   state.detailLimitReached=false;
+  // Reopening a previously viewed event also refreshes its personal snapshot.
+  // loadOverview clears the old details before returning to this view.
+  if(reopening){await loadOverview({refreshRoster:true});return;}
   const pair=await loadSelectedDetail(id,options);
   if(pair.superseded||state.selectedId!==String(id))return;
   state.detailLoading=false;

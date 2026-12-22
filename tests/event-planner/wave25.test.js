@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {writeFileSync} from "node:fs";
 import {analyzeMilestoneEvent,withPersonalScoring} from "../../public/event-planner/lib/event-analysis.js";
 import {summarizePlayableActions} from "../../public/event-planner/lib/strategy-model.js";
-import {overviewTargetTier,overviewFreeWithoutCounter} from "../../public/event-planner/lib/overview-presentation.js";
+import {overviewTargetTier,overviewFreeWithoutCounter,overviewCategory,overviewCostRows,overviewFeasibility} from "../../public/event-planner/lib/overview-presentation.js";
 
 const characters=[
   {id:"MoleMan",nameEn:"Mole Man",nameFr:"Homme-taupe",traits:[]},
@@ -44,6 +45,7 @@ test("gear, resources, fights and projection move through the full lifecycle",()
     [21,[3000,2000],1548500,["doable","doable"],15000],
     [21,[10000,10000],1563500,["done","done"],0]
   ];
+  const trace=[];
   for(const [gear,counts,score,statuses,remainingGain] of stages){
     const a=analyze(event(counts,score),gear);
     assert.deepEqual(a.actions.map(x=>x.status),statuses);
@@ -51,6 +53,22 @@ test("gear, resources, fights and projection move through the full lifecycle",()
     assert.equal(a.event.points+gain(a),gear===20?1543500:1563500);
     assert.equal(a.actions.some(x=>x.requirementDetails?.some(f=>f.status==="unmet")),gear===20);
     assert.equal(a.actions.filter(x=>x.status==="done").length,counts[0]===10000?2:0);
+    trace.push({gear,counters:counts,score,remainingGain:gain(a),projected:score+gain(a),
+      actions:a.actions.map(x=>({character:x.character?.id,status:x.status,eligibility:x.eligibilityState,
+        remaining:x.remaining,category:overviewCategory(x)}))});
+  }
+  if(process.env.WAVE25_TRACE_PATH)writeFileSync(process.env.WAVE25_TRACE_PATH,JSON.stringify(trace,null,2));
+});
+
+test("equipment costs distinguish missing, sufficient and unknown stocks before upgrading",()=>{
+  const cost={status:"known",costs:[{itemId:"GEAR_A",quantity:100},{itemId:"SC",quantity:50}]};
+  const action=analyze(event([0,0]),20).actions[0];
+  for(const [held,expected] of [[20,"resource"],[100,"doable"],[null,"unknown"]]){
+    const rows=overviewCostRows(cost,{stockFor:id=>id==="SC"?{quantity:50}:held===null?null:{quantity:held}});
+    const feasibility=overviewFeasibility(rows);
+    assert.equal(feasibility,expected);
+    assert.equal(overviewCategory(action,feasibility),expected==="unknown"?"upgrade":expected);
+    assert.equal(rows.find(r=>r.id==="GEAR_A").missing,held===null?null:Math.max(0,100-held));
   }
 });
 

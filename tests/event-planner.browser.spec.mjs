@@ -569,6 +569,12 @@ try{
       const restore=page.locator('#selected-event [data-action="restore"]');
       await restore.waitFor();assert.equal(await restore.innerText(),"Réintégrer");
       await restore.click();await skip.waitFor();
+      await page.getByRole("tab",{name:"Événements"}).click();
+      const reopened=apiCalls.length;
+      await page.locator('#events-list [data-action="select"]').first().click();
+      await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
+      assert.ok(apiCalls.slice(reopened).some(c=>c.resource==="roster"&&c.refresh==="1"));
+      assert.ok(apiCalls.slice(reopened).some(c=>c.resource==="detail"&&c.refresh==="1"));
     }
     await page.evaluate(async()=>{await fetch("/__test/wave25?step=off");await fetch("/__test/phase2?enabled=false");});
   };
@@ -610,6 +616,7 @@ try{
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator("#event-list-view").waitFor({state:"visible"});
   await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
+  await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
   const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
   assert.ok(await finished.count()>0);
   assert.equal(await finished.evaluate(el=>el.open),false);

@@ -8,7 +8,7 @@ Liste et fiche d’analyse uniquement. Les interfaces Plan solo et Plan global c
 
 1. **Récompenses du palier visé** — Le résumé rejetait une sélection devenue inférieure au score, tandis que l’aperçu des récompenses la conservait. Les deux utilisent désormais `overviewTargetTier`. La sélection reste valable si elle est encore supérieure au score. Sans palier supérieur ou score connu, aucun aperçu trompeur. Tests successifs 62 à 65 et fin de progression.
 2. **Grille** — Le symbole occupait une ligne supplémentaire. Il est placé à côté de l’illustration, avec une quantité requise légèrement réduite. Les quatre colonnes et le bloc or indépendant sont conservés. Le scénario mobile utilise 14 composants avec stocks variés et illustrations officielles réutilisées.
-3. **Actualisation** — Les réponses personnelles restaient en mémoire après leur résolution et les détails pouvaient être réutilisés sans limite. Les rafraîchissements explicites et le retour au premier plan actualisent les données personnelles, avec regroupement des requêtes en cours et protection contre les réponses périmées. Les compteurs de la liste et du détail sont rapprochés par identité non ambiguë. Un prérequis satisfait sans compteur fiable reste une action réalisable à progression inconnue, sans gain chiffré. Un compteur saturé reste terminé. Les différences d’inventaire conservent les ressources non modifiées. Les calculs communs sont réutilisés.
+3. **Actualisation** — Les réponses personnelles restaient en mémoire après leur résolution et les détails pouvaient être réutilisés sans limite. Les rafraîchissements explicites, la réouverture d’une fiche et le retour au premier plan actualisent les données personnelles, avec regroupement des requêtes en cours et protection contre les réponses périmées. Les compteurs de la liste et du détail sont rapprochés par identité non ambiguë. Un prérequis satisfait sans compteur fiable reste une action réalisable à progression inconnue, sans gain chiffré. Un compteur saturé reste terminé. Les différences d’inventaire conservent les ressources non modifiées. Les calculs communs sont réutilisés.
 4. **Sources sans plafond** — Les lignes sans illustration n’occupent plus de colonne vide. Le singulier est utilisé pour un point.
 5. **Ignorer et réintégrer** — La fiche ouverte conservait son ancien bouton après modification de la liste. Le bouton est synchronisé sur la préférence commune, en place, dans les deux sens et entre onglets. La délégation de clic capture l’action avant toute modification du bouton.
 
@@ -32,3 +32,12 @@ Les mesures proviennent de fixtures reproductibles, pas du compte personnel du j
 ## Limites
 
 Les données personnelles réelles ne sont pas accessibles dans le navigateur de qualification. Un compteur absent des réponses de Scopely reste inconnu et ne contribue pas à la projection. La validation physique sur Safari iPhone reste nécessaire. Les références de publication seront ajoutées après le contrôle de production.
+
+## Résultats avant fusion
+
+- Tests ciblés locaux : 435/435.
+- Suite générale locale : 1 224/1 229. Les cinq échecs sont exactement ceux de la base 1 217/1 222.
+- Suites navigateur complètes Chromium et WebKit réussies. Largeurs 320, 375, 390 et 430 px.
+- La trace de test simule simultanément l’Homme-taupe et Docteur Fatalis, de G20 à G21. Score 1 543 500, gain restant 0 avant amélioration, 20 000 après, puis 15 000 après progression partielle et 0 après saturation. Projection finale 1 563 500 après amélioration, sans double comptage.
+- Les contrôles de réouverture et de retour au premier plan vérifient les demandes de données fraîches. Les captures utilisent des données de test, aucune session personnelle.
+- PR technique #303. Le contrôle automatique de la suite générale signale les cinq échecs historiques de collecte différentielle.
