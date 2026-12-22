@@ -44,3 +44,14 @@ de reprise des réponses volumineuses et contrôles de cache Access réussis.
 Les quatre empreintes statiques de la vague 2.7 correspondent au journal
 technique. La stabilité après publication doit être vérifiée dans la télémétrie
 et sur une session propriétaire réelle.
+
+## Contrôle après V404
+
+La V404 a servi les routes privées observées avec succès. Les journaux du
+cron ont néanmoins montré des pics jusqu'à 326 ms de CPU, corrélés aux
+passages du collecteur différentiel en cours. Ces passages relisent les
+objets archivés et traitent les réponses fournisseur. Le budget par passage
+compte désormais aussi les relectures des objets et passe à 256 Kio.
+La réponse individuelle est finalisée avant de rendre la main au passage
+suivant. Aucun curseur, plafond quotidien ou consentement n'est réinitialisé.
+La corrélation ne permet pas d'attribuer chaque milliseconde à une fonction.
