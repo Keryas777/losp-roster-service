@@ -80,3 +80,16 @@ export function descriptionBlocks(value){
   while(lines.at(-1)?.kind==="break")lines.pop();
   return lines;
 }
+
+// The summary and the reward preview must use the same validated target.
+export function overviewTargetTier(analysis, selectedTier=null){
+  const score=analysis?.event?.points, tiers=analysis?.tiers||[];
+  if(!Number.isSafeInteger(score))return null;
+  const next=tiers.filter(t=>Number.isFinite(t.goal)&&t.goal>score).sort((a,b)=>a.goal-b.goal);
+  return (selectedTier!=null?next.find(t=>t.tier===Number(selectedTier)):null)||next[0]||null;
+}
+
+export function overviewFreeWithoutCounter(action){
+  return action?.status==="unknown"&&action.progressState==="unknown"&&
+    action.eligibilityState==="eligible"&&["fight","mode","free"].includes(action.kind);
+}

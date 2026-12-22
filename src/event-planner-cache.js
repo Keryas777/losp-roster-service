@@ -177,7 +177,15 @@ async function loadResource(input,fetchImpl){
         total:input.previous.upstream?.total??null,totalVerified:input.previous.upstream?.totalVerified===true,
         asOf:previousAsOf,unchanged:true};
     }
-    return {data:result.data,calls:result.calls,pages:result.pages,total:result.total,
+    let data=result.data;
+    if(previousAsOf&&Array.isArray(input.previous?.data)){
+      const itemId=row=>typeof row?.item==="string"?row.item:row?.item?.id??row?.id;
+      const merged=new Map(input.previous.data.map(row=>[itemId(row),row]));
+      if(data.some(row=>!itemId(row)))return {error:"invalid-provider-response",calls:result.calls};
+      for(const row of data)merged.set(itemId(row),row);
+      data=[...merged.values()];
+    }
+    return {data,calls:result.calls,pages:result.pages,total:data.length,
       totalVerified:result.totalVerified,asOf:result.asOf};
   }
   return {error:"invalid-request",status:400};
@@ -194,8 +202,13 @@ async function handlePersonalRoster(input,fetchImpl,instance){
   if(cached&&cached.expiresAt>now&&!input.refresh)
     return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
   instance.rosterInflight??=new Map();
-  if(instance.rosterInflight.has("personal"))
-    return (await instance.rosterInflight.get("personal")).clone();
+  if(instance.rosterInflight.has("personal")){
+    const prior=instance.rosterInflight.get("personal");
+    if(!input.refresh||instance.rosterInflightRefresh)return (await prior).clone();
+    await prior;
+    if(instance.rosterInflight.get("personal")===prior)instance.rosterInflight.delete("personal");
+    if(instance.rosterInflight.has("personal"))return (await instance.rosterInflight.get("personal")).clone();
+  }
   const task=(async()=>{
     const result=await loadResource(input,fetchImpl);
     if(result.error){
@@ -214,7 +227,12 @@ async function handlePersonalRoster(input,fetchImpl,instance){
     return json(response);
   })();
   instance.rosterInflight.set("personal",task);
-  try{return (await task).clone();}finally{instance.rosterInflight.delete("personal");}
+  instance.rosterInflightRefresh=Boolean(input.refresh);
+  try{return (await task).clone();}finally{
+    if(instance.rosterInflight.get("personal")===task){
+      instance.rosterInflight.delete("personal");instance.rosterInflightRefresh=false;
+    }
+  }
 }
 
 export async function handleEventPlannerCache(request,fetchImpl=fetch){
@@ -236,7 +254,14 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     input.resource==="events"?input.lang+":full-v2":"";
   const slot="planner:"+[input.resource,suffix].filter(Boolean).join(":");
   this.inflight??=new Map();
-  if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();
+  this.inflightRefresh??=new Set();
+  if(this.inflight.has(slot)){
+    const prior=this.inflight.get(slot);
+    if(!input.refresh||this.inflightRefresh.has(slot))return (await prior).clone();
+    await prior;
+    if(this.inflight.get(slot)===prior)this.inflight.delete(slot);
+    if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();
+  }
   const task=(async()=>{
     const now=Number.isSafeInteger(input.requestedAt)?input.requestedAt:Date.now();
     let cached=null;
@@ -264,11 +289,14 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
             return json({...cached.response,cache:{hit:true,refreshDeferred:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
           return json({error:"refresh-too-soon"},429);
         }
-        await this.ctx.storage.put(refreshKey,now);
+
       }catch{return json({error:"cache-unavailable"},503);}
     }
     const loaded=await loadResource({...input,previous:cached?.response},fetchImpl);
     if(loaded.error){
+      if(input.resource==="events"&&input.refresh){
+        try{await this.ctx.storage.put(slot+":last-refresh",now);}catch{}
+      }
       const diagnostic=loaded.diagnostic||null;
       if(diagnostic)console.warn("event-planner-provider-failure",JSON.stringify({resource:input.resource,...diagnostic}));
       if(input.resource==="events"&&[401,403,464].includes(loaded.status)){
@@ -305,7 +333,10 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     return json(response);
   })();
   this.inflight.set(slot,task);
-  try{return (await task).clone();}finally{this.inflight.delete(slot);}
+  if(input.refresh)this.inflightRefresh.add(slot);
+  try{return (await task).clone();}finally{
+    if(this.inflight.get(slot)===task){this.inflight.delete(slot);this.inflightRefresh.delete(slot);}
+  }
 }
 
 export const eventPlannerInternals={unwrap,fetchPaged,loadResource,providerGet};

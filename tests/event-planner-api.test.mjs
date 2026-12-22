@@ -527,3 +527,45 @@ test("Scopely omits pagination fields without an explicit first page",async()=>{
   assert.equal((await response.json()).data.length,109);
   assert.equal(f.calls[0].url.searchParams.get("page"),"1");
 });
+
+test("a forced detail refresh follows an older in-flight request and coalesces other refreshes",async()=>{
+  const {handleEventPlannerCache}=await import("../src/event-planner-cache.js");
+  const values=new Map(),instance={ctx:{storage:{get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)}}};
+  let release,started;
+  const gate=new Promise(resolve=>{release=resolve;}),ready=new Promise(resolve=>{started=resolve;});
+  let calls=0;
+  const provider=async()=>{
+    const version=++calls;
+    if(version===1){started();await gate;}
+    return Response.json({data:{id:"event",milestone:{version}},meta:{asOf:String(version)}});
+  };
+  const request=refresh=>new Request("https://internal/planner",{method:"POST",
+    body:JSON.stringify({resource:"detail",eventId:"event",lang:"en",token:"test",refresh})});
+  const first=handleEventPlannerCache.call(instance,request(false),provider);
+  await ready;
+  const second=handleEventPlannerCache.call(instance,request(true),provider);
+  const third=handleEventPlannerCache.call(instance,request(true),provider);
+  release();
+  const results=await Promise.all([first,second,third].map(async p=>(await p).json()));
+  assert.deepEqual(results.map(r=>r.data.milestone.version),[1,2,2]);
+  assert.equal(calls,2);
+  assert.equal(values.get("planner:detail:event:en").response.data.milestone.version,2);
+});
+
+test("incremental inventory keeps untouched resources and replaces changed quantities",async()=>{
+  const {handleEventPlannerCache}=await import("../src/event-planner-cache.js");
+  const values=new Map(),instance={ctx:{storage:{get:async k=>values.get(k),put:async(k,v)=>values.set(k,v)}}};
+  let calls=0;
+  const provider=async url=>{
+    const params=new URL(url).searchParams;
+    if(++calls===1)return Response.json({data:[{item:"A",quantity:10},{item:"B",quantity:20}],
+      meta:{perTotal:2,asOf:"v1"}});
+    assert.equal(params.get("since"),"v1");
+    return Response.json({data:[{item:"A",quantity:3}],meta:{perTotal:1,asOf:"v2"}});
+  };
+  const request=refresh=>new Request("https://internal/planner",{method:"POST",
+    body:JSON.stringify({resource:"inventory",itemType:"CONSUMABLE",lang:"fr",token:"test",refresh})});
+  await handleEventPlannerCache.call(instance,request(false),provider);
+  const result=await (await handleEventPlannerCache.call(instance,request(true),provider)).json();
+  assert.deepEqual(result.data,[{item:"A",quantity:3},{item:"B",quantity:20}]);
+});

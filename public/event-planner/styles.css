@@ -499,10 +499,13 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
   background:rgba(0,0,0,.15);text-align:center;font-size:clamp(10px,2.9vw,13px)}
 .overview-resource-cell.is-covered{background:rgba(42,143,93,.22);border-color:#398360}
 .overview-resource-cell.is-missing{background:rgba(177,55,64,.22);border-color:#994651}
-.overview-resource-cell>summary{display:grid;justify-items:center;gap:2px;cursor:pointer;list-style:none;padding:5px 2px}
+.overview-resource-cell>summary{display:grid;justify-items:center;gap:1px;cursor:pointer;list-style:none;padding:3px 2px}
 .overview-resource-cell>summary::-webkit-details-marker{display:none}
-.overview-resource-cell .overview-resource-icon{width:min(100%,36px);height:36px}
-.overview-resource-held,.overview-resource-state{line-height:1.2;overflow-wrap:anywhere}
+.overview-resource-art{display:flex;align-items:flex-start;justify-content:center;gap:2px;max-width:100%;min-width:0}
+.overview-resource-indicator{font-size:clamp(10px,3vw,13px);line-height:1.2;flex:none}
+.overview-resource-cell .overview-resource-icon{width:min(100%,32px);height:32px;min-width:0;object-fit:contain}
+.overview-resource-required{font-size:clamp(10px,2.7vw,12px);line-height:1.15}
+.overview-resource-held,.overview-resource-state{line-height:1.15;overflow-wrap:anywhere}
 .overview-resource-name{display:none;overflow-wrap:anywhere;padding:2px 3px 5px}
 .overview-resource-cell[open] .overview-resource-name{display:block}
 .overview-source-list{list-style:none;padding:0;margin:3px 0;display:grid;gap:4px}
@@ -519,4 +522,10 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
   .overview-source{grid-template-columns:22px minmax(0,1fr);gap:4px}
   .overview-source-art,.overview-source-art .overview-resource-icon{width:22px;height:22px}
   .overview-source-points{grid-column:2}
+}
+
+.overview-source--no-art{grid-template-columns:minmax(0,1fr) auto}
+@media(max-width:350px){
+  .overview-source--no-art{grid-template-columns:minmax(0,1fr) auto}
+  .overview-source--no-art .overview-source-points{grid-column:auto}
 }
