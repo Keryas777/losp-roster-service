@@ -12,8 +12,6 @@ export { RosterBatchLock } from "./roster-batch-lock.js";
 export { PersonalEventProgressCache } from "./personal-event-progress.js";
 import {handlePersonalEventProgress} from "./personal-event-progress.js";
 import { buildPrivateCoverage } from "./alliance-coverage.js";
-import { handleAdmin } from "./admin-routes.js";
-import { handleScopelyExplorerConsent } from "./admin-scopely-explorer.js";
 import { prunePrivateRosterPilots } from "./private-roster-pilot.js";
 import { ROSTER_CRON, runRosterAutoTick } from "./automatic-roster-scheduler.js";
 import {runRosterRecoveryTick} from "./roster-auto-recovery.js";
@@ -639,7 +637,10 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
-    if(url.pathname==="/scopely-explorer/api/consent")return handleScopelyExplorerConsent(request,env);
+    if(url.pathname==="/scopely-explorer/api/consent"){
+      const {handleScopelyExplorerConsent}=await import("./admin-scopely-explorer.js");
+      return handleScopelyExplorerConsent(request,env);
+    }
     if(url.pathname==="/admin/personal-event-lab"||url.pathname.startsWith("/admin/personal-event-lab/"))return handlePersonalEventLab(request,env);
     if(url.pathname==="/captain/api/events")
       return handlePersonalEventProgress(request,env);
@@ -682,6 +683,7 @@ export default {
       return startLogin(request,env,url);
 
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+      const {handleAdmin}=await import("./admin-routes.js");
       return handleAdmin(request, env);
     }
 

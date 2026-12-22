@@ -74,6 +74,10 @@ jobs:
           LIVE_LOSP_STYLES: "1"
         run: |
           git fetch origin "$BASE_SHA" --depth=1
+          if git diff --quiet "$BASE_SHA" HEAD -- public/event-planner; then
+            echo "Planner assets unchanged; comparison does not apply."
+            exit 0
+          fi
           mkdir -p /tmp/maddoxx-base
           git archive "$BASE_SHA" public/event-planner | tar -x -C /tmp/maddoxx-base
           PLANNER_TEST_ROOT=/tmp/maddoxx-base/public/event-planner node tests/event-planner.browser.spec.mjs
