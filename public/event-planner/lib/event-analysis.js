@@ -162,7 +162,11 @@ export function withPersonalScoring(event, sources=[], {preferSources=false}={})
     if(!event?.milestone)return event;
     const original=event.milestone.scoring?.cappedScorings;
     if(!Array.isArray(original))return event;
-    const valid=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0;
+    const valid=n=>Number.isSafeInteger(n)&&n>=0;
+    const copyCounter=(row,source)=>{
+      const {progressInferred,...rest}=row;
+      return {...rest,soFar:source.soFar,...(source.progressInferred?{progressInferred:source.progressInferred}:{})};
+    };
     const candidates=sources.filter(source=>source&&String(source.id)===String(event.id)).flatMap(source=>{
       const milestone=source.milestone;
       const objective=milestone?.brackets?.find(b=>b?.objective)?.objective;
@@ -190,10 +194,10 @@ export function withPersonalScoring(event, sources=[], {preferSources=false}={})
         const latest=preferSources&&source&&String(source.id)===String(event.id)?source.milestone:null;
         const latestRows=[latest?.scoring?.cappedScorings,latest?.brackets?.find(b=>b?.objective)?.objective?.cappedScorings].filter(Array.isArray);
         const newer=latestRows.map(rows=>match(row,rows)).find(Boolean);
-        return newer?{...row,soFar:newer.soFar}:row;
+        return newer?copyCounter(row,newer):row;
       }
       const found=candidates.map(rows=>match(row,rows)).find(Boolean);
-      return found?{...row,soFar:found.soFar}:row;
+      return found?copyCounter(row,found):row;
     });
     let brackets=event.milestone.brackets;
     const latest=preferSources?sources.find(source=>source&&String(source.id)===String(event.id)):null;
@@ -237,7 +241,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const progress = objective.progress && typeof objective.progress === 'object' ? objective.progress : {};
     const offset = Number.isFinite(Number(progress.completionOffset)) ? Number(progress.completionOffset) : 0;
     const progressKnown = typeof progress.points === 'number' && Number.isFinite(progress.points);
-    const knownScoringRows = capped.map((row) => row.entry).filter((entry) => typeof entry?.soFar === 'number' && Number.isFinite(entry.soFar));
+    const knownScoringRows = capped.map((row) => row.entry).filter((entry) => Number.isSafeInteger(entry?.soFar) && entry.soFar >= 0);
     const unknownScoringRows = capped.length - knownScoringRows.length;
     // Maddoxx's event view sums capped scoring counters when the aggregate objective score is absent.
     // Use that fallback only when every capped row is numeric; a partial sum is never treated as a total.
@@ -268,7 +272,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const frEntry=correspondingRow(scoring.cappedScorings||[],frScoring.cappedScorings||[],index);
         const label = (frEntry?.methods || []).map((method) => cleanText(method.description)).join(' / ') || labelEn;
         const capKnown = typeof entry.cap === 'number' && Number.isFinite(entry.cap) && entry.cap > 0;
-        const progressKnown = typeof entry.soFar === 'number' && Number.isFinite(entry.soFar) && entry.soFar >= 0;
+        const progressKnown = Number.isSafeInteger(entry.soFar) && entry.soFar >= 0;
         const cap = capKnown ? entry.cap : null;
         const progressSoFar = progressKnown ? entry.soFar : null;
         const remaining = capKnown && progressKnown ? Math.max(0, cap - progressSoFar) : null;
