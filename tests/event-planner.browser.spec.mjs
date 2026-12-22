@@ -217,6 +217,12 @@ const phase2Art="https://assets.marvelstrikeforce.com/key_art/Leaderboard_Acolyt
 phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
+const phase2GearImages={
+  GEAR_BLUE_MUTANT_DAMAGE_MAT:"https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_BLUE_MUTANT_DAMAGE_MAT_1e4b62ee.png",
+  GEAR_ORANGE_SKILL_MAT_B3:"https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_SKILL_MAT_B3_2eb0b6b8.png",
+  GEAR_ORANGE_TECH_MAT_C9:"https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_TECH_MAT_C9_1f3e90f2.png",
+  GEAR_ORANGE_EQUIPMENT2:"https://assets.marvelstrikeforce.com/imgs/ICON_GEAR_ORANGE_EQUIPMENT2_b3e0f880.png"
+};
 const phase2Portraits={
   Bastion:"https://assets.marvelstrikeforce.com/imgs/Portrait_Bastion_f262e922.png",
   MoleMan:"https://assets.marvelstrikeforce.com/imgs/Portrait_MoleMan_37793ae0.png",
@@ -276,8 +282,8 @@ const server=createServer(async(req,res)=>{
       {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
     else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
       id,status:"known",name:id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
-      icon:id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
-        id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art
+      icon:phase2GearImages[id]|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
+        id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art)
     }))};
     else if(resource==="character-names")body={status:"ok",source:"verified-r2-game-archive",total:2,characters:[
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
@@ -299,8 +305,8 @@ const server=createServer(async(req,res)=>{
         ...(target.kind==="yellowStars"?{yellowStarShardItemId:shardIds[target.id],
           shardRange:{minimum:0,maximum:threshold[target.to]-threshold[target.from]},
           costs:[{itemId:"SC",quantity:gold[target.to]-gold[target.from]}]}:
-          {costs:[{itemId:"SC",quantity:15000},{itemId:"MAT_UPGRADE_TEST",quantity:13},
-            {itemId:"MAT_UPGRADE_UNKNOWN",quantity:8},{itemId:"MAT_UNKNOWN_STOCK",quantity:2}]}),
+          {costs:[{itemId:"SC",quantity:15000},{itemId:"GEAR_BLUE_MUTANT_DAMAGE_MAT",quantity:13},
+            {itemId:"GEAR_ORANGE_SKILL_MAT_B3",quantity:8},{itemId:"GEAR_ORANGE_TECH_MAT_C9",quantity:2},{itemId:"GEAR_ORANGE_EQUIPMENT2",quantity:3}]}),
         prerequisite:{status:"met"}};
     })};
     else if(resource==="upgrade-costs"&&regressionEnabled)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
@@ -320,7 +326,7 @@ const server=createServer(async(req,res)=>{
     else if(resource==="upgrade-costs")body={status:"ok",source:"verified-r2-game-archive",retrievedAt:new Date().toISOString(),results:JSON.parse(params.get("targets")||"[]").map(target=>optimizerFixtureEnabled&&target.kind==="gearTier"?{...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",costs:[{itemId:"MAT_UPGRADE_TEST",quantity:1}],prerequisite:{status:"met"},storedAt:new Date().toISOString()}:target.kind==="level"?{...target,status:"known",costQuality:"verified-upper-bound",costScope:"level-xp-and-training-modules",xpRange:{minimum:1771,maximum:1800},xpRoute:{moduleId:"CONSUMABLE_XPLVL20",moduleCount:36,xpGranted:1800,goldPerModule:315},costs:[{itemId:"CONSUMABLE_XPLVL20",quantity:36},{itemId:"SC",quantity:11340}],alternatives:[{xpPerModule:50,moduleId:"CONSUMABLE_XPLVL20",goldPerModule:315},{xpPerModule:200,moduleId:"CONSUMABLE_XPLVL40",goldPerModule:1250},{xpPerModule:800,moduleId:"CONSUMABLE_XPLVL60",goldPerModule:5000},{xpPerModule:1600,moduleId:"CONSUMABLE_XPLVL80",goldPerModule:10000}],storedAt:new Date().toISOString()}:{...target,status:"known",costQuality:target.kind==="gearTier"?"verified-upper-bound":target.kind==="yellowStars"?"partial":"exact",costScope:target.kind==="iso"?"combat-class-only":"complete-tier-recipes",costs:target.kind==="yellowStars"?[{itemId:"SC",quantity:1000}]:[{itemId:"MAT_UPGRADE_TEST",quantity:3},{itemId:"MAT_UPGRADE_UNKNOWN",quantity:1}],...(target.kind==="yellowStars"?{shardRange:{minimum:0,maximum:100}}:{}),storedAt:new Date().toISOString()})};
     else if(resource==="inventory"&&phase2Enabled)body={status:"ok",retrievedAt:new Date().toISOString(),
       data:params.get("itemType")==="SHARD"?[{item:"SHARD_BASTION",quantity:24},{item:"SHARD_MOLE_MAN",quantity:30},{item:"SHARD_MODOK",quantity:5}]:
-      params.get("itemType")==="GEAR"?[{item:"MAT_UPGRADE_TEST",quantity:20},{item:"MAT_UPGRADE_UNKNOWN",quantity:1}]:[]};
+      params.get("itemType")==="GEAR"?[{item:"GEAR_BLUE_MUTANT_DAMAGE_MAT",quantity:20},{item:"GEAR_ORANGE_SKILL_MAT_B3",quantity:1}]:[]};
     else if(resource==="inventory"&&regressionEnabled)body={status:"ok",retrievedAt:new Date().toISOString(),
       data:params.get("itemType")==="CONSUMABLE"?[{item:"SC",quantity:10000000},...(regressionUpgrade?[{item:"HC",quantity:0}]:[])]:[]};
     else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
@@ -424,6 +430,7 @@ try{
       [phase2Portraits.MoleMan,"MoleMan.png"],[phase2Portraits.MODOK,"MODOK.png"],
       ["https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png","gold.png"],
       ["https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png","cores.png"]]);
+    for(const [id,icon] of Object.entries(phase2GearImages))files.set(icon,id+".png");
     if(imagesRoot&&files.has(url))return route.fulfill({status:200,contentType:url.endsWith(".jpg")?"image/jpeg":"image/png",
       body:await readFile(join(imagesRoot,files.get(url)))});
     return route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
@@ -776,7 +783,7 @@ try{
   const grid=page.locator(".overview-resource-grid").first();
   assert.equal(await grid.locator(".is-covered").count(),1);
   assert.equal(await grid.locator(".is-missing").count(),1);
-  assert.equal(await grid.locator(".is-unknown").count(),1);
+  assert.equal(await grid.locator(".is-unknown").count(),2);
   assert.equal(await page.locator(".overview-gold").filter({hasText:"Solde inconnu"}).count()>0,true);
   assert.equal(await grid.locator(".overview-gold").count(),0);
   await shot("equipement-ressources",gearResources);
