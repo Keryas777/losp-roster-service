@@ -242,7 +242,7 @@ async function ensureUpgradeCosts(levers,onProgress=()=>{}){
 function upgradeMaterialName(itemId,kind="gearTier"){
   const official=state.itemReferences.get(itemId);
   if(official?.name&&official.language==="fr")return official.name;
-  if(itemId==="HC")return "Noyaux de puissance";
+  if(itemId==="HC")return "Noyaux d’énergie";
   const known=inventoryItemName({item:{id:itemId}},itemId);
   if(known!=="Ressource à identifier")return known;
   if(/^SHARD_[A-Z0-9:_-]+$/.test(itemId)){
@@ -1308,7 +1308,8 @@ function requirementResources(parent,character,fact){
       for(const row of rows){
         const name=target.kind==="yellowStars"&&row.id!=="SC"?"Éclats · "+characterNameFr(character):
           row.id?upgradeMaterialName(row.id,fact.code):"Éclats à identifier";
-        const icon=state.itemReferences.get(row.id)?.icon||inventoryCatalogItem(row.id)?.icon;
+        const icon=state.itemReferences.get(row.id)?.icon||inventoryCatalogItem(row.id)?.icon||
+          (target.kind==="yellowStars"&&row.id!=="SC"?character?.portrait:null);
         if(row.id==="SC"){
           const gold=el("div","overview-gold");addSafeImage(gold,icon,"overview-resource-icon");
           const text=el("div","overview-gold-copy");text.append(el("strong","",name),
@@ -1328,10 +1329,10 @@ function requirementResources(parent,character,fact){
         const cell=el("details","overview-resource-cell is-"+row.status),summary=el("summary");
         summary.setAttribute("aria-label",name+" · "+fmt(row.required)+" nécessaires");
         addSafeImage(summary,icon,"overview-resource-icon");
-        summary.append(el("strong","",fmt(row.required)),
-          el("span","overview-resource-held",row.held===null?"? détenu":fmt(row.held)+" détenus"));
+        summary.append(el("strong","",fmt(row.required)+" requis"),
+          el("span","overview-resource-held",row.held===null?"Stock inconnu":fmt(row.held)+" détenus"));
         if(row.status!=="unknown")summary.append(el("span","overview-resource-state",
-          row.status==="covered"?"✅": "🚫 "+fmt(row.missing)));
+          row.status==="covered"?"✅": "🚫 "+fmt(row.missing)+" manquants"));
         else summary.append(el("span","overview-resource-state","Inconnu"));
         cell.append(summary,el("span","overview-resource-name",name));grid.append(cell);
       }

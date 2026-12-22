@@ -282,7 +282,8 @@ const server=createServer(async(req,res)=>{
       {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
     else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
       id,status:"known",name:id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
-      icon:phase2GearImages[id]|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
+      icon:phase2GearImages[id]|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
+        SHARD_MOLE_MAN:phase2Portraits.MoleMan,SHARD_MODOK:phase2Portraits.MODOK}[id]||null):null)|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
         id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art)
     }))};
     else if(resource==="character-names")body={status:"ok",source:"verified-r2-game-archive",total:2,characters:[
@@ -728,6 +729,7 @@ try{
   assert.match(await card.innerText(),/Décret de Fatalis/);
   assert.match(await card.innerText(),/Alliance de Fatalis/);
   assert.doesNotMatch(await card.innerText(),/Doom.s Decree/);
+  assert.equal(await card.locator('[data-action="skip"]').evaluate(el=>el.classList.contains("button-ignore")),true);
   const shot=async(name,locator=null)=>{
     if(!captureScreenshots)return;
     const path=resolve("artifacts","planner-tabs",`${browserName}-phase2-${name}.png`);
@@ -738,6 +740,7 @@ try{
   await card.locator('[data-action="skip"]').click();
   await page.locator(".skipped-wrap summary").click();
   const skipped=page.locator(`#skipped-list [data-action="select"][data-event-id="${eventId}"]`);
+  assert.equal(await page.locator('#skipped-list [data-action="restore"]').evaluate(el=>el.classList.contains("button-restore")),true);
   await skipped.click();
   const restore=page.locator('#selected-event [data-action="restore"]');
   await restore.waitFor();assert.equal(await restore.innerText(),"Réintégrer");
@@ -790,8 +793,15 @@ try{
   for(const width of [320,360,390,430]){
     await page.setViewportSize({width,height:844});
     const layout=await grid.evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      scroll:document.documentElement.scrollWidth,viewport:innerWidth,
+      scroll:document.documentElement.scrollWidth,viewport:innerWidth,pageHeight:document.documentElement.scrollHeight,
+      expandedHeight:Math.round(el.closest("details").getBoundingClientRect().height),
+      buttons:[...document.querySelectorAll(".planner-detail-actions button")].map(b=>({
+        width:Math.round(b.getBoundingClientRect().width),height:Math.round(b.getBoundingClientRect().height),
+        whiteSpace:getComputedStyle(b).whiteSpace,scroll:b.scrollWidth})),
       images:[...el.querySelectorAll("img")].map(img=>getComputedStyle(img).objectFit)}));
+    measurements.push({name:"phase2-ressources-depliees",...layout});
+    assert.ok(layout.buttons.every(b=>Math.abs(b.width-layout.buttons[0].width)<=1&&
+      b.height===layout.buttons[0].height&&b.whiteSpace==="nowrap"&&b.scroll<=b.width+1),JSON.stringify(layout.buttons));
     assert.equal(layout.columns,4);
     assert.ok(layout.scroll<=layout.viewport+1,JSON.stringify(layout));
     assert.ok(layout.images.every(fit=>fit==="contain"));
@@ -811,8 +821,10 @@ try{
   await shot("description",description);
   const rewards=section("Récompenses et paliers");
   if(await rewards.count()){
+    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await shot("fond-replie");
     await rewards.locator(":scope > summary").click();
     assert.deepEqual(await background(),before);
+    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await shot("fond-deplie");
     await rewards.locator(":scope > summary").click();
     assert.deepEqual(await background(),before);
   }
