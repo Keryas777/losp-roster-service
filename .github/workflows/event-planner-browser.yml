@@ -55,6 +55,14 @@ jobs:
           WAVE26_ONLY: "1"
           CAPTURE_SCREENSHOTS: "1"
           LIVE_LOSP_STYLES: "1"
+      - name: Test silent analysis refresh and mobile navigation
+        if: always()
+        run: node tests/event-planner.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}
+          WAVE27_ONLY: "1"
+          CAPTURE_SCREENSHOTS: "1"
+          LIVE_LOSP_STYLES: "1"
       - name: Test reference health on a mobile viewport
         if: always()
         run: node tests/event-reference.browser.spec.mjs

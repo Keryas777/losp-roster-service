@@ -724,6 +724,7 @@ function loadPersonalDetail(id,{refresh=false}={}){
     const pair={en:english.error?getEvent(key,"en"):english.data,
       fr:french.error?listed:french.data,progressSource:!french.error?french.data:null,
       enRetrievedAt:english.retrievedAt||null,loadedAt:Date.now(),...(english.error||french.error?{error:english.error||french.error}:{})};
+    if(pair.error&&cached)return {...cached,error:pair.error};
     state.details.set(key,pair);
     if(pair.fr)state.rewardDetails.set(key,rewardsFrom(pair.fr));
     return pair;
