@@ -31,3 +31,12 @@ Le banc `scripts/benchmark-maddoxx-phase3.mjs` mesure trois événements et 24 a
 ## Publication
 
 La branche dédiée est `work/maddoxx-phase3-20261222`. Le workflow contrôlé exige le Worker V405 actif avant publication. Les versions et références de publication sont consignées dans le compte rendu de publication associé.
+
+## Publication vérifiée le 22 décembre 2026
+
+- [PR #311](https://github.com/Keryas777/losp-roster-service/pull/311) fusionnée au SHA `3d9bd284f7b9c4e7dde2f25e0b1531a1dcaeb9a8`. Tête qualifiée `99771895d8fb1ae09048d16041ec95a59b02a44c`.
+- [Tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/51110697622) réussis, dont 452 tests ciblés. [Qualification](https://github.com/Keryas777/losp-roster-service/actions/runs/51110697656) réussie. [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/51110697565) réussis.
+- [Suite générale](https://github.com/Keryas777/losp-roster-service/actions/runs/51110697682) à 1 243/1 248. Les cinq échecs historiques sont identiques à ceux du parent.
+- [Publication contrôlée](https://github.com/Keryas777/losp-roster-service/actions/runs/51111297516) réussie. Cloudflare confirme V406 `d2f97ae5-d622-4649-92d9-ccda07c3a9ce` à 100 %, déploiement `4890b9dd-7e92-4040-8b79-d7c8b3d5e8de`, 33 bindings et 4 crons.
+- Mesure Cloudflare agrégée sur 83 secondes avant et après publication, respectivement 1 et 7 invocations réussies, 0 erreur. Le p99 CPU brut vaut 54 913 et 30 019. Les échantillons sont trop petits pour conclure à un gain ou qualifier la route isolément.
+- Les PR #261 et #739 restent ouvertes en brouillon. Une validation physique iPhone demeure nécessaire, notamment sur Yelena, les choix persistants et le passage d’une amélioration à l’état réalisé.
