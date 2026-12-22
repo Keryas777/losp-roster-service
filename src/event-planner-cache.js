@@ -2,12 +2,13 @@
 import { API_KEY } from "./player-card.js";
 import {fetchPersonalRoster} from "./roster-collector.js";
 import {normalizePlannerRoster} from "./personal-roster-normalization.js";
+import {plannerPersonalProgressResponse} from "./event-planner-personal-progress.js";
 const ROOT="https://api.marvelstrikeforce.com";
 const MAX_BYTES=5_000_000, CACHE_MS=300_000, PAGE_SIZE=100;
 const HEADERS={"Cache-Control":"private, no-store, max-age=0","CDN-Cache-Control":"no-store",
   "X-Robots-Tag":"noindex","X-Content-Type-Options":"nosniff",
   "Referrer-Policy":"no-referrer","Vary":"Cookie"};
-const json=(value,status=200)=>Response.json(value,{status,headers:HEADERS});
+const json=(value,status=200)=>Response.json(plannerPersonalProgressResponse(value),{status,headers:HEADERS});
 const object=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const requiredScope={events:"m3p.f.pr.act",detail:"m3p.f.pr.act",roster:"m3p.f.pr.ros",inventory:"m3p.f.pr.inv"};
 const PERSONAL_EVENTS_MAX_AGE=15*60_000,EVENT_REFRESH_COOLDOWN=10_000;
