@@ -213,8 +213,15 @@ phase2Event.milestone.scoring.methods=[
   {description:"Spend Power Cores",points:20},{description:"Upgrade any character Level to 100",points:10000},
   {description:"Upgrade any character to Gear Tier 21",points:75000},{description:"Upgrade any character to T4 Level 3 Iso-8",points:75000}
 ];
+const phase2Art="https://assets.marvelstrikeforce.com/key_art/Leaderboard_AcolytesofDoom_EventCard_6b16176065bceee724ac1e42df59734e5763.jpg";
+phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
+const phase2Portraits={
+  Bastion:"https://assets.marvelstrikeforce.com/imgs/Portrait_Bastion_f262e922.png",
+  MoleMan:"https://assets.marvelstrikeforce.com/imgs/Portrait_MoleMan_37793ae0.png",
+  MODOK:"https://assets.marvelstrikeforce.com/imgs/Portrait_MODOK_811d54be.png"
+};
 const phase2Roster=()=>[
   {id:"Bastion",activeYellow:3,gearTier:19,level:100},
   {id:"MoleMan",activeYellow:2,gearTier:19,level:100},
@@ -380,9 +387,9 @@ try{
     if(url.endsWith("msf-characters.json"))body=[
       {id:"CaptainAmerica",nameKey:"CaptainAmerica",nameEn:null,nameFr:"Nom français de test",portraitUrl:art,player_Character:true},
       {id:"AbsorbingMan",nameKey:"Homme-absorbant",nameEn:null,nameFr:null,portraitUrl:art,player_Character:true},
-      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:art,player_Character:true})),
-      ...(phase2Enabled?[{id:"MoleMan",nameEn:"Mole Man",nameFr:"Homme-taupe",portraitUrl:art,player_Character:true},
-        {id:"MODOK",nameEn:"M.O.D.O.K.",nameFr:"M.O.D.O.K.",portraitUrl:art,player_Character:true}]:[])
+      ...qualificationCharacters.map(([id,nameEn,nameFr])=>({id,nameEn,nameFr,portraitUrl:phase2Enabled&&phase2Portraits[id]||art,player_Character:true})),
+      ...(phase2Enabled?[{id:"MoleMan",nameEn:"Mole Man",nameFr:"Homme-taupe",portraitUrl:phase2Portraits.MoleMan,player_Character:true},
+        {id:"MODOK",nameEn:"M.O.D.O.K.",nameFr:"M.O.D.O.K.",portraitUrl:phase2Portraits.MODOK,player_Character:true}]:[])
     ];
     else if(url.endsWith("dd-character-traits.json"))body={characters:{CaptainAmerica:["Avenger"]}};
     else if(regressionEnabled&&url.endsWith("msf-release-history.json"))body={years:{current:{individualReleases:[
@@ -408,7 +415,19 @@ try{
     await page.route("https://keryas777.github.io/msf/evenements.css*",route=>route.fulfill({status:200,contentType:"text/css",body:".ev-page{display:flex;flex-direction:column;width:100%;max-width:800px}.ev-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.ev-stat{display:flex;flex-direction:column}.ev-card{display:flex}.ev-cover{position:relative;flex:0 0 100px;min-height:135px}.ev-card-copy{flex:1;min-width:0}.ev-card h3{overflow-wrap:anywhere}.ev-section{display:flex;flex-direction:column}"}));
   }
   await page.route("https://keryas777.github.io/msf/HeaderObjectifs.webp",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
-  await page.route("https://assets.marvelstrikeforce.com/**",route=>route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")}));
+  const imagesRoot=process.env.MADDOXX_IMAGES_ROOT;
+  if(imagesRoot)await page.route("https://keryas777.github.io/msf/Background.webp",async route=>
+    route.fulfill({status:200,contentType:"image/webp",body:await readFile(join(imagesRoot,"Background.webp"))}));
+  await page.route("https://assets.marvelstrikeforce.com/**",async route=>{
+    const url=route.request().url();
+    const files=new Map([[phase2Art,"decree.jpg"],[phase2Portraits.Bastion,"Bastion.png"],
+      [phase2Portraits.MoleMan,"MoleMan.png"],[phase2Portraits.MODOK,"MODOK.png"],
+      ["https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png","gold.png"],
+      ["https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png","cores.png"]]);
+    if(imagesRoot&&files.has(url))return route.fulfill({status:200,contentType:url.endsWith(".jpg")?"image/jpeg":"image/png",
+      body:await readFile(join(imagesRoot,files.get(url)))});
+    return route.fulfill({status:200,contentType:"image/gif",body:Buffer.from("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=","base64")});
+  });
   const base=`http://127.0.0.1:${address.port}/admin/events-planner`;
   const measurements=[];
   async function measure(name,selector="#selected-event"){
@@ -736,7 +755,7 @@ try{
   await page.locator('#selected-event [data-action="restore"]').click();
   await page.locator('#selected-event [data-action="skip"]').waitFor();
   const section=label=>page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
-  const open=async label=>{const d=section(label);await d.locator(":scope > summary").click();return d;};
+  const open=async label=>{const d=section(label);await d.locator(":scope > summary").click();await d.evaluate(el=>el.buildContent?.());return d;};
   await open("Ressources à obtenir");
   for(const name of ["Bastion","Homme-taupe","M.O.D.O.K."]){
     const row=page.locator(".planner-compact-row").filter({hasText:name}).filter({hasText:"étoiles jaunes"}).first();

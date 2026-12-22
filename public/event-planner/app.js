@@ -755,7 +755,7 @@ async function loadSelectedDetail(id){
 async function showSelected(id){
   if(!canAnalyze(id))return;
   state.listScrollY=window.scrollY;state.selectedId=String(id);state.detailLoading=true;
-  const root=$("selected-event");$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();syncPlannerFocus();
+  const root=$("selected-event");root.dataset.costsReady="false";$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();syncPlannerFocus();
   const bar=el("div","planner-detail-bar");
   const loading=el("div","loading-state");loading.setAttribute("role","status");loading.setAttribute("aria-live","polite");
   loading.append(el("span","loading-spinner"),el("span","","Récupération de la progression, des objectifs et des récompenses…"));
@@ -1457,7 +1457,7 @@ function compactEventSections(parent,analysis,{phase=false}={}){
         }).catch(()=>{});
       }
       let label;
-      if(source.action==="spend")label="Dépenser "+(source.label||"la ressource indiquée");
+      if(source.action==="spend")label="Dépenser "+(source.key==="CORE"?"des ":"")+(source.label||"la ressource indiquée");
       else if(source.action==="upgrade"){
         const target=source.target;
         label=target==="level"?`Passer un personnage au niveau ${source.threshold}`:
