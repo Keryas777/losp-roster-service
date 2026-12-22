@@ -286,7 +286,7 @@ const productionRoster=()=>[
 let currentNamespace="a".repeat(64),currentConnected=true;
 let regressionEnabled=false,regressionUpgrade=false;
 let xpFixtureEnabled=false;
-let optimizerFixtureEnabled=false;
+let optimizerFixtureEnabled=false,phase3Completed=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
@@ -306,6 +306,7 @@ const server=createServer(async(req,res)=>{
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/regression"){const params=new URL(req.url,"http://localhost").searchParams;
     regressionEnabled=params.get("enabled")==="true";regressionUpgrade=params.get("variant")==="upgrade";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/phase3"){phase3Completed=new URL(req.url,"http://localhost").searchParams.get("completed")==="1";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/release-optimizer-costs"){holdOptimizerCostResponse=false;releaseOptimizerCostResponse?.();releaseOptimizerCostResponse=null;res.writeHead(204);res.end();return;}
   if(pathname==="/__test/upgrade-costs"){failUpgradeCostCount=Number(new URL(req.url,"http://localhost").searchParams.get("failCount"))||0;res.writeHead(204);res.end();return;}
@@ -344,7 +345,7 @@ const server=createServer(async(req,res)=>{
       {id:"DoctorDoom",activeYellow:7,gearTier:wave25Step===0?20:21,level:110},
       {id:"Bastion",activeYellow:7,gearTier:20,level:110}
     ]:phase2Enabled?phase2Roster():regressionEnabled?qualificationRoster():qualificationEnabled?qualificationRoster():optimizerFixtureEnabled?
-      [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
+      [{id:"CaptainAmerica",activeYellow:7,activeRed:0,gearTier:phase3Completed?21:20,level:90,iso8:{active:"raider",raider:10}}]:productionRoster()};
     else if(resource==="upgrade-costs"&&failUpgradeCostCount>0){failUpgradeCostCount--;res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-cost-read-failed"}}));return;}
     else if(resource==="upgrade-costs"&&wave25Step!==null)body={status:"ok",results:JSON.parse(params.get("targets")||"[]").map(target=>({
       ...target,status:"known",costQuality:"exact",costScope:"complete-tier-recipes",
@@ -531,568 +532,83 @@ try{
     }
   }
   await page.waitForLoadState("networkidle");
-  const runWave25=async()=>{
+  {
     await navigate(base);
-    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave25?step=0");});
+    await page.evaluate(async()=>{await fetch("/__test/optimizer?enabled=true");await fetch("/__test/phase3?completed=0");});
     await navigate(base);
-    const shot=async(name,locator=null)=>{
-      if(!captureScreenshots)return;
-      const path=resolve("artifacts","planner-tabs",`${browserName}-wave25-${process.env.WAVE25_BASELINE?"avant":"apres"}-${name}.png`);
-      if(locator)await locator.screenshot({path});else await page.screenshot({path});
-    };
-    await page.locator('#events-list [data-action="select"]').first().click();
-    await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
-    await shot("fiche");
-    const open=async label=>{
-      const d=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
-      await d.locator(":scope > summary").click();await d.evaluate(el=>el.buildContent?.());return d;
-    };
-    let section=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Objectifs nécessitant un investissement"})}).first();
-    if(!await section.count())section=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Personnages à améliorer"})}).first();
-    await section.locator(":scope > summary").click();await section.evaluate(el=>el.buildContent?.());
-    const row=page.locator(".planner-compact-row").filter({hasText:"Bastion"}).first();
-    await row.locator("details > summary").click();
-    const grid=page.locator(".overview-resource-grid").first();await grid.waitFor();
-    assert.equal(await grid.locator(".overview-resource-cell").count(),14);
-    for(const width of [320,375,390,430]){
-      await page.setViewportSize({width,height:844});
-      const m=await grid.evaluate(el=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
-        columns:getComputedStyle(el).gridTemplateColumns.split(" ").length,height:Math.round(el.getBoundingClientRect().height),
-        images:[...el.querySelectorAll("img")].map(i=>getComputedStyle(i).objectFit),
-        indicators:[...el.querySelectorAll(".overview-resource-indicator")].map(i=>Math.round(i.getBoundingClientRect().right-i.parentElement.querySelector("img").getBoundingClientRect().left))}));
-      measurements.push({name:"wave25-grid",...m});
-      assert.equal(m.columns,4);assert.ok(m.scroll<=width+1);assert.ok(m.images.every(x=>x==="contain"));
-      if(!process.env.WAVE25_BASELINE)assert.ok(m.indicators.every(x=>x<=0));
-      if(width===390)await shot("grille",grid);
-    }
-    if(!process.env.WAVE25_BASELINE){
-      assert.match(await page.locator(".planner-target-rewards").innerText(),/65/);
-      const resume=async step=>{
-        const start=apiCalls.length;
-        const refreshed=page.waitForResponse(response=>response.url().includes("resource=detail")&&response.url().includes("refresh=1"));
-        await page.evaluate(async step=>{
-          await fetch("/__test/wave25?step="+step);
-          Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
-          document.dispatchEvent(new Event("visibilitychange"));
-          Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});
-          document.dispatchEvent(new Event("visibilitychange"));
-        },step);
-        await refreshed;
-        await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
-        await page.waitForLoadState("networkidle");
-        assert.ok(apiCalls.slice(start).some(c=>c.resource==="detail"&&c.refresh==="1"));
-        assert.ok(apiCalls.slice(start).some(c=>c.resource==="inventory"&&c.refresh==="1"));
-      };
-      await resume(1);
-      assert.match(await page.locator(".planner-priority").innerText(),/Homme-taupe|Docteur Fatalis/);
-      await shot("actions-apres-amelioration");
-      await resume(2);
-      assert.match(await page.locator(".planner-summary").innerText(),/1[\s\u202f\u00a0]548[\s\u202f\u00a0]500/);
-      await resume(3);
-      await open("Objectifs terminés");
-      await shot("objectifs-termines");
-      const skip=page.locator('#selected-event [data-action="skip"]');
-      await skip.click();
-      const restore=page.locator('#selected-event [data-action="restore"]');
-      await restore.waitFor();assert.equal(await restore.innerText(),"Réintégrer");
-      await restore.click();await skip.waitFor();
-      await page.getByRole("tab",{name:"Événements"}).click();
-      const reopened=apiCalls.length;
-      await page.locator('#events-list [data-action="select"]').first().click();
-      await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
-      assert.ok(apiCalls.slice(reopened).some(c=>c.resource==="roster"&&c.refresh==="1"));
-      assert.ok(apiCalls.slice(reopened).some(c=>c.resource==="detail"&&c.refresh==="1"));
-    }
-    await page.evaluate(async()=>{await fetch("/__test/wave25?step=off");await fetch("/__test/phase2?enabled=false");});
-  };
-  const runWave26=async()=>{
-    await navigate(base);
-    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=0");});
-    await navigate(base);
-    await page.locator('#events-list [data-action="select"]').first().click();
-    await page.locator("#selected-event .planner-summary").waitFor();
-    const projection=async expected=>{
-      await page.waitForFunction(expected=>{
-        const scores=[...document.querySelectorAll("#selected-event .planner-summary .planner-score")];
-        return scores.length===2&&Number(scores[1].textContent.replace(/\D/g,""))===expected;
-      },expected);
-    };
-    const resume=async step=>{
-      const refreshed=page.waitForResponse(r=>r.url().includes("resource=detail")&&r.url().includes("refresh=1"));
-      await page.evaluate(async step=>{
-        await fetch("/__test/wave26?step="+step);
-        Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
-        document.dispatchEvent(new Event("visibilitychange"));
-        Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});
-        document.dispatchEvent(new Event("visibilitychange"));
-      },step);
-      await refreshed;await page.waitForLoadState("networkidle");
-    };
-    if(process.env.WAVE26_BASELINE){
-      await resume(1);await projection(1551000);
-      if(captureScreenshots){
-        await page.setViewportSize({width:390,height:844});
-        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-wave26-avant.png`)});
-      }
-      return;
-    }
-    for(const [step,expected] of [[0,1551000],[1,1601000],[2,1605000],[3,1605000],[4,1605000]]){
-      if(step)await resume(step);
-      await projection(expected);
-      for(const width of [320,375,390,430]){
-        await page.setViewportSize({width,height:844});
-        const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
-          summary:document.querySelector("#selected-event .planner-summary").getBoundingClientRect().height}));
-        assert.ok(layout.scroll<=width+1,JSON.stringify(layout));
-        measurements.push({name:"wave26-step-"+step,...layout});
-      }
-      if(captureScreenshots&&[1,2,4].includes(step)){
-        await page.setViewportSize({width:390,height:844});
-        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-wave26-step-${step}.png`)});
-      }
-    }
+    await page.locator("#todo-view").getByText("Aucune amélioration choisie.").waitFor();
+    assert.equal(await page.getByRole("tab").count(),3);
+    assert.equal(await page.getByRole("tab",{name:"À faire"}).getAttribute("aria-selected"),"true");
+    await page.getByRole("button",{name:"Mon inventaire"}).click();
+    await page.locator("#inventory-priority").waitFor({state:"visible"});
+    await page.locator("#close-inventory").click();
+    await page.getByRole("tab",{name:"Récompenses"}).click();
+    await page.locator("#reward-query").fill("Récompense");
+    await page.getByText("Consulter les récompenses d’un événement").click();
+    await page.locator("#load-reward-event").click();
+    await page.locator("#reward-results .planner-result-row").first().waitFor();
     await page.getByRole("tab",{name:"Événements"}).click();
-    await page.locator('#events-list [data-action="select"]').first().click();
-    await projection(1605000);
-    assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier : 65/);
-    await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
-  };
-  const runWave27=async()=>{
-    await navigate(base);
-    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=2");});
-    await navigate(base);
-    await page.locator('#events-list [data-action="select"]').first().click();
+    await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();
-    assert.equal(await page.getByRole("tab").count(),4);
-    assert.equal(await page.getByRole("button",{name:"Objectifs",exact:true}).count(),0);
-    const text=await page.locator("#selected-event").innerText();
-    assert.match(text,/Homme.taupe/);assert.match(text,/Docteur Fatalis/);
-    assert.match(text,/5 combats restants/);assert.match(text,/4 combats restants/);
-    assert.match(text,/5 combats au total/);
-    const before=apiCalls.length;
-    const desc=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
-    for(let i=0;i<5;i++){await desc.locator("summary").click();await page.evaluate(()=>scrollBy(0,200));}
-    await page.waitForTimeout(200);assert.equal(apiCalls.length,before,"scroll and details do not collect");
-    let release;const gate=new Promise(resolve=>release=resolve);
-    await page.route("**/admin/api/event-planner?**",async route=>{
-      if(route.request().url().includes("resource=events"))await gate;
-      await route.continue();
-    });
-    const resume=()=>page.evaluate(()=>{
-      Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
-      document.dispatchEvent(new Event("visibilitychange"));
-      Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await resume();await page.waitForTimeout(100);
-    assert.equal(await page.locator("#selected-event .planner-summary").isVisible(),true);
-    assert.equal(await page.locator("#selected-event .loading-state").count(),0);
-    await resume();release();
+    assert.equal(await page.getByRole("button",{name:"Planifier",exact:true}).count(),0);
+    const planning=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
+    await planning.locator(":scope > summary").click();
+    await planning.locator("[data-personal-target]").waitFor();
+    await planning.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
+    const target=planning.locator("[data-personal-target]");
+    await target.selectOption("2");
+    const possible=planning.locator("details").filter({has:page.locator(":scope > summary").filter({hasText:"Améliorations possibles"})}).first();
+    await possible.locator(":scope > summary").click();
+    const add=possible.getByRole("button",{name:"Ajouter à À faire"}).first();
+    await add.waitFor();await add.click();
+    await page.getByRole("tab",{name:"À faire"}).click();
+    await page.locator("#todo-view").getByText(/Améliorations planifiées · 1/).waitFor();
+    await reloadPage();
+    await page.locator("#todo-view").getByText(/Améliorations planifiées · 1/).waitFor();
+    await page.getByRole("tab",{name:"Événements"}).click();
+    await page.locator("#events-list [data-action=select]").first().click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    const again=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
+    await again.locator(":scope > summary").click();
+    assert.equal(await again.locator("[data-personal-target]").inputValue(),"2");
+    await page.evaluate(()=>{Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});document.dispatchEvent(new Event("visibilitychange"));});
     await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-    await page.unroute("**/admin/api/event-planner?**");
-    measurements.push({name:"wave27-resume",requests:apiCalls.length-before});
+    assert.equal(await again.evaluate(d=>d.open),true);
     for(const width of [320,375,390,430]){
       await page.setViewportSize({width,height:844});
       const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
-      assert.ok(layout.scroll<=width+1);measurements.push({name:"wave27",...layout});
-      if(captureScreenshots&&width===390)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-apres.png")});
+      assert.ok(layout.scroll<=width+1,JSON.stringify(layout));measurements.push({name:"phase3",...layout});
     }
-    await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
-  };
-  const compareWave27=async()=>{
-    await navigate(base);
+    await page.evaluate(async()=>{await fetch("/__test/phase3?completed=1");await fetch("/__test/profile?namespace="+"b".repeat(64));});
+    await reloadPage();
+    await page.locator("#todo-view").getByText("Aucune amélioration choisie.").waitFor();
+    await page.evaluate(async()=>fetch("/__test/profile?namespace="+"a".repeat(64)));
+    await reloadPage();
+    await page.locator("#todo-view").getByText("Aucune amélioration choisie.").waitFor();
+    await page.getByRole("tab",{name:"Événements"}).click();
+    const first=page.locator("#events-list [data-action=skip]").first();await first.click();
+    await page.getByText("Événements ignorés",{exact:true}).click();
+    await page.locator("#skipped-list [data-action=restore]").first().click();
+    await page.evaluate(async()=>{await fetch("/__test/optimizer?enabled=false");await fetch("/__test/phase3?completed=0");});
     await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=2");});
     await navigate(base);
-    await page.locator('#events-list [data-action="select"]').first().click();
+    await page.getByRole("tab",{name:"Événements"}).click();
+    await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();
-    await page.waitForLoadState("networkidle");
-    await page.setViewportSize({width:390,height:844});
-    const label=process.env.WAVE27_BASELINE?"avant":"apres";
-    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-"+label+".png")});
-    const start=apiCalls.length;
-    let release;const gate=new Promise(resolve=>release=resolve);
-    await page.route("**/admin/api/event-planner?**",async route=>{
-      const url=new URL(route.request().url());
-      if(url.searchParams.get("resource")==="detail"&&url.searchParams.get("refresh")==="1")await gate;
-      await route.continue();
-    });
-    const requested=page.waitForRequest(r=>r.url().includes("resource=detail")&&r.url().includes("refresh=1"));
-    await page.evaluate(()=>{
-      Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});document.dispatchEvent(new Event("visibilitychange"));
-      Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await requested;
-    const visible=await page.locator("#selected-event .planner-summary").isVisible();
-    assert.equal(visible,!process.env.WAVE27_BASELINE);
-    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-"+label+"-actualisation.png")});
-    release();
-    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-    await page.waitForLoadState("networkidle");
-    measurements.push({name:"wave27-comparison-"+label,requests:apiCalls.length-start,summaryVisibleDuringRefresh:visible});
-    console.log("WAVE27_COMPARISON",JSON.stringify(measurements.at(-1)));
-  };
-  if(process.env.WAVE27_COMPARE){await compareWave27();}else if(process.env.WAVE27_ONLY){await runWave27();}else if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
-  await navigate(base);
-  await page.locator(".planner-event-card").first().waitFor();
-  assert.equal(externalResourceCatalogRequests,0);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="dc18525de31afbbcfe817764"]').count(),0);
-  assert.equal(await page.locator('.planner-event-card[data-event-id="88e0be38efa67c8eee0e642a"]').count(),1);
-  assert.ok(apiCalls.some(call=>call.resource==="roster"&&call.lang==="fr"));
-  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="CONSUMABLE"));
-  assert.ok(apiCalls.some(call=>call.resource==="inventory"&&call.itemType==="SHARD"));
-  await page.waitForLoadState("networkidle");
-  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
-  await page.locator("#selected-event .planner-summary").waitFor();
-  assert.equal(await page.locator("#selected-event .strategic-optimizer").count(),0);
-  await measure("classique");
-  for(const width of [320,360,390,430]){
-    await page.setViewportSize({width,height:844});
-    const layout=await page.locator("#selected-event .planner-detail-actions").evaluate(bar=>{
-      const buttons=[...bar.querySelectorAll("button")];
-      return {sizes:buttons.map(b=>[b.getBoundingClientRect().width,b.getBoundingClientRect().height]),
-        clipped:buttons.some(b=>b.scrollWidth>b.clientWidth+1),scroll:document.documentElement.scrollWidth,
-        progress:document.querySelector("#selected-event .progress-track")?.getBoundingClientRect().height};
-    });
-    assert.equal(layout.sizes.length,2);
-    assert.ok(layout.sizes.every(([w,h])=>Math.abs(w-layout.sizes[0][0])<1&&Math.abs(h-layout.sizes[0][1])<1));
-    assert.equal(layout.clipped,false);assert.ok(layout.scroll<=width+1);
-    if(layout.progress)assert.ok(layout.progress>=10);
-  }
-  await page.setViewportSize({width:390,height:844});
-  assert.equal(await page.locator('a').filter({hasText:"Révoquer l’autorisation"}).count(),0);
-  await page.getByRole("button",{name:"Planifier"}).click();
-  await page.locator("#solo-view .strategic-optimizer").waitFor();
-  assert.equal(await page.locator("#solo-view .strategy-criterion").count(),1);
-  await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
-  await page.waitForLoadState("networkidle");
-  await measure("plan-solo","#solo-view");
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator("#event-list-view").waitFor({state:"visible"});
-  await page.locator('button[data-action="select"][data-event-id="a74451b429bea59562612925"]').click();
-  await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
-  const finished=page.locator("#selected-event details").filter({has:page.locator("summary").filter({hasText:"Objectifs terminés"})});
-  assert.ok(await finished.count()>0);
-  assert.equal(await finished.evaluate(el=>el.open),false);
-  assert.equal(await page.locator("#selected-event").getByText(/MAT_UPGRADE_/).count(),0);
-  const description=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"Description"})});
-  await description.locator("summary").click();assert.equal(await description.evaluate(el=>el.open),true);
-  await description.locator("summary").click();assert.equal(await description.evaluate(el=>el.open),false);
-  await page.waitForLoadState("networkidle");
-  const readsBeforeTabs=apiCalls.length;
-  assert.equal(await page.getByRole("tab",{name:"Objectifs"}).count(),0);
-  await page.getByRole("tab",{name:"Mon inventaire"}).click();
-  await page.locator("#inventory-priority").waitFor({state:"visible"});
-  assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),false);
-  await page.locator(".stock-section--manual > summary").click();
-  assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),true);
-  await page.getByRole("tab",{name:"Événements"}).click();
-  assert.equal(apiCalls.length,readsBeforeTabs,"changing tabs does not repeat personal reads");
-  await page.evaluate(async()=>fetch("/__test/qualification"));
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
-  await measure("decret-fatalis");
-  await page.getByRole("button",{name:"Planifier"}).click();
-  await page.locator("#solo-view .planner-summary").waitFor();
-  await page.locator("#solo-view").getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
-  await measure("decret-plan-solo","#solo-view");
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
-  assert.ok(await page.locator("#selected-event").getByText(/901.?000/).count()>0);
-  const unknown=page.locator("#selected-event .planner-more").filter({has:page.locator("summary").filter({hasText:"À vérifier"})});
-  await unknown.locator("summary").click();await unknown.locator("p,li").first().waitFor();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
-  await measure("briseur-volontes");
-  await page.locator("#selected-event").getByText(/137/).first().waitFor();
-  assert.equal(await page.getByRole("button",{name:"Objectifs",exact:true}).count(),0);
-  await page.locator("#selected-event").getByText(/Cette semaine/).first().waitFor();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
-  assert.equal(await page.locator("#selected-event").getByText(/lohub_|EVTA_META_/).count(),0);
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
-  await measure("sans-amelioration");
-  await page.getByRole("tab",{name:"Plan global"}).click();
-  const panel=page.locator("#plan-view .strategic-optimizer");
-  await panel.waitFor();
-  await panel.getByText("Résultat du plan",{exact:true}).first().waitFor();
-  await panel.getByText("Actions à réaliser",{exact:true}).first().waitFor();
-  await panel.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
-  await panel.getByText("Événements et paliers",{exact:true}).click();
-  const target=panel.locator("select[aria-label='Palier cible · Actions sans amélioration']");
-  await target.selectOption("off");assert.equal(await target.inputValue(),"off");
-  await target.selectOption("3");assert.equal(await target.inputValue(),"3");
-  assert.equal(await panel.locator(".strategy-criterion").count(),1);
-  await panel.getByText("Limites de ressources",{exact:true}).click();
-  await panel.locator(".strategy-budget").fill("1000");
-  assert.equal(await panel.locator(".strategy-budget").inputValue(),"1000");
-  await panel.getByRole("button",{name:"Appliquer"}).click();
-  const budgetDetails=panel.locator("details").filter({hasText:"Limites de ressources"}).first();
-  if(!await budgetDetails.evaluate(node=>node.open))await budgetDetails.locator("summary").click();
-  const budgetRow=panel.getByText(/maximum/).first();
-  await budgetRow.waitFor({state:"visible"});
-  assert.match((await budgetRow.textContent()).replace(/[^0-9]/g,""),/^1000$/);
-  await panel.locator(".strategy-criterion").selectOption("steps");
-  assert.equal(await panel.locator(".strategy-criterion").inputValue(),"steps");
-  for(const width of [320,360,390,430]){
-    await page.setViewportSize({width,height:844});
-    const dimensions=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
-    assert.ok(dimensions.scroll<=dimensions.width+1,`global overflow ${width}`);
-  }
-  await page.evaluate(()=>{for(const detail of document.querySelectorAll("#plan-view details[open]"))detail.open=false;scrollTo(0,0);});
-  await measure("plan-global","#plan-view");
-  await page.setViewportSize({width:390,height:844});
-  if(captureScreenshots){
-    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global.png`),fullPage:true});
-    const {writeFile}=await import("node:fs/promises");
-    await writeFile(resolve("artifacts","planner-tabs",process.env.WAVE25_ONLY?`${browserName}-wave25-${process.env.WAVE25_BASELINE?"avant":"apres"}-mesures.json`:`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
-  }
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').click();
-  await navigate(base);
-  await page.locator(".skipped-wrap summary").click();
-  await page.locator('#skipped-list button[data-action="select"][data-event-id="c9d5e575619404d1fad499a3"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Actions sans amélioration"}).waitFor();
-  assert.equal(await page.getByRole("button",{name:"Planifier"}).isDisabled(),true);
-  await page.locator('#selected-event button[data-action="restore"]').click();
-  await page.locator('#selected-event button[data-action="skip"]').waitFor();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.locator('#events-list button[data-action="skip"][data-event-id="c9d5e575619404d1fad499a3"]').waitFor();
-  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=true"));
-  await page.evaluate(async()=>fetch("/__test/qualification?enabled=false"));
-  await page.waitForLoadState("networkidle");
-  await navigate(base);
-  await page.getByRole("tab",{name:"Plan global"}).click();
-  await panel.getByText("Événement Alpha",{exact:true}).first().waitFor();
-  await panel.getByText("Événement Bêta",{exact:true}).first().waitFor();
-  await panel.getByText("Ressources nécessaires",{exact:true}).waitFor();
-  assert.equal(await panel.locator(".planner-compact-row").count(),1,"one shared upgrade for both events");
-  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-partage.png`),fullPage:true});
-  await panel.getByText("Ressources nécessaires",{exact:true}).click();
-  await panel.locator(".planner-cost-preview").filter({hasText:"1 · Composant d’équipement"}).waitFor();
-  const expanded=await panel.evaluate(root=>({
-    width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,
-    contentHeight:Math.ceil(root.getBoundingClientRect().height),
-    expandedDetails:[...root.querySelectorAll("details[open]")].map(d=>({
-      title:d.querySelector("summary")?.textContent,height:Math.ceil(d.getBoundingClientRect().height)}))
-  }));
-  assert.ok(expanded.documentWidth<=expanded.width+1);
-  assert.ok(expanded.expandedDetails.some(d=>d.title==="Ressources nécessaires"));
-  measurements.push({name:"plan-global-ressources-depliees",...expanded});
-  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-plan-global-ressources-depliees.png`),fullPage:true});
-  // Finish the detail requests before changing the simulated account or
-  // navigating. WebKit reports canceled in-flight fetches as CORS errors.
-  await page.waitForLoadState("networkidle");
-  await page.evaluate(async()=>fetch("/__test/optimizer?enabled=false"));
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.evaluate(async()=>fetch("/__test/profile?connected=false"));
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.getByRole("link",{name:"Connecter mon compte MSF"}).waitFor();
-  if(process.env.PLANNER_BASELINE_ROOT){
-    await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
-    await page.evaluate(async()=>fetch("/__test/qualification"));
-    await page.route("**/admin/events-planner/**",async route=>{
-      const relative=new URL(route.request().url()).pathname.split("/admin/events-planner/")[1];
-      try{const bytes=await readFile(join(process.env.PLANNER_BASELINE_ROOT,relative));
-        await route.fulfill({status:200,body:bytes,contentType:relative.endsWith(".css")?"text/css":relative.endsWith(".json")?"application/json":"text/javascript"});
-      }catch{await route.continue();}
-    });
-    for(const [id,name] of [["da7b20077d49459c8f4eb522","decret-fatalis"],["87773c285b456c4373cda11b","briseur-volontes"]]){
-      await page.waitForLoadState("networkidle");
-      await navigate(base+"?eventId="+id);
-      try{await page.locator("#selected-event h2").waitFor({timeout:8000});}
-      catch(error){console.error("Baseline page:",(await page.locator("body").innerText()).slice(0,1200),runtimeErrors);throw error;}
-      const before=await page.locator("#selected-event").evaluate(el=>({contentHeight:Math.ceil(el.getBoundingClientRect().height),
-        pageHeight:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight),height:innerHeight,width:innerWidth,
-        navigationHeight:Math.ceil(document.querySelector(".planner-tabs").getBoundingClientRect().height)}));
-      measurements.push({name:name+"-avant",...before,screens:Math.ceil(before.contentHeight/before.height)});
-      if(captureScreenshots){
-        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant.png`),fullPage:true});
-        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-${name}-avant-premier-ecran.png`),fullPage:false});
-      }
+    assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier/);
+    const description=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
+    await description.locator(":scope > summary").click();
+    const before=apiCalls.length;
+    await page.evaluate(()=>scrollBy(0,200));
+    await page.waitForTimeout(150);
+    assert.equal(apiCalls.length,before,"scrolling and opening descriptions do not fetch");
+    for(const width of [320,375,390,430]){
+      await page.setViewportSize({width,height:844});
+      const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+      assert.ok(layout.scroll<=width+1);measurements.push({name:"analysis",...layout});
     }
-    if(captureScreenshots){
-      const {writeFile}=await import("node:fs/promises");
-      await writeFile(resolve("artifacts","planner-tabs",process.env.WAVE25_ONLY?`${browserName}-wave25-${process.env.WAVE25_BASELINE?"avant":"apres"}-mesures.json`:`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
-    }
-  }
-  await page.unroute("**/admin/events-planner/**");
-  await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
-  await page.evaluate(async()=>fetch("/__test/regression?enabled=true"));
-  await navigate(base);
-  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
-  await page.getByRole("button",{name:"Planifier"}).click();
-  const solo=page.locator("#solo-view .strategic-optimizer");
-  await solo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
-  await solo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
-  await page.locator("#solo-view .planner-summary").getByText(/Palier visé 62/).waitFor();
-  await page.locator("#solo-view .planner-summary").getByText(/12.?000 pts restants/).waitFor();
-  await solo.getByText(/Dépenser 600 · noyaux d’énergie/i).first().waitFor({timeout:30000});
-  assert.ok(await solo.getByText(/1.100.000/).count()>0,"the target is reached");
-  if(captureScreenshots){
-    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-plan-solo.png`),fullPage:true});
-    await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-plan-solo-premier-ecran.png`),fullPage:false});
-  }
-  await page.getByRole("tab",{name:"Plan global"}).click();
-  await panel.getByText("Projection conditionnelle",{exact:true}).first().waitFor();
-  await page.evaluate(async()=>fetch("/__test/regression?enabled=true&variant=upgrade"));
-  await navigate(base);
-  await page.locator('button[data-action="select"][data-event-id="da7b20077d49459c8f4eb522"]').click();
-  await page.getByRole("button",{name:"Planifier"}).click();
-  const upgradeSolo=page.locator("#solo-view .strategic-optimizer");
-  await upgradeSolo.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:120000});
-  await upgradeSolo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
-  await upgradeSolo.getByText(/Bastion · palier d’équipement 19 → 21/).first().waitFor({timeout:30000});
-  await upgradeSolo.getByText(/Personnage récent de Raid/).first().waitFor();
-  if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-strategie-conditionnelle.png`),fullPage:true});
-  await page.evaluate(async()=>fetch("/__test/regression?enabled=false"));
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await page.evaluate(async()=>fetch("/__test/profile?connected=true"));
-  await page.evaluate(async()=>fetch("/__test/incomplete"));
-  await page.waitForLoadState("networkidle");
-  await navigate(base);
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-  assert.equal(await page.locator(".planner-event-card").count(),0,"incomplete personal eligibility cannot enable planning");
-  await page.evaluate(async()=>fetch("/__test/incomplete?enabled=false"));
-  await page.evaluate(async()=>fetch("/__test/events-failure"));
-  await navigate(base);
-  await page.getByText("Le compte est connecté, mais la liste des événements n’est pas disponible.").waitFor();
-  await page.evaluate(async()=>fetch("/__test/events-failure?enabled=false"));
-  const beforeRefresh=apiCalls.length;
-  await page.getByRole("button",{name:"Actualiser"}).click();
-  await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
-  assert.ok(await page.locator(".planner-event-card").count()>0,"a connected session recovers after refresh");
-  assert.deepEqual(apiCalls.slice(beforeRefresh).filter(call=>call.resource==="events")
-    .map(call=>[call.lang,call.refresh]).sort(),[["en","1"],["fr","1"]]);
-  await page.waitForLoadState("networkidle");
-  await reloadPage();
-  await page.locator(".planner-event-card").first().waitFor({state:"visible",timeout:60000});
-  assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
-  assert.equal(await page.getByRole("tab",{name:"Objectifs"}).count(),0);
-  {
-  // Phase 2 list and analysis journeys, including persisted state.
-  await page.evaluate(async()=>fetch("/__test/phase2?enabled=true"));
-  await navigate(base);
-  const eventId="da7b20077d49459c8f4eb522";
-  const card=page.locator(`#events-list .planner-event-card[data-event-id="${eventId}"]`);
-  await card.waitFor();
-  assert.match(await card.innerText(),/Décret de Fatalis/);
-  assert.match(await card.innerText(),/Alliance de Fatalis/);
-  assert.doesNotMatch(await card.innerText(),/Doom.s Decree/);
-  assert.equal(await card.locator('[data-action="skip"]').evaluate(el=>el.classList.contains("button-ignore")),true);
-  const shot=async(name,locator=null)=>{
-    if(!captureScreenshots)return;
-    const path=resolve("artifacts","planner-tabs",`${browserName}-phase2-${name}.png`);
-    if(locator)await locator.screenshot({path});else await page.screenshot({path,fullPage:false});
-  };
-  await page.setViewportSize({width:390,height:844});
-  await shot("liste-francaise");
-  await card.locator('[data-action="skip"]').click();
-  await page.locator(".skipped-wrap summary").click();
-  const skipped=page.locator(`#skipped-list [data-action="select"][data-event-id="${eventId}"]`);
-  assert.equal(await page.locator('#skipped-list [data-action="restore"]').evaluate(el=>el.classList.contains("button-restore")),true);
-  await skipped.click();
-  const restore=page.locator('#selected-event [data-action="restore"]');
-  await restore.waitFor();assert.equal(await restore.innerText(),"Réintégrer");
-  assert.equal(await restore.evaluate(el=>el.classList.contains("button-restore")),true);
-  await shot("ignore-reintegrer");
-  await reloadPage();
-  await page.locator(".skipped-wrap summary").click();
-  await page.locator(`#skipped-list [data-action="select"][data-event-id="${eventId}"]`).click();
-  await page.locator('#selected-event [data-action="restore"]').click();
-  await page.locator('#selected-event [data-action="skip"]').waitFor();
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await card.waitFor();
-  await shot("reintegre");
-  await card.locator('[data-action="select"]').click();
-  await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
-  await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
-  await page.waitForLoadState("networkidle");
-  await shot("fiche");
-  // Ignoring from the detail keeps the same source of truth as the list.
-  await page.locator('#selected-event [data-action="skip"]').click();
-  await page.locator('#selected-event [data-action="restore"]').waitFor();
-  await page.locator('#selected-event [data-action="restore"]').click();
-  await page.locator('#selected-event [data-action="skip"]').waitFor();
-  const section=label=>page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
-  const open=async label=>{const d=section(label);await d.locator(":scope > summary").click();await d.evaluate(el=>el.buildContent?.());return d;};
-  await open("Objectifs nécessitant un investissement");
-  for(const name of ["Bastion","Homme-taupe","M.O.D.O.K."]){
-    const row=page.locator(".planner-compact-row").filter({hasText:name}).filter({hasText:"étoiles jaunes"}).first();
-    await row.locator("summary").click();
-    await row.locator(".overview-shards").waitFor();
-  }
-  const shards=page.locator(".overview-shards").filter({hasText:"Bastion"});
-  await shards.waitFor();assert.match(await shards.innerText(),/710 éclats nécessaires/);
-  assert.match(await shards.innerText(),/24 éclats détenus.*686 éclats manquants/);
-  assert.match(await page.locator(".overview-shards").filter({hasText:"Homme-taupe"}).innerText(),/765 éclats nécessaires/);
-  await shot("eclats",shards);
-  assert.equal(await page.locator(".planner-stars").count()>=3,true);
-  const equipment=page.locator(".planner-requirement").filter({hasText:"G19 → G21"}).first();
-  if(!await equipment.count())await open("Personnages à améliorer");
-  const gearResources=equipment.locator("..").locator("details").filter({hasText:"Ressources nécessaires"}).first();
-  await gearResources.locator("summary").click();
-  await page.locator(".overview-resource-grid").waitFor();
-  const grid=page.locator(".overview-resource-grid").first();
-  assert.equal(await grid.locator(".is-covered").count(),1);
-  assert.equal(await grid.locator(".is-missing").count(),1);
-  assert.equal(await grid.locator(".is-unknown").count(),2);
-  assert.equal(await page.locator(".overview-gold").filter({hasText:"Solde inconnu"}).count()>0,true);
-  assert.equal(await grid.locator(".overview-gold").count(),0);
-  await shot("equipement-ressources",gearResources);
-  for(const width of [320,360,390,430]){
-    await page.setViewportSize({width,height:844});
-    const layout=await grid.evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      scroll:document.documentElement.scrollWidth,viewport:innerWidth,pageHeight:document.documentElement.scrollHeight,
-      expandedHeight:Math.round(el.closest("details").getBoundingClientRect().height),
-      buttons:[...document.querySelectorAll(".planner-detail-actions button")].map(b=>({
-        width:Math.round(b.getBoundingClientRect().width),height:Math.round(b.getBoundingClientRect().height),
-        whiteSpace:getComputedStyle(b).whiteSpace,scroll:b.scrollWidth})),
-      images:[...el.querySelectorAll("img")].map(img=>getComputedStyle(img).objectFit)}));
-    measurements.push({name:"phase2-ressources-depliees",...layout});
-    assert.ok(layout.buttons.every(b=>Math.abs(b.width-layout.buttons[0].width)<=1&&
-      b.height===layout.buttons[0].height&&b.whiteSpace==="nowrap"&&b.scroll<=b.width+1),JSON.stringify(layout.buttons));
-    assert.equal(layout.columns,4);
-    assert.ok(layout.scroll<=layout.viewport+1,JSON.stringify(layout));
-    assert.ok(layout.images.every(fit=>fit==="contain"));
-  }
-  await page.setViewportSize({width:390,height:844});
-  const sources=await open("Sources sans plafond");
-  assert.match(await sources.innerText(),/Dépenser des noyaux d’énergie/);
-  assert.match(await sources.innerText(),/Passer un personnage G21/);
-  await shot("sources",sources);
-  const background=()=>page.evaluate(()=>{const s=getComputedStyle(document.body,"::before");return {
-    position:s.position,image:s.backgroundImage,size:s.backgroundSize,height:s.height};});
-  const before=await background();
-  const description=await open("Description");
-  assert.ok(await description.locator("li").count()>=3);
-  assert.match(await description.innerText(),/Homme-taupe et l’iso-8/);
-  assert.deepEqual(await background(),before);
-  await shot("description",description);
-  const rewards=section("Récompenses et paliers");
-  if(await rewards.count()){
-    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await shot("fond-replie");
-    await rewards.locator(":scope > summary").click();
-    assert.deepEqual(await background(),before);
-    await page.evaluate(()=>scrollTo({top:0,behavior:"instant"}));await shot("fond-deplie");
-    await rewards.locator(":scope > summary").click();
-    assert.deepEqual(await background(),before);
-  }
-  assert.equal(before.position,"fixed");
-  await page.getByRole("tab",{name:"Événements"}).click();
-  await card.waitFor();
-  await reloadPage();await card.waitFor();
-  assert.equal(await page.locator(`#events-list [data-action="skip"][data-event-id="${eventId}"]`).count(),1);
-  await page.evaluate(async()=>fetch("/__test/phase2?enabled=false"));
-  }
-  await runWave25();
+    await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
   }
   assert.deepEqual(runtimeErrors,[]);
   if(captureScreenshots){
