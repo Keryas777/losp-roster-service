@@ -51,6 +51,7 @@ test("only complete personal solo scores infer an omitted counter",()=>{
   assert.equal(plannerPersonalProgressResponse(response(raw,{upstream:{totalVerified:false,total:1}})).data[0],raw);
   assert.equal(plannerPersonalProgressResponse(response(raw,{cache:{stale:true}})).data[0],raw);
   assert.equal(plannerPersonalProgressResponse({status:"ok",resource:"detail",eventId:"wrong",data:raw}).data,raw);
+  assert.equal(plannerPersonalProgressResponse({status:"ok",resource:"detail",eventId:raw.id,data:raw}).data,raw);
   assert.equal(plannerPersonalProgressResponse({status:"error",resource:"detail",eventId:raw.id,data:raw}).data,raw);
   const normalized=plannerPersonalProgressResponse(response(raw)).data[0];
   assert.equal(normalized.milestone.scoring.cappedScorings[1].soFar,0);
@@ -101,7 +102,8 @@ test("G20 to G21, first fight, partial and completion update projections without
     if(stage.score===1552500){
       assert.deepEqual(a.actions.slice(1).map(x=>x.fightsLeft),[4,5]);
       const plan=buildStrategicOptimization({analyses:[a],targets:{[raw.id]:65},now});
-      assert.ok(plan.strategies?.some(s=>s.events.some(e=>e.targetReached)));
+      assert.ok(plan.strategies?.some(s=>s.events.some(e=>e.targetReached)&&s.costs.length===0),
+        "a freely reachable target must not require a purchase");
     }
   }
   if(process.env.WAVE26_TRACE_PATH)writeFileSync(process.env.WAVE26_TRACE_PATH,JSON.stringify(trace,null,2));
@@ -122,4 +124,34 @@ test("a newer personal counter replaces an inferred zero on reopening",()=>{
   const row=result.milestone.scoring.cappedScorings[1];
   assert.equal(row.soFar,5000);assert.equal(row.progressInferred,undefined);
   assert.equal(analyze(result,21).actions[1].remaining,20000);
+});
+
+test("a detail without counters cannot erase numeric progress from the personal list",()=>{
+  const detail=event(),list=plannerPersonalProgressResponse(response(event([5000,10000]))).data[0];
+  const rawDetail=plannerPersonalProgressResponse({status:"ok",resource:"detail",eventId:detail.id,data:detail}).data;
+  const result=withPersonalScoring(rawDetail,[list]);
+  assert.deepEqual(result.milestone.scoring.cappedScorings.slice(1).map(x=>x.soFar),[5000,10000]);
+});
+
+test("a forced personal refresh follows an older request and stores only the newer snapshot",async()=>{
+  const storage=new Map(),instance={ctx:{storage:{get:async k=>storage.get(k),put:async(k,v)=>storage.set(k,v)}}};
+  let release,started,calls=0;
+  const gate=new Promise(resolve=>{release=resolve;}),ready=new Promise(resolve=>{started=resolve;});
+  const provider=async()=>{
+    const version=++calls;
+    if(version===1){started();await gate;}
+    return Response.json({data:[event(version===1?[undefined,undefined]:[5000,undefined])],
+      meta:{page:1,perPage:100,perTotal:1,asOf:String(version)}});
+  };
+  const request=refresh=>new Request("https://internal/planner",{method:"POST",
+    body:JSON.stringify({token:"test-only",resource:"events",lang:"en",refresh,requestedAt:1000})});
+  const first=handleEventPlannerCache.call(instance,request(false),provider);
+  await ready;
+  const second=handleEventPlannerCache.call(instance,request(true),provider);
+  const third=handleEventPlannerCache.call(instance,request(true),provider);
+  release();
+  const results=await Promise.all([first,second,third].map(async p=>(await p).json()));
+  assert.deepEqual(results.map(r=>r.data[0].milestone.scoring.cappedScorings[1].soFar),[0,5000,5000]);
+  assert.equal(calls,2);
+  assert.equal(storage.get("planner:events:en:full-v2").response.data[0].milestone.scoring.cappedScorings[1].soFar,5000);
 });

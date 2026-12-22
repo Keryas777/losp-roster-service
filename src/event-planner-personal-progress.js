@@ -22,17 +22,13 @@ export function withUnstartedPersonalCounters(event) {
     scoring: { ...milestone.scoring, cappedScorings: normalized } } };
 }
 
-// Only the authenticated planner cache calls this boundary. Incomplete pages,
-// stale fallback responses and mismatched details must not acquire a zero.
+// The full personal event list is the verified source for this convention.
+// Detail responses can omit counters even when the list has a numeric value.
 export function plannerPersonalProgressResponse(response) {
   if (response?.status !== "ok" || response.cache?.stale === true) return response;
   if (response.resource === "events" && response.upstream?.totalVerified === true &&
       Array.isArray(response.data) && response.upstream.total === response.data.length) {
     return { ...response, data: response.data.map(withUnstartedPersonalCounters) };
-  }
-  if (response.resource === "detail" && typeof response.eventId === "string" &&
-      response.data?.id === response.eventId) {
-    return { ...response, data: withUnstartedPersonalCounters(response.data) };
   }
   return response;
 }

@@ -3,6 +3,7 @@ import {createServer} from "node:http";
 import {mkdir,readFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {createRequire} from "node:module";
+import {plannerPersonalProgressResponse} from "../src/event-planner-personal-progress.js";
 
 const require=createRequire(import.meta.url);
 const {chromium,webkit}=require("playwright");
@@ -215,6 +216,7 @@ phase2Event.milestone.scoring.methods=[
 ];
 // A reproducible personal progression replay. No real account data is used.
 let wave25Step=null;
+let wave26Step=null;
 const wave25Event=(lang="en",detail=false)=>{
   const e=structuredClone(lang==="fr"?phase2Event:phase2EventEn);
   const counts=wave25Step===0||wave25Step===1?[0,0]:wave25Step===2?[3000,2000]:[10000,10000];
@@ -227,6 +229,19 @@ const wave25Event=(lang="en",detail=false)=>{
   e.milestone.brackets[0].objective.progress={points:1543500+counts[0]+counts[1],completedTier:64,claimableTiers:[]};
   e.milestone.brackets[0].objective.tiers=Object.fromEntries([[62,1100000],[63,1300000],[64,1500000],[65,1600000]].map(([tier,goal])=>
     [tier,{goal,rewards:{allOf:[{item:{id:"CHAR_"+tier,type:"character",name:"Personnage "+tier},quantity:1}]}}]));
+  return e;
+};
+const wave26Event=lang=>{
+  const fr=lang==="fr",step=wave26Step;
+  const counts=step===0||step===1?[null,null]:step===2?[5000,null]:step===3?[15000,5000]:[25000,25000];
+  const names=fr?["Docteur Fatalis","l’Homme-taupe"]:["Doctor Doom","Mole Man"];
+  const lines=names.map((name,i)=>qLine(fr?`Combattre en choc avec ${name} au palier d’équipement 21`:
+    `Play Blitz with ${name} at Gear Tier 21`,25000,counts[i],5000,i+1));
+  lines.push(qLine(fr?"Se connecter quotidiennement":"Daily Login",24000,16500,1500,3));
+  const score=[1543500,1543500,1552500,1567500,1597500][step];
+  const e=qEvent("da7b20077d49459c8f4eb522",fr?"Décret de Fatalis":"Doom’s Decree",lines,score,
+    [[64,1500000],[65,1600000],[66,1700000]]);
+  e.milestone.brackets[0].objective.progress.completedTier=64;
   return e;
 };
 const wave25Gear=Array.from({length:14},(_,i)=>({itemId:"GEAR_TEST_"+i,quantity:100+i}));
@@ -275,6 +290,10 @@ let optimizerFixtureEnabled=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
 const server=createServer(async(req,res)=>{
   const pathname=new URL(req.url,"http://localhost").pathname;
+  if(pathname==="/__test/wave26"){
+    const value=new URL(req.url,"http://localhost").searchParams.get("step");
+    wave26Step=value==="off"?null:Number(value);res.writeHead(204);res.end();return;
+  }
   if(pathname==="/__test/wave25"){
     const value=new URL(req.url,"http://localhost").searchParams.get("step");
     wave25Step=value==="off"?null:Number(value);res.writeHead(204);res.end();return;
@@ -311,13 +330,16 @@ const server=createServer(async(req,res)=>{
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
-    else if(resource==="events")body=wave25Step!==null?{status:"ok",data:[wave25Event(params.get("lang"))]}:phase2Enabled?{status:"ok",data:[params.get("lang")==="fr"?phase2Event:phase2EventEn]}:regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
+    else if(resource==="events")body=wave26Step!==null?{status:"ok",data:[wave26Event(params.get("lang"))]}:wave25Step!==null?{status:"ok",data:[wave25Event(params.get("lang"))]}:phase2Enabled?{status:"ok",data:[params.get("lang")==="fr"?phase2Event:phase2EventEn]}:regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
       {status:"ok",data:[...privateById.values()].map(item=>
         xpFixtureEnabled&&item.id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:wave25Step!==null?[
+    else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:wave26Step!==null?[
+      {id:"MoleMan",activeYellow:7,gearTier:wave26Step===0?20:21,level:110},
+      {id:"DoctorDoom",activeYellow:7,gearTier:wave26Step===0?20:21,level:110}
+    ]:wave25Step!==null?[
       {id:"MoleMan",activeYellow:7,gearTier:wave25Step===0?20:21,level:110},
       {id:"DoctorDoom",activeYellow:7,gearTier:wave25Step===0?20:21,level:110},
       {id:"Bastion",activeYellow:7,gearTier:20,level:110}
@@ -365,10 +387,15 @@ const server=createServer(async(req,res)=>{
       {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
     else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
-      wave25Step!==null?wave25Event(params.get("lang"),true):phase2Enabled?params.get("lang")==="fr"?phase2Event:phase2EventEn:regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
+      wave26Step!==null?wave26Event(params.get("lang")):wave25Step!==null?wave25Event(params.get("lang"),true):phase2Enabled?params.get("lang")==="fr"?phase2Event:phase2EventEn:regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
     if(resource==="events"&&body.status==="ok"){body.resource="events";body.retrievedAt=new Date().toISOString();body.upstream={pages:1,total:body.data.length,totalVerified:!incompleteEligibility};}
+    if(wave26Step!==null&&["events","detail"].includes(resource)){
+      body={...body,resource,eventId:resource==="detail"?params.get("eventId"):undefined,
+        retrievedAt:new Date().toISOString()};
+      body=plannerPersonalProgressResponse(body);
+    }
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
     res.writeHead(200,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(body));return;
@@ -578,7 +605,51 @@ try{
     }
     await page.evaluate(async()=>{await fetch("/__test/wave25?step=off");await fetch("/__test/phase2?enabled=false");});
   };
-  if(process.env.WAVE25_ONLY){await runWave25();}else{
+  const runWave26=async()=>{
+    await navigate(base);
+    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=0");});
+    await navigate(base);
+    await page.locator('#events-list [data-action="select"]').first().click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    const projection=async expected=>{
+      await page.waitForFunction(expected=>{
+        const scores=[...document.querySelectorAll("#selected-event .planner-summary .planner-score")];
+        return scores.length===2&&Number(scores[1].textContent.replace(/\D/g,""))===expected;
+      },expected);
+    };
+    const resume=async step=>{
+      const refreshed=page.waitForResponse(r=>r.url().includes("resource=detail")&&r.url().includes("refresh=1"));
+      await page.evaluate(async step=>{
+        await fetch("/__test/wave26?step="+step);
+        Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});
+        document.dispatchEvent(new Event("visibilitychange"));
+      },step);
+      await refreshed;await page.waitForLoadState("networkidle");
+    };
+    for(const [step,expected] of [[0,1551000],[1,1601000],[2,1605000],[3,1605000],[4,1605000]]){
+      if(step)await resume(step);
+      await projection(expected);
+      for(const width of [320,375,390,430]){
+        await page.setViewportSize({width,height:844});
+        const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
+          summary:document.querySelector("#selected-event .planner-summary").getBoundingClientRect().height}));
+        assert.ok(layout.scroll<=width+1,JSON.stringify(layout));
+        measurements.push({name:"wave26-step-"+step,...layout});
+      }
+      if(captureScreenshots&&[1,2,4].includes(step)){
+        await page.setViewportSize({width:390,height:844});
+        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-wave26-step-${step}.png`)});
+      }
+    }
+    await page.getByRole("tab",{name:"Événements"}).click();
+    await page.locator('#events-list [data-action="select"]').first().click();
+    await projection(1605000);
+    assert.match(await page.locator("#selected-event .planner-summary").innerText(),/palier projeté 65/);
+    await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
+  };
+  if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
   await navigate(base);
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
@@ -946,7 +1017,8 @@ try{
   assert.deepEqual(runtimeErrors,[]);
   if(captureScreenshots){
     const {writeFile}=await import("node:fs/promises");
-    await writeFile(resolve("artifacts","planner-tabs",process.env.WAVE25_ONLY?`${browserName}-wave25-${process.env.WAVE25_BASELINE?"avant":"apres"}-mesures.json`:`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
+    await writeFile(resolve("artifacts","planner-tabs",process.env.WAVE26_ONLY?`${browserName}-wave26-mesures.json`:
+      process.env.WAVE25_ONLY?`${browserName}-wave25-${process.env.WAVE25_BASELINE?"avant":"apres"}-mesures.json`:`${browserName}-mesures.json`),JSON.stringify(measurements,null,2));
   }
   console.log(JSON.stringify({browser:browserName,result:"passed",measurements}));
   await context.close();
