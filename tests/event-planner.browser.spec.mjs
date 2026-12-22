@@ -394,7 +394,7 @@ const server=createServer(async(req,res)=>{
     if(wave26Step!==null&&["events","detail"].includes(resource)){
       body={...body,resource,eventId:resource==="detail"?params.get("eventId"):undefined,
         retrievedAt:new Date().toISOString()};
-      body=plannerPersonalProgressResponse(body);
+      if(!process.env.WAVE26_BASELINE)body=plannerPersonalProgressResponse(body);
     }
     if(resource==="upgrade-costs"&&holdOptimizerCostResponse)
       await new Promise(resolve=>{releaseOptimizerCostResponse=resolve;});
@@ -628,6 +628,14 @@ try{
       },step);
       await refreshed;await page.waitForLoadState("networkidle");
     };
+    if(process.env.WAVE26_BASELINE){
+      await resume(1);await projection(1551000);
+      if(captureScreenshots){
+        await page.setViewportSize({width:390,height:844});
+        await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-wave26-avant.png`)});
+      }
+      return;
+    }
     for(const [step,expected] of [[0,1551000],[1,1601000],[2,1605000],[3,1605000],[4,1605000]]){
       if(step)await resume(step);
       await projection(expected);
