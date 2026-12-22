@@ -194,3 +194,7 @@ La [publication contrôlée #70](https://github.com/Keryas777/losp-roster-servic
 Le scénario reproduit affiche 1 088 000 points après les connexions estimées et une projection conditionnelle de 1 100 000 après dépense de 600 noyaux à 20 points chacun. Le stock réel de noyaux doit être vérifié. Un scénario distinct qualifie une amélioration de Bastion avec justification stratégique et stock à vérifier. La recherche de combinaisons reste bornée et ne garantit pas un optimum global.
 
 Prochaine action, une validation Safari iPhone ciblée sur la cible 62, la projection conditionnelle et la justification d’une amélioration. Les données réelles et les stocks du compte restent à confirmer par cette validation.
+
+## Phase 3 — convergence et planification personnelle
+
+La continuité de la phase 3, les règles de persistance, les limites et la qualification sont décrites dans [Maddoxx phase 3](maddoxx-phase3-20261222.md). Les vues Plan solo et Plan global sont remplacées par le menu Planification de chaque fiche et le pense-bête À faire. Les choix coûteux restent explicites et isolés par compte OAuth.

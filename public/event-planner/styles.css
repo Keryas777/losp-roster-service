@@ -546,3 +546,13 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 }
 .planner-detail-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
 .planner-tabs.ev-overview{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+/* Personal planning */
+.planner-tabs.ev-overview{grid-template-columns:repeat(3,minmax(0,1fr))}
+.planner-inventory-tile{display:flex;justify-content:flex-end}
+.planner-inventory-tile .button{min-height:44px}
+.personal-planning,.planner-compact-block{min-width:0}
+.personal-planning .planner-target,.planner-search-label{display:grid;gap:6px}
+.planner-search-label input,.planner-search-label select{width:100%;min-height:44px;box-sizing:border-box}
+.personal-event-link{display:block;color:#a6d9ff;background:none;border:0;text-align:left;min-height:36px;padding:4px 0;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+.personal-planning .button,.planner-result-row .button{min-height:44px}

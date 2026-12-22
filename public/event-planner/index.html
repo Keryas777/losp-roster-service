@@ -23,13 +23,27 @@
     <section id="connection" class="connection" aria-live="polite">Vérification de la session…</section>
 
     <nav class="planner-tabs ev-overview" role="tablist" aria-label="Sections du planificateur">
-      <button type="button" class="ev-stat ev-stat--current" role="tab" id="tab-events" aria-controls="panel-events" aria-selected="true" data-tab="events"><strong>◉</strong><span>Événements</span></button>
-      <button type="button" class="ev-stat ev-stat--solo" role="tab" id="tab-solo" aria-controls="panel-solo" aria-selected="false" data-tab="solo"><strong>◎</strong><span>Plan solo</span></button>
-      <button type="button" class="ev-stat ev-stat--plan" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" data-tab="plan"><strong>✦</strong><span>Plan global</span></button>
-      <button type="button" class="ev-stat ev-stat--stock" role="tab" id="tab-stock" aria-controls="panel-stock" aria-selected="false" data-tab="stock"><strong>◈</strong><span>Mon inventaire</span></button>
+      <button type="button" class="ev-stat ev-stat--current" role="tab" id="tab-todo" aria-controls="panel-todo" aria-selected="true" data-tab="todo"><strong>✓</strong><span>À faire</span></button>
+      <button type="button" class="ev-stat ev-stat--solo" role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" data-tab="events" tabindex="-1"><strong>◉</strong><span>Événements</span></button>
+      <button type="button" class="ev-stat ev-stat--plan" role="tab" id="tab-rewards" aria-controls="panel-rewards" aria-selected="false" data-tab="rewards" tabindex="-1"><strong>✦</strong><span>Récompenses</span></button>
     </nav>
-
-    <section id="panel-events" class="tab-panel" role="tabpanel" aria-labelledby="tab-events">
+    <div class="planner-inventory-tile"><button type="button" class="button button-secondary" id="open-inventory" aria-controls="panel-stock" aria-expanded="false">◈ Mon inventaire</button></div>
+    <section id="panel-todo" class="tab-panel" role="tabpanel" aria-labelledby="tab-todo">
+      <div class="section-heading"><h2>À faire</h2><button type="button" class="button button-secondary" id="refresh-todo">Actualiser</button></div>
+      <div id="todo-view" aria-live="polite"></div>
+    </section>
+    <section id="panel-rewards" class="tab-panel" role="tabpanel" aria-labelledby="tab-rewards" hidden>
+      <h2>Rechercher une récompense</h2>
+      <label class="planner-search-label">Récompense ou événement
+        <input id="reward-query" type="search" placeholder="Nom de la récompense" autocomplete="off">
+      </label>
+      <div id="reward-results" aria-live="polite"></div>
+      <details class="skipped-wrap"><summary>Consulter les récompenses d’un événement</summary>
+        <label class="planner-search-label">Événement <select id="reward-event-picker"></select></label>
+        <button type="button" class="button button-secondary" id="load-reward-event">Afficher les récompenses</button>
+      </details>
+    </section>
+    <section id="panel-events" class="tab-panel" role="tabpanel" aria-labelledby="tab-events" hidden>
       <div id="event-list-view">
         <div class="section-heading"><div><h2>Événements en cours</h2><p id="event-count" class="muted">Chargement…</p></div><button type="button" class="button button-secondary" id="refresh">Actualiser</button></div>
         <nav class="planner-event-filters" aria-label="Filtrer les événements">
@@ -45,17 +59,8 @@
     </section>
 
 
-    <section id="panel-solo" class="tab-panel" role="tabpanel" aria-labelledby="tab-solo" hidden>
-      <div id="solo-view"><p class="muted">Choisis un événement pour le planifier.</p></div>
-    </section>
-
-    <section id="panel-plan" class="tab-panel" role="tabpanel" aria-labelledby="tab-plan" hidden>
-      <div class="section-heading"><div><h2>Planification</h2><p id="plan-event-name" class="muted">Aucun événement sélectionné</p></div><button type="button" class="button button-secondary" id="plan-back" hidden>Retour à la fiche</button></div>
-      <div id="plan-view"><p class="muted">Choisis un événement dans l’onglet Événements.</p></div>
-    </section>
-
-    <section id="panel-stock" class="tab-panel" role="tabpanel" aria-labelledby="tab-stock" hidden>
-      <h2>Mon inventaire</h2>
+    <section id="panel-stock" class="tab-panel" aria-label="Mon inventaire" hidden>
+      <div class="section-heading"><h2>Mon inventaire</h2><button type="button" class="button button-secondary" id="close-inventory">Fermer</button></div>
       <section class="stock-section stock-section--synced">
         <div class="section-heading"><div><h3>Ressources MSF</h3><p id="inventory-sync-status" class="muted">Chargement…</p></div><button type="button" class="button button-secondary" id="refresh-inventory">Réafficher l’inventaire</button></div>
         <h4>Ressources utiles à la planification</h4><div id="inventory-priority" aria-live="polite"></div>

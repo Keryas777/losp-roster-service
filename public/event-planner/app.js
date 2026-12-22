@@ -6,7 +6,8 @@ import { installCalendarSnapshot, selectCalendar, personalEventEligibility, enri
 import { resolveCharacterNames } from "./lib/character-catalog.js";
 import { buildStrategicProfiles, strategicRelevance } from "./lib/strategic-relevance.js";
 import { selectCostCandidates } from "./lib/candidate-selection.js";
-import { summarizePlayableActions } from "./lib/strategy-model.js";
+import { summarizePlayableActions, summarizeSharedPlayableActions } from "./lib/strategy-model.js";
+import {upgradeIdentity,normalizePersonalChoices,selectPersonalUpgrade,reconcilePersonalChoices,personalCostSummary,rewardSearchRows,possibleUpgradeOption,personalProjectedScores} from "./lib/personal-planning.js";
 import { buildCommandPlanningAnalysis, buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
 
 const $=id=>document.getElementById(id);
@@ -26,7 +27,7 @@ const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
 const trainingRouteCache=new WeakMap();
-const state={personalGeneration:0,detailRefreshEpoch:0,eventsEnRetrievedAt:null,eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={personalGeneration:0,detailRefreshEpoch:0,eventsEnRetrievedAt:null,eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"todo",personal:{targets:{},upgrades:{}},personalOptions:new Map(),loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,value:null};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -208,7 +209,7 @@ async function ensureUpgradeCosts(levers,onProgress=()=>{}){
   }
   let offset=0,completed=0;
   async function worker(){
-    while(offset<fresh.length&&state.storageNamespace===namespace&&["solo","plan"].includes(state.tab)){
+    while(offset<fresh.length&&state.storageNamespace===namespace&&state.tab==="events"&&$("selected-event").querySelector("[data-personal-planning]")?.closest("details")?.open){
       const batch=fresh.slice(offset,offset+10);offset+=10;
       const job=api({resource:"upgrade-costs",targets:JSON.stringify(batch)}).then(result=>{
         if(state.storageNamespace!==namespace)return;
@@ -319,6 +320,7 @@ function loadLocal(namespace){
     if(Array.isArray(saved.skipped))state.skipped=new Set(saved.skipped.filter(id=>typeof id==="string"));
     if(saved.stock&&typeof saved.stock==="object"&&!Array.isArray(saved.stock))state.stock=saved.stock;
     if(Array.isArray(saved.history))state.history=saved.history.slice(-500);
+    state.personal=normalizePersonalChoices(saved.personal);
     if(["points","steps","efficiency","feasible"].includes(saved.recommendationPriority))state.recommendationPriority=saved.recommendationPriority;
     if(["strategic","points","steps","efficiency","feasible"].includes(saved.strategyCriterion))state.strategyCriterion=saved.strategyCriterion;
     if(saved.strategyTargets&&typeof saved.strategyTargets==="object")state.strategyTargets=saved.strategyTargets;
@@ -329,14 +331,14 @@ function loadLocal(namespace){
 }
 function saveLocal(){
   if(!state.storageNamespace||!SESSION_NAMESPACE_RX.test(state.storageNamespace))return;
-  try{localStorage.setItem(STORAGE_KEY+":"+state.storageNamespace,JSON.stringify({skipped:[...state.skipped],stock:state.stock,history:state.history.slice(-500),recommendationPriority:state.recommendationPriority,strategyCriterion:state.strategyCriterion,strategyTargets:state.strategyTargets,soloTargets:state.soloTargets,strategyBudgets:state.strategyBudgets}));}
+  try{localStorage.setItem(STORAGE_KEY+":"+state.storageNamespace,JSON.stringify({skipped:[...state.skipped],stock:state.stock,history:state.history.slice(-500),recommendationPriority:state.recommendationPriority,strategyCriterion:state.strategyCriterion,strategyTargets:state.strategyTargets,soloTargets:state.soloTargets,strategyBudgets:state.strategyBudgets,personal:state.personal}));}
   catch{banner("Les réglages locaux ne peuvent pas être enregistrés dans ce navigateur.","warning");}
 }
 function clearPersonalState(){
   state.personalGeneration++;state.detailRefreshEpoch=0;state.eventsEnRetrievedAt=null;
   clearSessionRosterSnapshot();state.storageNamespace=null;state.eligibility=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
   state.recommendationPriority="points";state.strategyTargets={};state.soloTargets={};state.strategyBudgets={};state.strategyBudgetDrafts={};state.strategyBudgetResource="SC";state.strategyCriterion="strategic";state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;state.strategyDiscoveryJob=null;state.strategyCostRevision=0;state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();state.itemReferences.clear();state.itemReferenceRequests.clear();manualInventoryRevision++;
-  state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
+  invalidatePersonalAnalysis();state.personal=normalizePersonalChoices(null);state.personalOptions.clear();state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
   $("selected-event").hidden=true;$("event-list-view").hidden=false;
 }
 function banner(message,kind="warning"){
@@ -392,18 +394,18 @@ async function loadCalendar(){
   }catch(error){state.calendarEvents=[];state.calendarError=error;return null;}
 }
 function syncPlannerFocus(){
-  document.body.classList.toggle("planner-focused",["plan","solo"].includes(state.tab)||
-    state.tab==="events"&&!$("selected-event").hidden);
+  document.body.classList.toggle("planner-focused",state.tab==="events"&&!$("selected-event").hidden);
 }
 function setTab(name){
-  if(name==="events"&&state.selectedId)returnToList();
+  if(!["todo","events","rewards","stock"].includes(name))return;
   state.tab=name;syncPlannerFocus();
   document.querySelectorAll(".planner-tabs [role=tab]").forEach(button=>{
     const active=button.dataset.tab===name;button.setAttribute("aria-selected",String(active));button.tabIndex=active?0:-1;
   });
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.hidden=panel.id!=="panel-"+name);
-  if(name==="plan")renderPlan();
-  if(name==="solo")renderSolo();
+  $("open-inventory").setAttribute("aria-expanded",String(name==="stock"));
+  if(name==="todo")renderTodo();
+  if(name==="rewards")renderRewardSearch();
   if(name==="stock")renderStock();
 }
 function eligibilityAvailable(){
@@ -725,7 +727,7 @@ function loadPersonalDetail(id,{refresh=false}={}){
       fr:french.error?listed:french.data,progressSource:!french.error?french.data:null,
       enRetrievedAt:english.retrievedAt||null,loadedAt:Date.now(),...(english.error||french.error?{error:english.error||french.error}:{})};
     if(pair.error&&cached)return {...cached,error:pair.error};
-    state.details.set(key,pair);
+    state.details.set(key,pair);invalidatePersonalAnalysis();
     if(pair.fr)state.rewardDetails.set(key,rewardsFrom(pair.fr));
     return pair;
   }).finally(()=>{if(state.details.get("loading:"+key)===task)state.details.delete("loading:"+key);});
@@ -797,7 +799,7 @@ async function showSelected(id,options={}){
     const target=isCommandCenterFeeder(getEvent(id,"en")||event)?"cette série":"cet événement";
     root.append(el("p","warning",`La fiche complète de ${target} n’a pas été chargée : limite de ${DETAIL_BUDGET_MAX} fiches détaillées dans cette session. Les informations déjà reçues restent affichées.`));
   }
-  if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
+if(state.tab==="stock")renderStock();
 }
 function returnToList(){
   state.selectedId=null;state.analysis=null;
@@ -1285,7 +1287,12 @@ function overviewAssessment(action){
   const results=unmet.map(({fact,character})=>{
     const target=overviewTarget(character,fact),cost=target&&state.upgradeCosts.get(upgradeCostKey(target));
     if(!cost)return "unknown";
-    return overviewFeasibility(overviewRows(target),{quality:cost.costQuality==="verified-upper-bound"?
+    const rows=overviewRows(target);
+    const resolved=resolvedUpgradeCost(target)||cost;
+    if(resolved.prerequisite?.status==="unmet"||resolved.costQuality==="partial")return "unknown";
+    if(rows.length&&rows.every(row=>row.status==="covered"||
+      row.status==="unknown"&&["SC","HC"].includes(row.id)))return "doable";
+    return overviewFeasibility(rows,{quality:cost.costQuality==="verified-upper-bound"?
       "verified-upper-bound":"exact"});
   });
   if(results.includes("resource"))return "resource";
@@ -1331,7 +1338,7 @@ async function loadOverviewCosts(analysis,id){
     const detail=state.details.get(id)?.fr||getEvent(id,"fr");
     const event=mergeCalendarEvent(state.calendarEvents.find(row=>String(row.id)===id),detail);
     if(!event)return;
-    renderSelected(event,event,currentAnalysis());
+    state.analysis=currentAnalysis();renderSelected(event,event,state.analysis,null,true);
   }
   if(state.selectedId===id)$("selected-event").dataset.costsReady="true";
 }
@@ -1453,8 +1460,8 @@ function compactObjectiveRows(parent,actions,{phase=false}={}){
     copy.append(el("strong","",label));
     const assessment=overviewAssessment(action);
     const status=assessment==="resource"?"Ressources supplémentaires nécessaires":
-      assessment==="doable"?"Amélioration réalisable":action.requirementDetails?.length&&action.eligibilityState==="unmet"?
-      "Personnage à améliorer":objectiveStateLabel(action);
+      assessment==="doable"?"Amélioration possible":action.requirementDetails?.length&&action.eligibilityState==="unmet"?
+      "Amélioration possible":objectiveStateLabel(action);
     if(status||progress||count)copy.append(el("span","row-detail",status+progress+count));
     if(action.requirementDetails?.length)renderRequirementFacts(copy,action);
     else if(requirement)copy.append(el("span","row-detail",requirement));
@@ -1514,9 +1521,9 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   const unknown=actions.filter(a=>category(a)==="unknown"&&!overviewFreeWithoutCounter(a));
   const done=actions.filter(a=>category(a)==="done");
   const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
-  for(const [key,title] of [["upgrade","Personnages à améliorer"],["resource","Objectifs nécessitant un investissement"],
-    ["doable","Améliorations réalisables"]]){
-    const rows=actions.filter(a=>category(a)===key&&a.status!=="doable");
+  for(const [keys,title] of [[["upgrade","resource"],"Objectifs nécessitant un investissement"],
+    [["doable"],"Améliorations possibles"]]){
+    const rows=actions.filter(a=>keys.includes(category(a))&&a.status!=="doable");
     if(rows.length)compactDetails(parent,`${title} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase}));
   }
   if(unknown.length||unparsed.length)compactDetails(parent,`À vérifier · ${unknown.length+unparsed.length}`,body=>{
@@ -1599,7 +1606,9 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
     new Set([...host.querySelectorAll("details[open]")].map(overviewDetailKey)):new Set();
   host.dataset.eventId=String(state.selectedId);
   host.replaceChildren();
-  const root=el("div","planner-detail-content"),header=el("header","planner-compact-heading");
+  const root=el("div","planner-detail-content");
+  const back=el("button","button button-secondary","‹ Tous les événements");back.type="button";back.dataset.action="back-list";root.append(back);
+  const header=el("header","planner-compact-heading");
   const heading=el("div","planner-heading-copy");
   heading.append(el("h2","",displayName(fr||event)),el("p","row-detail",eventTimeLabel(event)));
   const image=[event.cardArt,event.popupArt,event.icon].find(url=>typeof url==="string"&&
@@ -1607,12 +1616,12 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
   if(image)addSafeImage(header,image,"planner-heading-art");
   header.append(heading);root.append(header);host.append(root);
   const actions=el("div","detail-action-bar planner-detail-actions");
-  const plan=el("button","button","Planifier");plan.type="button";plan.dataset.action="open-solo";plan.disabled=state.skipped.has(String(event.id));
+
 
   const selectedKey=String(state.selectedId||event.id);
   const skip=el("button","button "+(state.skipped.has(selectedKey)?"button-restore":"button-ignore"),state.skipped.has(selectedKey)?"Réintégrer":"Ignorer");
   skip.type="button";skip.dataset.action=state.skipped.has(selectedKey)?"restore":"skip";skip.dataset.eventId=selectedKey;
-  root.append(actions);actions.append(plan,skip);
+  root.append(actions);actions.append(skip);
   const command=isCommandCenterWrapper(getEvent(event?.id,"en")||event);
   const resolved=command?commandPlanningData(event).analysis:analysis;
   if(resolved?.supported){
@@ -1636,6 +1645,9 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
     else if(data?.blitz)compactDetails(root,"Paliers et classements",details=>renderMilestoneData(details,data.blitz));
     else if(data?.episodic)compactDetails(root,"Détails de l’événement",details=>renderEventData(details,data.episodic,"Détails"));
   }
+  if(resolved?.supported&&!state.skipped.has(String(event.id))){
+    compactDetails(root,"Planification",body=>renderEmbeddedPlanning(body,resolved));
+  }
   compactDescription(root,fr||event);
   if(detailError)root.append(el("p","warning","Certains détails restent indisponibles."));
   for(let pass=0;pass<5;pass++){
@@ -1657,7 +1669,7 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
     }
     if(window.scrollY!==y)scrollImmediately(y);
   }
-  if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();
+
 }
 function resourcePlanLabel(item){
   const names=(item.resources||[item.resource]).filter(Boolean).map(key=>RESOURCES[key]?.label?.fr||"ressource non identifiée").join(" / ");
@@ -1747,8 +1759,12 @@ function appendStepUpgradeCosts(parent,assessment){
   else if(assessment.status==="available")
     parent.append(el("p","ok",assessment.declaredStock?"Les quantités saisies couvrent le coût estimé.":"Les matériaux nécessaires sont présents dans le stock synchronisé."));
 }
+let personalAnalysisRevision=0,analysisCache=null;
+function invalidatePersonalAnalysis(){personalAnalysisRevision++;analysisCache=null;}
 function strategicAnalyses(now){
-  return activeEvents().filter(item=>!state.skipped.has(String(item.id))&&
+  const key=personalAnalysisRevision+":"+Math.floor(now/60);
+  if(analysisCache?.key===key)return analysisCache.rows;
+  const rows=activeEvents().filter(item=>!state.skipped.has(String(item.id))&&
     Number(item.startTime)<=now&&Number(item.endTime)>now&&!isCommandCenterFeeder(item))
     .map(item=>{
       const id=String(item.id),detail=state.details.get(id)||{},eventEn=detail.en||getEvent(id,"en"),
@@ -1763,6 +1779,7 @@ function strategicAnalyses(now){
       return {analysis:analysis.supported?{...analysis,event:{...analysis.event,name:displayName(eventFr||item)}}:analysis,
         item,name:displayName(eventFr||item)};
     }).filter(Boolean);
+  analysisCache={key,rows};return rows;
 }
 function requestStrategicDetails(rows){
   if(state.strategyDetailRequestRunning)return;
@@ -1784,7 +1801,7 @@ function requestStrategicDetails(rows){
         row.command?loadCommandCenterDetails(row.item.id):loadPersonalDetail(row.item.id)));
   })().finally(()=>{
     state.strategyDetailRequestRunning=false;
-    if(state.tab==="plan")renderPlan();
+    refreshStrategyView();
   });
 }
 function strategyResourceMetadata(){
@@ -1807,72 +1824,6 @@ function strategyResourceMetadata(){
       ...(item.rarity==="rare"?{rarity:"rare"}:{})};
   }
   return metadata;
-}
-function strategySettings(panel,individual,rows,targets){
-  const settings=el("section","planner-settings");
-  const controls=el("div","strategy-controls");
-  const label=el("label","","Classement"),select=el("select","strategy-criterion");
-  for(const [value,text] of [["strategic","Arbitrage recommandé"],["points","Progression vers le palier"],["steps","Moins d’actions"],["efficiency","Moins de ressources"],["feasible","Moins d’améliorations"]]){
-    const option=el("option","",text);option.value=value;select.append(option);
-  }
-  select.value=state.strategyCriterion;
-  const redraw=()=>{saveLocal();refreshStrategyView();};
-  select.addEventListener("change",()=>{state.strategyCriterion=select.value;redraw();});
-  label.append(select);controls.append(label);
-  let advanced=settings;
-  if(individual){
-    advanced=el("details","planner-more");advanced.append(el("summary","","Préférences et limites"));settings.append(advanced);
-  }
-  advanced.append(controls);
-  const targetList=details=>{
-    for(const row of rows){
-      const id=String(row.analysis.event.id),score=row.analysis.event.points;
-      const item=el("label","planner-target",row.name),target=el("select","strategy-target-select");
-      target.setAttribute("aria-label","Palier cible · "+row.name);
-      if(!individual){const off=el("option","","Exclure");off.value="off";target.append(off);}
-      for(const tier of row.analysis.tiers.filter(t=>Number.isSafeInteger(score)&&t.goal>score)){
-        const option=el("option","",`Palier ${tier.tier} · ${fmt(tier.goal)}`);option.value=String(tier.tier);target.append(option);
-      }
-      target.value=targets[id]??"off";
-      target.addEventListener("change",()=>{
-        (individual?state.soloTargets:state.strategyTargets)[id]=target.value;
-        state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;redraw();
-      });
-      item.append(target);details.append(item);
-    }
-  };
-  if(individual){const block=el("div","strategy-targets");targetList(block);settings.prepend(block);}
-  else compactDetails(settings,"Événements et paliers",targetList);
-  compactDetails(advanced,"Limites de ressources",details=>{
-    details.append(el("p","row-detail","Une limite facultative s’applique au plan. Un stock absent reste à vérifier."));
-    const resources=new Map([["SC","Or"],["HC","Noyaux de puissance"]]);
-    for(const cost of state.upgradeCosts.values())for(const item of cost?.costs||[])
-      if(!resources.has(item.itemId))resources.set(item.itemId,upgradeMaterialName(item.itemId,cost.kind));
-    const picker=el("select","strategy-target-select");picker.setAttribute("aria-label","Ressource à limiter");
-    for(const [id,name] of resources){const option=el("option","",name);option.value=id;picker.append(option);}
-    const amount=el("input","strategy-budget");amount.type="number";amount.min="0";amount.step="1";amount.placeholder="Sans limite";
-    amount.setAttribute("aria-label","Limite de la ressource");
-    if(resources.has(state.strategyBudgetResource))picker.value=state.strategyBudgetResource;
-    const draftValue=()=>state.strategyBudgetDrafts[picker.value]??state.strategyBudgets[picker.value]??"";
-    picker.addEventListener("change",()=>{state.strategyBudgetResource=picker.value;amount.value=draftValue();});
-    amount.value=draftValue();
-    amount.addEventListener("input",()=>{state.strategyBudgetDrafts[picker.value]=amount.value;});
-    const apply=el("button","button button-secondary","Appliquer");apply.type="button";
-    apply.addEventListener("click",()=>{
-      const raw=amount.value.trim(),n=Number(raw);
-      if(raw&&(!Number.isSafeInteger(n)||n<0)){amount.reportValidity();return;}
-      if(raw)state.strategyBudgets[picker.value]=n;else delete state.strategyBudgets[picker.value];
-      delete state.strategyBudgetDrafts[picker.value];
-      redraw();
-    });
-    details.append(picker,amount,apply);
-    for(const [id,n] of Object.entries(state.strategyBudgets)){
-      const row=el("div","planner-result-row"),remove=el("button","small-button","Retirer");remove.type="button";
-      row.append(el("span","row-detail",`${resources.get(id)||"Ressource"} · ${fmt(n)} maximum`),remove);
-      remove.addEventListener("click",()=>{delete state.strategyBudgets[id];redraw();});details.append(row);
-    }
-  });
-  panel.append(settings);
 }
 async function loadStrategyItemReferences(strategies,options=[]){
   const wanted=new Set(strategies.flatMap(strategy=>(strategy?.costs||[]).map(cost=>cost.resource)));
@@ -1911,26 +1862,29 @@ async function loadStrategyItemReferences(strategies,options=[]){
   if(changed){state.strategyCandidateScope=null;state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
 }
 function refreshStrategyView(){
-  if(!["solo","plan"].includes(state.tab))return;
-  const root=$(state.tab==="solo"?"solo-view":"plan-view");
-  const path=detail=>{
-    const parts=[];
-    for(let node=detail;node&&node!==root;node=node.parentElement)
-      if(node.tagName==="DETAILS")parts.unshift(node.querySelector(":scope > summary")?.textContent||"");
-    return parts.join("\u001f");
-  };
-  const opened=new Set([...root.querySelectorAll("details[open]")].map(path));
-  const focused=root.contains(document.activeElement)?document.activeElement?.getAttribute("aria-label"):null;
-  state.tab==="solo"?renderSolo():renderPlan();
-  for(const detail of root.querySelectorAll("details")){
-    if(opened.has(path(detail))){detail.buildContent?.();detail.open=true;}
+  if(state.tab!=="events"||!state.selectedId)return;
+  const host=$("selected-event").querySelector("[data-personal-planning]");
+  if(!host||!host.closest("details")?.open)return;
+  const key=d=>d.querySelector(":scope > summary")?.textContent?.replace(/ · \d+$/,"");
+  const opened=new Set([...host.querySelectorAll("details[open]")].map(key));
+  const active=host.contains(document.activeElement)?{target:document.activeElement.dataset.personalTarget,
+    option:document.activeElement.dataset.personalOption}:null;
+  const y=window.scrollY;
+  renderEmbeddedPlanning(host,state.analysis,true);
+  for(const detail of host.querySelectorAll("details"))if(opened.has(key(detail))){
+    detail.buildContent?.();detail.open=true;
   }
-  if(focused)[...root.querySelectorAll("[aria-label]")].find(node=>node.getAttribute("aria-label")===focused)?.focus({preventScroll:true});
+  if(active){
+    const control=[...host.querySelectorAll("[data-personal-target],[data-personal-option]")].find(node=>
+      active.target?node.dataset.personalTarget===active.target:active.option&&node.dataset.personalOption===active.option);
+    control?.focus({preventScroll:true});
+  }
+  if(window.scrollY!==y)scrollImmediately(y);
 }
 function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
   if(!strategy)return;
   const outcomes=el("section","planner-compact-block");
-  outcomes.append(el("h4","",conditional?"Projection conditionnelle":"Résultat du plan"));
+  outcomes.append(el("h4","",conditional?"Recommandation conditionnelle":"Recommandations"));
   const benefited=strategy.events.filter(event=>event.pointsGained>0);
   const visible=rows.length>1?benefited.filter(event=>event.tiersReached.length):benefited;
   const resultRow=event=>{
@@ -1952,7 +1906,7 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
   if(!benefited.length)outcomes.append(el("p","row-detail","Aucun gain confirmé."));
   panel.append(outcomes);
   const steps=el("section","planner-compact-block"),list=el("ul","planner-compact-list");
-  steps.append(el("h4","","Actions à réaliser"));
+  steps.append(el("h4","","Actions proposées"));
   const byId=new Map(options.map(option=>[option.id,option]));
   for(const choice of strategy.selected){
     const option=byId.get(choice.id);if(!option)continue;
@@ -1977,6 +1931,7 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
         if(option.costs.some(item=>!upgradeStockValue(item.resource,p.kind)))
           copy.append(el("span","row-detail","Stock à vérifier"));
       }
+      personalUpgradeButton(copy,option);
       if(option.costs?.length)compactDetails(copy,"Coût de cette amélioration",details=>{
         for(const item of option.costs){
           const stock=upgradeStockValue(item.resource,p.kind);
@@ -2025,60 +1980,66 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
   });
   if(conditional&&strategy.missingStocks?.length)panel.append(el("p","row-detail","Vérifie les stocks indiqués avant de suivre ce plan."));
 }
-function renderStrategicOptimizer(parent,{individual=false}={}){
-  const now=Math.floor(Date.now()/1000);
-  const rows=individual?(state.analysis?.supported?[{analysis:state.analysis,name:state.analysis.event.name||displayName(getEvent(state.selectedId,"fr")||getEvent(state.selectedId,"en"))}]:[]):strategicAnalyses(now);
-  const supported=rows.filter(row=>row.analysis.supported&&Number.isSafeInteger(row.analysis.event.points));
-  if(!individual)requestStrategicDetails(rows);
-  const panel=el("section","planner-global strategic-optimizer");
-  if(!supported.length){panel.append(el("p","muted","Choisis un événement dont la progression est disponible."));parent.append(panel);return;}
-  const targetStore=individual?state.soloTargets:state.strategyTargets;
-  for(const row of supported){
-    const id=String(row.analysis.event.id),tiers=row.analysis.tiers.filter(t=>t.goal>row.analysis.event.points);
-    if(!Object.hasOwn(targetStore,id)||targetStore[id]!=="off"&&!tiers.some(t=>String(t.tier)===String(targetStore[id])))
-      targetStore[id]=tiers.length?String(tiers[0].tier):"off";
+function renderEmbeddedPlanning(parent,analysis,redraw=false){
+  if(!analysis?.supported||!state.storageNamespace)return;
+  let host=parent;
+  if(!redraw){
+    host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
   }
-  const settingsHost=individual?panel:el("div","planner-global-settings");
-  strategySettings(settingsHost,individual,supported,targetStore);
-  const selectedRows=supported.filter(row=>targetStore[String(row.analysis.event.id)]!=="off");
-  if(!selectedRows.length){panel.append(el("p","muted","Aucun palier restant sélectionné."));if(!individual)panel.append(settingsHost);parent.append(panel);return;}
-  const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),Number(targetStore[String(row.analysis.event.id)])]));
+  host.replaceChildren();
+  const id=String(analysis.event.id),score=analysis.event.points;
+  const tiers=analysis.tiers.filter(t=>Number.isSafeInteger(score)&&t.goal>score);
+  if(!tiers.length){host.append(el("p","row-detail","Aucun palier restant accessible avec les données actuelles."));return;}
+  const selectedTier=tiers.some(t=>t.tier===state.personal.targets[id])?state.personal.targets[id]:tiers[0].tier;
+  const label=el("label","planner-target","Palier visé"),select=el("select","strategy-target-select");
+  select.dataset.personalTarget=id;
+  for(const tier of tiers){const option=el("option","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts`);option.value=String(tier.tier);select.append(option);}
+  select.value=String(selectedTier);label.append(select);host.append(label);
+  const target=tiers.find(t=>t.tier===selectedTier)||tiers[0];
+  const free=summarizePlayableActions(analysis).filter(g=>!g.conditionalProgress).reduce((n,g)=>n+g.points,0);
+  host.append(el("p","row-detail",`${fmt(Math.max(0,target.goal-score))} pts nécessaires · +${fmt(free)} pts gratuits accessibles`));
+  const now=Math.floor(Date.now()/1000);
+  const rows=strategicAnalyses(now).filter(row=>row.analysis?.supported&&Number.isSafeInteger(row.analysis.event.points));
+  if(!rows.some(row=>String(row.analysis.event.id)===id))rows.push({analysis,name:analysis.event.name});
+  const projected=personalProjection(rows)[id];
+  if(Object.keys(state.personal.upgrades).length&&Number.isSafeInteger(projected))
+    host.append(el("p","row-detail",`Avec les choix planifiés · ${fmt(score)} → ${fmt(projected)} pts projetés`));
+  // Other active events provide context without creating a player choice.
+  const requested=Object.fromEntries(rows.map(row=>{
+    const current=row.analysis.event.points;
+    const next=row.analysis.tiers.find(t=>t.goal>current);
+    return [String(row.analysis.event.id),next?.tier];
+  }));
+  Object.assign(requested,state.personal.targets,{[id]:selectedTier});
+  const selectedRows=rows.filter(row=>Number.isSafeInteger(requested[String(row.analysis.event.id)])&&
+    row.analysis.tiers.some(t=>t.tier===requested[String(row.analysis.event.id)]&&t.goal>row.analysis.event.points));
+  const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),requested[String(row.analysis.event.id)]]));
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
-  const stockFor=(id,kind)=>upgradeStockValue(id,kind);
-  const strategicFor=id=>strategicRelevance(state.strategicProfiles?.get(id),state.strategicPolicy,new Date(now*1000));
-  const allLevers=selectedRows.flatMap(row=>row.analysis.strategyLevers||row.analysis.levers||[]);
-  const scope=JSON.stringify({individual,namespace:state.storageNamespace,targets,inventoryRevision:manualInventoryRevision,
-    roster:state.roster?.map(r=>[r.id,r.level,r.gearTier,r.activeYellow]),revision:state.strategyCostRevision||0,
-    budgets:state.strategyBudgets});
+  const stockFor=(resource,kind)=>upgradeStockValue(resource,kind);
+  const strategicFor=character=>strategicRelevance(state.strategicProfiles?.get(character),state.strategicPolicy,new Date(now*1000));
+  const levers=selectedRows.flatMap(row=>row.analysis.strategyLevers||row.analysis.levers||[]);
+  const prerequisites=missingStrategicPrerequisiteLevers(selectedRows.map(row=>row.analysis),getCost);
+  // Bound candidate selection before invoking the existing strategic engine.
+  const scope=JSON.stringify({targets,revision:state.strategyCostRevision||0,namespace:state.storageNamespace,
+    inventory:manualInventoryRevision,roster:state.roster?.map(r=>[r.id,r.level,r.gearTier,r.activeYellow]),budgets:state.strategyBudgets});
   if(state.strategyCandidateScope!==scope){
-    const freeGains=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),
-      summarizePlayableActions(row.analysis).reduce((sum,group)=>sum+group.points,0)]));
+    const freeGains=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),summarizePlayableActions(row.analysis).reduce((n,g)=>n+g.points,0)]));
     const selection=selectCostCandidates(selectedRows,{targets,freeGains,keyFor:lever=>{
       const target=upgradeCostTarget(lever);return target?upgradeCostKey(target):null;
-    },getCost,stockFor,strategicFor,limit:state.strategyDiscoveryLimit,
-      economicCoefficient:state.strategicPolicy?.economicCoefficient});
+    },getCost,stockFor,strategicFor,limit:state.strategyDiscoveryLimit,economicCoefficient:state.strategicPolicy?.economicCoefficient});
     state.strategyCandidateScope=scope;state.strategyCandidateTargetKeys=selection.keys;state.strategyCandidateTotal=selection.total;
   }
   const keys=new Set(state.strategyCandidateTargetKeys);
-  const analyses=selectedRows.map(row=>({...row.analysis,event:{...row.analysis.event,name:row.name},strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
-    .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
-  const prerequisites=missingStrategicPrerequisiteLevers(analyses,getCost);
-  // Discover costs for all relevant levers, then rank them for combinations.
-  // A previous selection must never prevent an unselected candidate being priced.
-  const discoveryLevers=[...allLevers,...prerequisites];
-  const missing=upgradeCostTargets(discoveryLevers).filter(target=>{
+  const discovery=[...levers.filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));}),...prerequisites];
+  const missing=upgradeCostTargets(discovery).filter(target=>{
     const key=upgradeCostKey(target),failure=state.upgradeCostFailures.get(key);
     return !state.upgradeCosts.has(key)&&(!failure||failure.retryAt<=Date.now());
   });
   if(missing.length&&!state.strategyDiscoveryJob){
-    const namespace=state.storageNamespace;
-    let lastRefresh=Date.now();
-    const job=ensureUpgradeCosts(discoveryLevers,(done,total)=>{
+    const namespace=state.storageNamespace;let lastRefresh=Date.now();
+    const job=ensureUpgradeCosts(discovery,(done,total)=>{
       if(state.storageNamespace!==namespace)return;
-      if(done===total||Date.now()-lastRefresh>2500){
-        lastRefresh=Date.now();state.strategyCostRevision=(state.strategyCostRevision||0)+1;
-        if(done!==total)refreshStrategyView();
-      }
+      if(done!==total&&Date.now()-lastRefresh>2500){lastRefresh=Date.now();state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
     });
     state.strategyDiscoveryJob=job;
     job.finally(()=>{
@@ -2086,81 +2047,181 @@ function renderStrategicOptimizer(parent,{individual=false}={}){
       if(state.storageNamespace===namespace){state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
     });
   }
-  if(missing.length||state.strategyDiscoveryJob)
-    panel.append(el("p","row-detail","Vérification des coûts disponibles… Les suggestions s’actualisent automatiquement."));
+  if(missing.length||state.strategyDiscoveryJob)host.append(el("p","row-detail","Vérification des coûts disponibles…"));
+  const analyses=selectedRows.map(row=>({...row.analysis,event:{...row.analysis.event,name:row.name},strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
+    .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
   const resourceFor=key=>{const resource=RESOURCES[key];return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:null;};
-  const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,
-    resourceMeta:strategyResourceMetadata(),criterion:state.strategyCriterion,budgets:state.strategyBudgets,
-    strategicFor,strategicPolicy:state.strategicPolicy});
-  void loadStrategyItemReferences([...(result.strategies||[]).slice(0,3),...(result.conditionalStrategies||[]).slice(0,2)], [...(result.options||[]),...(result.conditionalOptions||[])]);
-  if(result.strategies?.length){
-    appendStrategy(panel,result.strategies[0],result.options,selectedRows);
-    if(result.strategies.length>1)compactDetails(panel,"Autres stratégies",details=>{
-      for(const strategy of result.strategies.slice(1))appendStrategy(details,strategy,result.options,selectedRows);
-    });
-  }else if(!missing.length)panel.append(el("p","muted","Aucun plan confirmé avec les données et limites actuelles."));
-  const conditional=result.conditionalStrategies||[];
-  const confirmed=result.strategies?.[0];
-  const usefulConditional=conditional.find(strategy=>strategy.events.some(event=>event.targetReached&&
-    !confirmed?.events.find(row=>row.id===event.id)?.targetReached));
-  if(usefulConditional)appendStrategy(panel,usefulConditional,result.conditionalOptions,selectedRows,{conditional:true});
-  if(conditional.length>(usefulConditional?1:0))compactDetails(panel,"Autres stratégies à vérifier",details=>{
-    for(const strategy of conditional.filter(item=>item!==usefulConditional).slice(0,3))
-      appendStrategy(details,strategy,result.conditionalOptions,selectedRows,{conditional:true});
-  });
-  if(result.partialCostStrategies?.length)compactDetails(panel,"ISO-8 · coûts à compléter",details=>{
-    for(const strategy of result.partialCostStrategies.slice(0,2))
-      appendStrategy(details,strategy,result.partialCostOptions,selectedRows,{conditional:true});
-  });
-  if(result.unknown?.cost||result.unknown?.prerequisite||result.unknown?.insufficientStock||result.unknown?.upperBoundShortfall)
-    compactDetails(panel,"Améliorations à vérifier ou bloquées",details=>{
-      const unavailable=result.options.filter(option=>option.available===false&&option.label);
-      for(const option of unavailable.slice(0,8)){
-        const reasons={"unknown-cost":"coût incomplet","unknown-prerequisite":"prérequis à vérifier",
-          "insufficient-known-stock":"stock insuffisant","stock-below-upper-bound":"borne haute non couverte",
-          "unknown-stock":"stock à vérifier"};
-        details.append(el("p","row-detail",option.label+" · "+(reasons[option.reason]||"à vérifier")));
-      }
-      if(unavailable.length>8)details.append(el("p","row-detail",`${fmt(unavailable.length-8)} autres améliorations à vérifier.`));
-    });
-  if(result.unknownProgressStrategies?.length)compactDetails(panel,"Séries aux compteurs inconnus",details=>{
-    details.append(el("p","row-detail","Scénarios conditionnels si les objectifs concernés restent entièrement à faire et leurs récompenses de phase ne sont pas déjà créditées."));
-    for(const strategy of result.unknownProgressStrategies.slice(0,1))
-      appendStrategy(details,strategy,result.unknownProgressOptions,selectedRows,{conditional:true});
-  });
-  if(state.strategyCandidateTotal>keys.size)
-    compactDetails(panel,"Étendue de la recherche",details=>{
-      details.append(el("p","row-detail",`${fmt(keys.size)} améliorations retenues sur ${fmt(state.strategyCandidateTotal)} pour la recherche de combinaisons.`));
-      const more=el("button","button button-secondary","Examiner plus de combinaisons");more.type="button";
-      more.addEventListener("click",()=>{state.strategyDiscoveryLimit+=72;state.strategyCandidateScope=null;individual?renderSolo():renderPlan();});
-      details.append(more);
-    });
-  if(result.searchMode==="bounded"||result.unknown?.cost||result.unknown?.prerequisite)
-    compactDetails(panel,"Limites du calcul",details=>{
-      if(result.searchMode==="bounded")details.append(el("p","row-detail","Les combinaisons explorées sont limitées. Une meilleure solution peut exister."));
-      if(result.unknown?.cost||result.unknown?.prerequisite)details.append(el("p","row-detail","Certains coûts ou prérequis restent indisponibles."));
-    });
-  if(!individual)panel.append(settingsHost);
-  parent.append(panel);
-}
-function renderSolo(){
-  const target=$("solo-view");target.replaceChildren();
-  if(!eligibilityAvailable()||(state.selectedId&&!canAnalyze(state.selectedId))){target.append(el("p","warning","Éligibilité personnelle indisponible ou périmée. Actualise les événements."));return;}
-  if(!state.selectedId){target.append(el("p","muted","Choisis un événement dans la liste."));return;}
-  const event=getEvent(state.selectedId,"fr")||getEvent(state.selectedId,"en");
-  target.append(el("h2","",displayName(event)));
-  if(state.analysis?.supported&&Number.isSafeInteger(state.analysis.event.points)){
-    const phase=isCommandCenterWrapper(getEvent(state.selectedId,"en")||event);
-    planningCompactSummary(target,state.analysis,{phase});
+  const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
+    criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy});
+  const optionMap=new Map();
+  for(const option of [...(result.options||[]),...(result.conditionalOptions||[]),...(result.partialCostOptions||[])])
+    if(option.kind==="upgrade"){
+      if(option.presentation?.kind==="iso")option.presentation.isoClass=activeIsoClass(option.presentation.character?.id);
+      if(upgradeIdentity(option.presentation))optionMap.set(option.id,option);
+    }
+  state.personalOptions=optionMap;
+  const chosen=result.strategies?.[0],conditional=result.conditionalStrategies?.[0];
+  if(chosen)appendStrategy(host,chosen,result.options,selectedRows);
+  if(conditional&&conditional.selected.some(choice=>choice.kind==="upgrade"))
+    compactDetails(host,"Recommandation conditionnelle",body=>appendStrategy(body,conditional,result.conditionalOptions,selectedRows,{conditional:true}));
+  // Possible upgrades are independent of the optimizer's recommendation.
+  const possible=[];
+  for(const lever of analysis.strategyLevers||analysis.levers||[]){
+    const target=upgradeCostTarget(lever),raw=target?getCost(lever):null;
+    const option=possibleUpgradeOption(lever,{target,cost:raw,stockFor});
+    if(!option)continue;
+    if(possible.some(o=>o.id===option.id))continue;
+    optionMap.set(option.id,option);possible.push(option);
   }
-  renderStrategicOptimizer(target,{individual:true});
+  if(possible.length)compactDetails(host,`Améliorations possibles · ${possible.length}`,body=>{
+    for(const option of possible){
+      const p=option.presentation,row=el("div","planner-result-row");
+      addSafeImage(row,p.character?.portrait,"planner-mini-portrait");
+      row.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
+      row.append(el("span","row-detail",option.costs.map(c=>`${fmt(c.quantity)} · ${upgradeMaterialName(c.resource,p.kind)}`).join(" · ")));
+      personalUpgradeButton(row,option);body.append(row);
+    }
+  });
+  if(!chosen&&!conditional&&!missing.length)host.append(el("p","row-detail","Aucune recommandation confirmée pour ce palier."));
+  if(state.strategyCandidateTotal>keys.size){
+    const more=el("button","button button-secondary","Examiner d’autres améliorations");more.type="button";
+    more.dataset.expandPersonalSearch="";host.append(more);
+  }
+  if(result.searchMode==="bounded")host.append(el("p","row-detail","Une meilleure combinaison peut exister."));
 }
-function renderPlan(){
-  const target=$("plan-view");target.replaceChildren();
-  if(!eligibilityAvailable()||(state.selectedId&&!canAnalyze(state.selectedId))){target.append(el("p","warning","Éligibilité personnelle indisponible ou périmée. Actualise les événements."));return;}
-  $("plan-event-name").textContent="Planification des événements sélectionnés";
-  $("plan-back").hidden=true;
-  renderStrategicOptimizer(target);
+function personalUpgradeButton(parent,option){
+  const identity=upgradeIdentity(option.presentation);if(!identity)return;
+  const selected=Boolean(state.personal.upgrades[identity.key]);
+  const button=el("button","button "+(selected?"button-restore":"button-secondary"),selected?"Retirer de À faire":"Ajouter à À faire");
+  button.type="button";button.dataset.personalOption=option.id;parent.append(button);
+}
+function renderCurrentPanel(){
+  if(state.tab==="todo")renderTodo();
+  else if(state.tab==="rewards")renderRewardSearch();
+  else if(state.tab==="stock")renderStock();
+  else if(state.tab==="events")refreshStrategyView();
+}
+function openPersonalEvent(id){
+  if(!canAnalyze(id)||state.skipped.has(String(id)))return;
+  setTab("events");void showSelected(id);
+}
+function personalProjection(rows){
+  const free=summarizeSharedPlayableActions(rows.map(row=>row.analysis));
+  return personalProjectedScores(rows,free,state.personal.upgrades,lever=>{
+    const classId=lever.kind==="iso"?activeIsoClass(lever.character?.id):null;
+    return upgradeIdentity({...lever,isoClass:classId});
+  });
+}
+function renderTodo(){
+  const root=$("todo-view");root.replaceChildren();
+  if(!state.storageNamespace||!eligibilityAvailable()){
+    root.append(el("p","muted","Connecte ton compte pour retrouver tes actions."));return;
+  }
+  const rows=strategicAnalyses(Math.floor(Date.now()/1000));
+  const free=summarizeSharedPlayableActions(rows.map(row=>row.analysis));
+  const section=el("section","planner-compact-block");section.append(el("h3","","Actions gratuites · "+free.length));
+  for(const group of free){
+    const row=el("div","planner-result-row"),copy=el("div","planner-compact-copy");
+    addSafeImage(row,group.characters[0]?.portrait,"planner-mini-portrait");
+    const name=group.login?"Connexion quotidienne":compactMode(group.mode)+
+      (group.characters.length?" · "+group.characters.map(characterNameFr).join(" + "):group.trait?" · Équipe de trait":"");
+    copy.append(el("strong","",name),el("span","row-detail",`${fmt(group.uses)} ${group.login?"connexion(s)":"combat(s)"} restant(s)`));
+    for(const event of group.events){
+      const link=el("button","personal-event-link",event.name+" · +"+fmt(event.points)+" pts · "+eventDate(event.endTime));
+      link.type="button";link.dataset.openPersonalEvent=event.id;copy.append(link);
+    }
+    row.append(copy);section.append(row);
+  }
+  if(!free.length)section.append(el("p","muted","Aucune action gratuite confirmée à faire pour le moment."));
+  root.append(section);
+  const planned=Object.values(state.personal.upgrades);
+  const investments=el("section","planner-compact-block");investments.append(el("h3","","Améliorations planifiées · "+planned.length));
+  for(const item of planned){
+    const row=el("div","planner-result-row"),character=state.characters.find(c=>c.id===item.characterId);
+    addSafeImage(row,character?.portrait,"planner-mini-portrait");
+    const copy=el("div","planner-compact-copy");
+    copy.append(el("strong","",characterNameFr(character||{id:item.characterId})+" · "+upgradeKindLabel(item.kind,item)+" "+item.from+" → "+item.to));
+    if(item.costs)copy.append(el("span","row-detail",item.costs.map(c=>fmt(c.quantity)+" · "+upgradeMaterialName(c.resource,item.kind)).join(" · ")));
+    else copy.append(el("span","row-detail","Coût à vérifier"));
+    for(const source of rows){
+      const matches=(source.analysis.strategyLevers||source.analysis.levers||[]).some(lever=>{
+        const target=upgradeCostTarget(lever);
+        return upgradeIdentity({...lever,isoClass:target?.classId})?.key===item.key;
+      });
+      if(matches){const link=el("button","personal-event-link",source.name);link.type="button";link.dataset.openPersonalEvent=String(source.analysis.event.id);copy.append(link);}
+    }
+    const remove=el("button","button button-secondary","Retirer");remove.type="button";remove.dataset.removePersonal=item.key;
+    row.append(copy,remove);investments.append(row);
+  }
+  if(!planned.length)investments.append(el("p","muted","Aucune amélioration choisie."));
+  if(planned.length){
+    const summary=personalCostSummary(state.personal.upgrades,id=>upgradeStockValue(id));
+    for(const cost of summary.resources)investments.append(el("p","row-detail",
+      fmt(cost.quantity)+" · "+upgradeMaterialName(cost.resource)+(cost.held===null?" · solde inconnu":
+        cost.missing?" · "+fmt(cost.missing)+" manquants":" · stock suffisant")));
+    if(summary.incomplete)investments.append(el("p","row-detail","Certains coûts restent à vérifier."));
+    if(summary.resources.some(c=>c.held===null||c.missing>0))
+      investments.append(el("p","row-detail","Les projections restent conditionnelles aux ressources nécessaires."));
+    const projected=personalProjection(rows);
+    for(const row of rows){
+      const id=String(row.analysis.event.id),score=row.analysis.event.points;
+      if(Number.isSafeInteger(projected[id])&&projected[id]>score)
+        investments.append(el("p","row-detail",row.name+" · "+fmt(score)+" → "+fmt(projected[id])+" pts projetés"));
+    }
+  }
+  root.append(investments);
+}
+function rewardAnalysis(event){
+  const id=String(event.id),pair=state.details.get(id),fr=pair?.fr||getEvent(id,"fr")||event;
+  const en=pair?.en||getEvent(id,"en")||event;
+  if(isCommandCenterWrapper(en)){
+    const analysis=commandPlanningData(en).analysis;
+    return {...analysis,event:{...analysis.event,name:displayName(fr),startTime:event.startTime,endTime:event.endTime}};
+  }
+  const bracket=en?.milestone?.brackets?.find(b=>b?.objective)||en?.brackets?.find(b=>b?.objective);
+  const local=fr?.milestone?.brackets?.find(b=>b?.objective)||fr?.brackets?.find(b=>b?.objective);
+  const objective=bracket?.objective,progress=objective?.progress||objective?.contribution||{};
+  const offset=Number.isFinite(Number(progress.completionOffset))?Number(progress.completionOffset):0;
+  const claims=Array.isArray(progress.claimableTiers)?progress.claimableTiers.map(t=>Number(t)+offset):null;
+  const tiers=Object.entries(objective?.tiers||{}).map(([key,tier])=>{
+    const localized=local?.objective?.tiers?.[key]||tier;
+    const items=localized?.rewards?.allOf||localized?.rewards?.anyOf||[];
+    return {tier:Number(key)+offset,goal:Number(tier.goal),rewards:items.map(r=>{
+      const item=r.item||r,entry={id:item.id,name:item.name,characterId:item.characterId,icon:item.icon,
+        quantity:r.quantity,premium:Boolean(r.isPremium||item.isPremium)};
+      return {...entry,nameFr:rewardNameFr(entry),icon:entry.icon||inventoryCatalogItem(entry.id)?.icon||null};
+    })};
+  });
+  return {event:{id,name:displayName(fr),startTime:event.startTime,endTime:event.endTime,
+    points:Number.isSafeInteger(progress.points)?progress.points:null,claimableTiers:claims,
+    claimableTiersPremium:Array.isArray(progress.claimableTiersPremium)?progress.claimableTiersPremium.map(t=>Number(t)+offset):null,
+    claimedTiers:Array.isArray(progress.claimedTiers)?progress.claimedTiers.map(t=>Number(t)+offset):null},tiers};
+}
+function renderRewardSearch(){
+  const results=$("reward-results"),picker=$("reward-event-picker"),previous=picker.value;results.replaceChildren();picker.replaceChildren();
+  if(!state.storageNamespace||!eligibilityAvailable()){results.append(el("p","muted","Les récompenses personnelles sont indisponibles."));return;}
+  const selection=calendarSelection("all",false);
+  const events=[...new Map([...Object.values(selection.groups).flat()]
+    .filter(e=>!state.skipped.has(String(e.id))&&selection.allowed.has(String(e.id))&&Number(e.endTime)>Date.now()/1000)
+    .map(e=>[String(e.id),e])).values()];
+  for(const event of events){const option=el("option","",displayName(event));option.value=String(event.id);picker.append(option);}
+  if(events.some(e=>String(e.id)===previous))picker.value=previous;
+  $("load-reward-event").disabled=!events.length;
+  const analyses=events.map(rewardAnalysis);
+  const projected=personalProjection(strategicAnalyses(Math.floor(Date.now()/1000)));
+  const matches=rewardSearchRows(analyses,{query:$("reward-query").value,projected});
+  if(!matches.length)results.append(el("p","muted","Aucune récompense correspondante dans les données disponibles."));
+  const statusLabels={claimable:"À réclamer",earned:"Déjà obtenue",reached:"Palier atteint",projected:"Projetée",available:"À atteindre",unknown:"Progression inconnue"};
+  for(const match of matches.slice(0,100)){
+    const row=el("div","planner-result-row"),copy=el("div","planner-compact-copy");
+    addSafeImage(row,match.reward.icon,"planner-mini-portrait");
+    copy.append(el("strong","",fmt(match.reward.quantity)+" · "+rewardNameFr(match.reward)),
+      el("span","row-detail",`Palier ${match.tier} · ${statusLabels[match.status]} · ${eventDate(match.endTime)}`));
+    if(match.score!==null)copy.append(el("span","row-detail",fmt(match.score)+" / "+fmt(match.goal)+" pts"));
+    const link=el("button","personal-event-link",match.eventName);link.type="button";link.dataset.openPersonalEvent=match.eventId;copy.append(link);
+    row.append(copy);results.append(row);
+  }
+  if(matches.length>100)results.append(el("p","row-detail","Affiner la recherche pour voir les autres résultats."));
 }
 function resourceLabel(key){return RESOURCES[key]?.label?.fr||"Ressource non identifiée";}
 function resourceForItemId(id){return Object.values(RESOURCES).find(resource=>resource.itemId===id)||null;}
@@ -2350,7 +2411,7 @@ async function refreshInventory(){
       const id=inventoryItemId(item),quantity=normalizeInventoryQuantity(item?.quantity);
       if(id&&quantity!==null)state.inventory[id]=quantity;
     }
-    renderStock();if(state.selectedId){state.analysis=currentAnalysis();renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),state.analysis);if(state.tab==="plan")renderPlan();}
+    renderStock();if(state.selectedId){state.analysis=currentAnalysis();invalidatePersonalAnalysis();renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),state.analysis,null,true);renderCurrentPanel();}
   }finally{button.disabled=false;}
 }
 function declareStock(key,input,confirm=false){
@@ -2413,8 +2474,7 @@ async function performOverview({refreshRoster=false}={}){
     banner("Actualisation temporairement indisponible. Les dernières données sont conservées.","warning");return;
   }
   if(session.status!=="connected"||!namespace||!Array.isArray(session.scopes)||!session.scopes.includes("m3p.f.pr.ros")){
-    clearPersonalState();state.refreshing=false;renderConnection(session);renderEvents();
-    if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
+    clearPersonalState();state.refreshing=false;renderConnection(session);renderEvents();renderCurrentPanel();
     state.refreshing=false;$("refresh").disabled=false;return;
   }
   let sessionNamespace=null;try{sessionNamespace=sessionStorage.getItem(ROSTER_SESSION_ACTIVE_KEY);}catch{}
@@ -2469,7 +2529,7 @@ async function performOverview({refreshRoster=false}={}){
   }
   state.eligibility=personalEventEligibility(french);
   if(french.error){state.eventsFr=[];state.eventsEn=[];state.selectedId=null;state.analysis=null;state.observations=[];banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));
-    if(state.selectedId){state.analysis=currentAnalysis();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();}
+    if(state.selectedId){state.analysis=currentAnalysis();renderCurrentPanel();}
     state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
   // The action classifier consumes the English API copy; French stays the source
@@ -2489,7 +2549,11 @@ async function performOverview({refreshRoster=false}={}){
       }else installInventoryResult(type,result);
     }
   }
+  invalidatePersonalAnalysis();
+  if(!state.rosterStale&&!state.rosterRefreshFailed&&Array.isArray(state.roster)&&
+    Number.isFinite(rosterAge())&&rosterAge()<=ROSTER_FALLBACK_MAX_AGE_MS&&reconcilePersonalChoices(state.personal,state.roster))saveLocal();
   buildObservations();renderEvents();
+  if(state.tab!=="events")renderCurrentPanel();
   if(french.cache?.stale){
     const observed=Date.parse(french.retrievedAt||"");
     banner(Number.isFinite(observed)?"Dernière sélection personnelle valide du "+
@@ -2504,10 +2568,9 @@ async function performOverview({refreshRoster=false}={}){
   }else if(state.selectedId){
     state.analysis=currentAnalysis();
     if(state.tab==="events")await showSelected(state.selectedId,{refresh:refreshRoster,silent:true});
-    else if(state.tab==="solo")renderSolo();
-    else if(state.tab==="plan")renderPlan();
-    else if(state.tab==="stock")renderStock();
+    else renderCurrentPanel();
   }
+  if(state.tab!=="events")renderCurrentPanel();
   if(state.eligibility?.status!=="complete")banner("Éligibilité personnelle indisponible. Les recommandations sont suspendues.","warning");
   if(state.calendarError)banner("Le catalogue de présentation LoSP est indisponible : les événements personnels non filtrés sont masqués.","warning");
   state.refreshing=false;$("refresh").disabled=false;
@@ -2529,14 +2592,23 @@ document.addEventListener("visibilitychange",()=>{
 window.addEventListener("pageshow",event=>{
   if(event.persisted){wasHidden=true;resumePersonalOverview();}
 });
-document.querySelectorAll(".planner-tabs [role=tab]").forEach(button=>button.addEventListener("click",()=>setTab(button.dataset.tab)));
+document.querySelectorAll(".planner-tabs [role=tab]").forEach(button=>button.addEventListener("click",()=>{
+  if(button.dataset.tab==="events"&&state.tab==="events"&&state.selectedId)returnToList();
+  setTab(button.dataset.tab);
+}));
 document.querySelectorAll("[data-event-filter]").forEach(button=>button.addEventListener("click",()=>{state.eventFilter=button.dataset.eventFilter;renderEvents();}));
 function setEventIgnored(id,ignored){
   if(typeof id!=="string"||!state.calendarEvents.some(event=>String(event.id)===id))return;
   if(ignored)state.skipped.add(id);else state.skipped.delete(id);
+  invalidatePersonalAnalysis();
   state.strategyCandidateScope=null;saveLocal();
   // Update the open detail in place, preserving expanded sections and focus.
   syncIgnoredDetail(id);
+  if(state.selectedId===id&&state.tab==="events"){
+    const detail=state.details.get(id)?.fr||getEvent(id,"fr");
+    const event=mergeCalendarEvent(state.calendarEvents.find(row=>String(row.id)===id),detail);
+    if(event){state.analysis=currentAnalysis();renderSelected(event,event,state.analysis,null,true);}
+  }
   renderEvents();
 }
 function syncIgnoredDetail(id){
@@ -2548,8 +2620,7 @@ function syncIgnoredDetail(id){
   button.classList.toggle("button-restore",ignored);
   button.classList.toggle("button-ignore",!ignored);
   button.textContent=ignored?"Réintégrer":"Ignorer";
-  const plan=host.querySelector('[data-action="open-solo"]');
-  if(plan)plan.disabled=ignored;
+
 }
 $("events-list").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
@@ -2566,29 +2637,62 @@ $("selected-event").addEventListener("click",event=>{
   // A click can change the button's action synchronously.
   const action=button.dataset.action,id=button.dataset.eventId||state.selectedId;
   if(action==="back-list"){returnToList();return;}
-  if(action==="open-plan"){setTab("plan");return;}
-  if(action==="open-solo"){setTab("solo");scrollImmediately(0);return;}
   if(action==="select-feeder"){showSelected(id);return;}
   if(action==="skip")setEventIgnored(id,true);
   else if(action==="restore")setEventIgnored(id,false);
+});
+$("selected-event").addEventListener("click",event=>{
+  const expand=event.target.closest("[data-expand-personal-search]");
+  if(expand){state.strategyDiscoveryLimit+=72;state.strategyCandidateScope=null;refreshStrategyView();return;}
+  const button=event.target.closest("[data-personal-option]");if(!button)return;
+  const option=state.personalOptions.get(button.dataset.personalOption),identity=upgradeIdentity(option?.presentation);
+  if(!identity)return;
+  if(state.personal.upgrades[identity.key])delete state.personal.upgrades[identity.key];
+  else if(!selectPersonalUpgrade(state.personal,option)){
+    button.textContent="Une autre amélioration de ce type est déjà planifiée";return;
+  }
+  saveLocal();refreshStrategyView();
+});
+$("selected-event").addEventListener("change",event=>{
+  const select=event.target.closest("[data-personal-target]");if(!select)return;
+  const tier=Number(select.value);
+  if(Number.isSafeInteger(tier)&&tier>0){state.personal.targets[select.dataset.personalTarget]=tier;state.strategyCandidateScope=null;saveLocal();refreshStrategyView();}
+});
+$("open-inventory").addEventListener("click",()=>{state.previousTab=state.tab==="stock"?"todo":state.tab;setTab("stock");});
+$("close-inventory").addEventListener("click",()=>setTab(state.previousTab||"todo"));
+$("refresh-todo").addEventListener("click",()=>{state.upgradeCostFailures.clear();void loadOverview({refreshRoster:true});});
+$("reward-query").addEventListener("input",()=>{
+  // Keep the search field and the selected event intact while updating results.
+  renderRewardSearch();
+});
+$("load-reward-event").addEventListener("click",async()=>{
+  const id=$("reward-event-picker").value;if(!id||!canAnalyze(id))return;
+  const button=$("load-reward-event");button.disabled=true;
+  const en=getEvent(id,"en");
+  const pair=await (isCommandCenterWrapper(en)?loadCommandCenterDetails(id):loadPersonalDetail(id));
+  if(state.tab==="rewards")renderRewardSearch();
+  if(pair?.detailLimitReached&&state.tab==="rewards")$("reward-results").prepend(el("p","row-detail","Détails indisponibles dans cette session."));
+  button.disabled=false;
+});
+for(const root of [$("todo-view"),$("reward-results")])root.addEventListener("click",event=>{
+  const open=event.target.closest("[data-open-personal-event]"),remove=event.target.closest("[data-remove-personal]");
+  if(open)openPersonalEvent(open.dataset.openPersonalEvent);
+  if(remove&&state.personal.upgrades[remove.dataset.removePersonal]){
+    delete state.personal.upgrades[remove.dataset.removePersonal];saveLocal();renderTodo();
+  }
 });
 window.addEventListener("storage",event=>{
   if(!state.storageNamespace||event.key!==STORAGE_KEY+":"+state.storageNamespace)return;
   try{
     const saved=JSON.parse(event.newValue||"{}");
     state.skipped=new Set(Array.isArray(saved.skipped)?saved.skipped.filter(id=>typeof id==="string"):[]);
-    state.strategyCandidateScope=null;renderEvents();
+    state.personal=normalizePersonalChoices(saved.personal);invalidatePersonalAnalysis();
+    state.strategyCandidateScope=null;renderEvents();renderCurrentPanel();
     if(state.selectedId)syncIgnoredDetail(state.selectedId);
   }catch{}
 });
 $("refresh-ledger").addEventListener("click",refreshLedger);
 $("refresh-inventory").addEventListener("click",refreshInventory);
-$("plan-back").addEventListener("click",()=>setTab("events"));
-$("plan-view").addEventListener("change",event=>{
-  const select=event.target.closest(".recommendation-priority");if(!select)return;
-  if(!["points","steps","efficiency","feasible"].includes(select.value))return;
-  state.recommendationPriority=select.value;saveLocal();renderPlan();
-});
 $("stock-view").addEventListener("input",event=>{const input=event.target.closest("[data-stock-key]");if(input)state.drafts[input.dataset.stockKey]=input.value;});
 document.addEventListener("change",event=>{
   const input=event.target.closest("[data-stock-item-id]");if(!input)return;
@@ -2596,9 +2700,9 @@ document.addEventListener("change",event=>{
   if(!/^(?:0|[1-9]\d*)$/.test(value)||!Number.isSafeInteger(Number(value)))state.manualStock.delete(id);
   else state.manualStock.set(id,Number(value));
   manualInventoryRevision++;
-  if(state.tab==="plan")renderPlan();
-  else if(state.tab==="stock")renderStock();
-  else if(state.selectedId)renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),currentAnalysis());
+  invalidatePersonalAnalysis();
+  if(state.tab==="stock")renderStock();
+  else if(state.selectedId)renderSelected(getEvent(state.selectedId,"en"),getEvent(state.selectedId,"fr"),currentAnalysis(),null,true);
 });
 $("stock-view").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
@@ -2606,4 +2710,4 @@ $("stock-view").addEventListener("click",event=>{
   if(button.dataset.action==="save-stock")declareStock(key,state.drafts[key]||"");
   if(button.dataset.action==="confirm-stock")declareStock(key,String(estimateResource(state.stock[key].ledger).value),true);
 });
-loadLocal();loadOverview();
+loadLocal();renderTodo();loadOverview().catch(()=>{state.refreshing=false;$("refresh").disabled=false;banner("Actualisation temporairement indisponible.","warning");});

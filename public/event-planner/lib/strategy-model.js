@@ -128,7 +128,7 @@ function costOptions(candidate,candidates,strategicFor){
     if(!dependency.available)return {id:variant.id,label:variantLabel,available:false,reason:dependency.reason};
     const dependentOptions=candidate.enables.flatMap(id=>candidates.find(row=>row.id===id)?.availableOptionIds||[]);
     return {id:variant.id,label:variantLabel,kind:"upgrade",maxUses:1,gains:candidate.gains,costs:variant.costs,
-      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,events:[...(candidate.eventIds||[])]},
+      presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,isoClass:candidate.lever.isoClass||candidate.lever.classId,events:[...(candidate.eventIds||[])]},
       strategic:strategicFor(candidate.characterId),
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
       enables:[...candidate.unlocks,...dependentOptions]};
@@ -428,4 +428,36 @@ export function summarizePlayableActions(analysis){
     return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
       trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
+}
+
+// The personal list shares the same combat grouping used by the optimizer.
+export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now()/1000)){
+  const rows=[];
+  for(const analysis of analyses||[]){
+    const event=analysis?.event;
+    if(!event||!Number.isFinite(event.endTime)||event.endTime<=now)continue;
+    for(const action of analysis.actions||[]){
+      if(action.status!=="doable"||action.assumedUnknownProgress||
+        !Number.isSafeInteger(action.remaining)||action.remaining<=0||
+        !Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0||
+        Object.hasOwn(action,"phasePoints")&&!(Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0))continue;
+      const available=Math.min(Math.ceil(action.remaining/action.pointsPerAction),
+        action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):
+          action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction));
+      if(available>0)rows.push({eventId:String(event.id),eventName:event.name,endTime:event.endTime,action,available,requiresAny:[]});
+    }
+  }
+  return sharedCombatGroups(rows).map(group=>{
+    const uses=Math.max(...group.rows.map(row=>row.available));
+    const events=new Map();
+    for(const row of group.rows){
+      const points=Number.isSafeInteger(row.action.phasePoints)
+        ?(uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
+        :Math.min(row.action.remaining,uses*row.action.pointsPerAction);
+      if(!events.has(row.eventId))events.set(row.eventId,{id:row.eventId,name:row.eventName,endTime:row.endTime,points:0});
+      events.get(row.eventId).points+=points;
+    }
+    return {uses,mode:group.modes[0]||null,characters:[...group.characters.values()],trait:group.trait,
+      login:group.login,events:[...events.values()],rows:group.rows.map(row=>row.action)};
+  }).sort((a,b)=>Math.min(...a.events.map(e=>e.endTime))-Math.min(...b.events.map(e=>e.endTime)));
 }
