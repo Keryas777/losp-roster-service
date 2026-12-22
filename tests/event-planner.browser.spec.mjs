@@ -547,7 +547,7 @@ try{
       const d=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
       await d.locator(":scope > summary").click();await d.evaluate(el=>el.buildContent?.());return d;
     };
-    let section=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Ressources à obtenir"})}).first();
+    let section=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Objectifs nécessitant un investissement"})}).first();
     if(!await section.count())section=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Personnages à améliorer"})}).first();
     await section.locator(":scope > summary").click();await section.evaluate(el=>el.buildContent?.());
     const row=page.locator(".planner-compact-row").filter({hasText:"Bastion"}).first();
@@ -654,10 +654,51 @@ try{
     await page.getByRole("tab",{name:"Événements"}).click();
     await page.locator('#events-list [data-action="select"]').first().click();
     await projection(1605000);
-    assert.match(await page.locator("#selected-event .planner-summary").innerText(),/palier projeté 65/);
+    assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier : 65/);
     await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
   };
-  if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
+  const runWave27=async()=>{
+    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=2");});
+    await navigate(base);
+    await page.locator('#events-list [data-action="select"]').first().click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    assert.equal(await page.getByRole("tab").count(),4);
+    assert.equal(await page.getByRole("button",{name:"Objectifs",exact:true}).count(),0);
+    const text=await page.locator("#selected-event").innerText();
+    assert.match(text,/Homme.taupe/);assert.match(text,/Docteur Fatalis/);
+    assert.match(text,/5 combats restants/);assert.match(text,/4 combats restants/);
+    assert.match(text,/5 combats au total/);
+    const before=apiCalls.length;
+    const desc=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
+    for(let i=0;i<5;i++){await desc.locator("summary").click();await page.evaluate(()=>scrollBy(0,200));}
+    await page.waitForTimeout(200);assert.equal(apiCalls.length,before,"scroll and details do not collect");
+    let release;const gate=new Promise(resolve=>release=resolve);
+    await page.route("**/admin/api/event-planner?**",async route=>{
+      if(route.request().url().includes("resource=events"))await gate;
+      await route.continue();
+    });
+    const resume=()=>page.evaluate(()=>{
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await resume();await page.waitForTimeout(100);
+    assert.equal(await page.locator("#selected-event .planner-summary").isVisible(),true);
+    assert.equal(await page.locator("#selected-event .loading-state").count(),0);
+    await resume();release();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    await page.unroute("**/admin/api/event-planner?**");
+    measurements.push({name:"wave27-resume",requests:apiCalls.length-before});
+    for(const width of [320,375,390,430]){
+      await page.setViewportSize({width,height:844});
+      const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+      assert.ok(layout.scroll<=width+1);measurements.push({name:"wave27",...layout});
+      if(captureScreenshots&&width===390)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-apres.png")});
+    }
+    await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
+  };
+  if(process.env.WAVE27_ONLY){await runWave27();}else if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
   await navigate(base);
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
@@ -705,8 +746,7 @@ try{
   await description.locator("summary").click();assert.equal(await description.evaluate(el=>el.open),false);
   await page.waitForLoadState("networkidle");
   const readsBeforeTabs=apiCalls.length;
-  await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.locator("#objectives-view").waitFor({state:"visible"});
+  assert.equal(await page.getByRole("tab",{name:"Objectifs"}).count(),0);
   await page.getByRole("tab",{name:"Mon inventaire"}).click();
   await page.locator("#inventory-priority").waitFor({state:"visible"});
   assert.equal(await page.locator(".stock-section--manual").evaluate(el=>el.open),false);
@@ -735,8 +775,8 @@ try{
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
   await measure("briseur-volontes");
   await page.locator("#selected-event").getByText(/137/).first().waitFor();
-  await page.getByRole("button",{name:"Objectifs",exact:true}).click();
-  await page.locator("#objectives-view").getByText(/Cette semaine/).waitFor();
+  assert.equal(await page.getByRole("button",{name:"Objectifs",exact:true}).count(),0);
+  await page.locator("#selected-event").getByText(/Cette semaine/).first().waitFor();
   await page.getByRole("tab",{name:"Événements"}).click();
   await page.locator('button[data-action="select"][data-event-id="87773c285b456c4373cda11b"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Briseur de volontés"}).waitFor();
@@ -902,8 +942,7 @@ try{
   await reloadPage();
   await page.locator(".planner-event-card").first().waitFor({state:"visible",timeout:60000});
   assert.ok(await page.locator(".planner-event-card").count()>0,"personal events survive reload");
-  await page.getByRole("tab",{name:"Objectifs"}).click();
-  await page.locator("#objectives-view").waitFor({state:"visible"});
+  assert.equal(await page.getByRole("tab",{name:"Objectifs"}).count(),0);
   {
   // Phase 2 list and analysis journeys, including persisted state.
   await page.evaluate(async()=>fetch("/__test/phase2?enabled=true"));
@@ -951,7 +990,7 @@ try{
   await page.locator('#selected-event [data-action="skip"]').waitFor();
   const section=label=>page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:label})}).first();
   const open=async label=>{const d=section(label);await d.locator(":scope > summary").click();await d.evaluate(el=>el.buildContent?.());return d;};
-  await open("Ressources à obtenir");
+  await open("Objectifs nécessitant un investissement");
   for(const name of ["Bastion","Homme-taupe","M.O.D.O.K."]){
     const row=page.locator(".planner-compact-row").filter({hasText:name}).filter({hasText:"étoiles jaunes"}).first();
     await row.locator("summary").click();

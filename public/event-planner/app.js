@@ -1,4 +1,4 @@
-import {overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter} from "./lib/overview-presentation.js";
+import {overviewProgress,overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter} from "./lib/overview-presentation.js";
 import {gearResourceRoutes} from "./lib/gear-resources.js";
 import { analyzeMilestoneEvent, withPersonalScoring } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
@@ -402,7 +402,6 @@ function setTab(name){
     const active=button.dataset.tab===name;button.setAttribute("aria-selected",String(active));button.tabIndex=active?0:-1;
   });
   document.querySelectorAll(".tab-panel").forEach(panel=>panel.hidden=panel.id!=="panel-"+name);
-  if(name==="objectives")renderObjectives();
   if(name==="plan")renderPlan();
   if(name==="solo")renderSolo();
   if(name==="stock")renderStock();
@@ -605,7 +604,7 @@ function renderEvents(){
       copy.append(el("div","ev-dates",`${eventDate(event.startTime)} → ${eventDate(event.endTime)}`));
       const relativeText=event.completed===true?"Objectifs terminés":eventStatus==="future"?`Commence dans ${dayEnd} j`:eventStatus==="past"?`Terminé depuis ${dayEnd} j`:`Fin dans ${dayEnd} j`;
       const actions=el("div","ev-card-actions"),relative=el("span","ev-relative",relativeText);
-      const select=el("button","ev-detail-btn","Analyser  ›");select.type="button";select.dataset.action="select";select.dataset.eventId=id;
+      const select=el("button","ev-detail-btn","Analyser");select.type="button";select.dataset.action="select";select.dataset.eventId=id;
       if(event.calendarEligibility!=="eligible"){select.disabled=true;top.append(el("span","ev-scope","Éligibilité à confirmer"));}
       const skip=el("button","planner-skip-button button-ignore","Ignorer");skip.type="button";skip.dataset.action="skip";skip.dataset.eventId=id;skip.setAttribute("aria-label","Ignorer "+displayName(event));
       actions.append(relative,select,skip);copy.append(actions);card.append(cover,copy);grid.append(card);
@@ -617,7 +616,7 @@ function renderEvents(){
   if(!skipped.length){skippedList.append(el("p","muted","Aucun événement ignoré."));}
   for(const event of skipped){
     const row=el("div","event-card");row.append(el("span","",displayName(getEvent(event.id,"fr")||event)));
-    const inspect=el("button","small-button","Analyser");inspect.type="button";inspect.dataset.action="select";inspect.dataset.eventId=String(event.id);
+    const inspect=el("button","ev-detail-btn","Analyser");inspect.type="button";inspect.dataset.action="select";inspect.dataset.eventId=String(event.id);
     inspect.disabled=event.calendarEligibility!=="eligible";
     const restore=el("button","small-button button-restore","Réintégrer");restore.type="button";restore.dataset.action="restore";restore.dataset.eventId=String(event.id);
     row.append(inspect,restore);skippedList.append(row);
@@ -765,35 +764,39 @@ async function loadSelectedDetail(id,options={}){
   if(pair.fr)buildObservations();
   return pair;
 }
+let detailViewRequest=0;
 async function showSelected(id,options={}){
+  const viewRequest=++detailViewRequest;
   if(!canAnalyze(id))return;
-  const reopening=state.selectedId!==String(id)&&state.details.has(String(id))&&!state.refreshing;
+  const reopening=!options.silent&&state.selectedId!==String(id)&&state.details.has(String(id))&&!state.refreshing;
   if(state.selectedId!==String(id))state.listScrollY=window.scrollY;
   state.selectedId=String(id);state.detailLoading=true;
-  const root=$("selected-event");root.dataset.costsReady="false";$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();syncPlannerFocus();
+  const root=$("selected-event");root.dataset.costsReady="false";$("event-list-view").hidden=true;root.hidden=false;syncPlannerFocus();
+  if(!options.silent){root.replaceChildren();
   const bar=el("div","planner-detail-bar");
   const loading=el("div","loading-state");loading.setAttribute("role","status");loading.setAttribute("aria-live","polite");
   loading.append(el("span","loading-spinner"),el("span","","Récupération de la progression, des objectifs et des récompenses…"));
-  root.append(bar,loading);scrollImmediately(0);
+  root.append(bar,loading);scrollImmediately(0);}
   state.detailLimitReached=false;
   // Reopening a previously viewed event also refreshes its personal snapshot.
   // loadOverview clears the old details before returning to this view.
   if(reopening){await loadOverview({refreshRoster:true});return;}
   const pair=await loadSelectedDetail(id,options);
-  if(pair.superseded||state.selectedId!==String(id))return;
+  if(pair.superseded||viewRequest!==detailViewRequest||state.selectedId!==String(id))return;
+  if(options.silent&&pair.error){state.detailLoading=false;return;}
   state.detailLoading=false;
   const curated=state.calendarEvents.find(item=>String(item.id)===String(id))||null;
   const event=mergeCalendarEvent(curated,pair.fr||getEvent(id,"fr"));
   const fr=event||mergeCalendarEvent(curated,getEvent(id,"fr"));
-  if(!event){root.replaceChildren(bar,el("p","error","Les détails de cet événement n’ont pas été reçus."));return;}
+  if(!event){root.replaceChildren(el("p","error","Les détails de cet événement n’ont pas été reçus."));return;}
   const analysis=currentAnalysis();state.analysis=analysis;
-  renderSelected(event,fr,analysis,pair.error);
+  renderSelected(event,fr,analysis,pair.error,options.silent);
   if(analysis?.supported)void loadOverviewCosts(analysis,String(id));
   if(pair.detailLimitReached&&!isCommandCenterWrapper(getEvent(id,"en")||event)){
     const target=isCommandCenterFeeder(getEvent(id,"en")||event)?"cette série":"cet événement";
     root.append(el("p","warning",`La fiche complète de ${target} n’a pas été chargée : limite de ${DETAIL_BUDGET_MAX} fiches détaillées dans cette session. Les informations déjà reçues restent affichées.`));
   }
-  if(state.tab==="objectives")renderObjectives();if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
+  if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
 }
 function returnToList(){
   state.selectedId=null;state.analysis=null;
@@ -1132,6 +1135,42 @@ function compactActionList(parent,groups,{phase=false}={}){
 }
 function compactSummary(parent,analysis,{phase=false}={}){
   const event=analysis.event,known=Number.isSafeInteger(event.points)&&["available","estimated"].includes(event.progressState);
+  const groups=summarizePlayableActions(analysis),gain=groups.reduce((sum,g)=>sum+g.points,0);
+  const {projected,target,current,segments,missing}=overviewProgress(analysis,gain);
+  const partial=(analysis.actions||[]).some(a=>overviewFreeWithoutCounter(a));
+  const block=el("section","planner-compact-block planner-summary"),metrics=el("div","planner-summary-metrics");
+  const metric=(label,value,extra,cls)=>{const box=el("div"),number=el("strong","planner-score");
+    number.textContent=typeof value==="number"?fmt(value)+"\u00a0pts":value;
+    box.append(el("span","",label),number);
+    if(extra)box.append(el("small",cls||"row-detail",extra));return box;};
+  metrics.append(metric(phase?"Points de phase":"Score actuel",known?event.points:"Inconnu",current?`Palier ${current.tier} atteint`:null),
+    metric(phase?"Projection de phase":partial?"Projection gratuite partielle":"Projection gratuite",projected===null?"Inconnue":projected,
+      known?`+${fmt(gain)} pts gratuits`:"Gains à vérifier","planner-free-gain"));
+  block.append(metrics);
+  if(target&&target.goal>0){
+    const progress=el("div","planner-summary-progress");
+    progress.append(el("strong","",`Prochain palier : ${target.tier} — ${fmt(target.goal)} pts`));
+    const bar=el("div","progress-track planner-progress-segments");bar.setAttribute("role","progressbar");
+    bar.setAttribute("aria-label","Progression vers le prochain palier");bar.setAttribute("aria-valuemin","0");
+    bar.setAttribute("aria-valuemax",String(target.goal));bar.setAttribute("aria-valuenow",String(Math.min(event.points,target.goal)));
+    for(const [cls,width] of [["acquired",segments[0]],["free",segments[1]],["remaining",segments[2]]]){
+      const segment=el("span","planner-segment--"+cls);segment.style.width=width+"%";bar.append(segment);
+    }
+    progress.append(bar);
+    progress.append(el("span",projected===null?"row-detail":missing?"row-detail":"planner-accessible",
+      projected===null||partial?"Projection à vérifier":missing?`${fmt(missing)} pts supplémentaires nécessaires`:"Accessible gratuitement"));
+    block.append(progress);
+  }else if(known)block.append(el("p","row-detail","Dernier palier atteint"));
+  if(known&&event.progressState==="estimated")block.append(el("p","row-detail","Score estimé"));
+  if(phase){
+    const conditional=(analysis.actions||[]).filter(a=>a.status==="unknown"&&a.progressState==="unknown"&&Number.isSafeInteger(a.phasePoints)&&a.phasePoints>0&&["fight","mode","login"].includes(a.kind));
+    const possible=conditional.reduce((sum,a)=>sum+a.phasePoints,0);
+    if(possible)block.append(el("p","row-detail",`Jusqu’à +${fmt(possible)} pts de phase à vérifier`));
+  }
+  parent.append(block);
+}
+function planningCompactSummary(parent,analysis,{phase=false}={}){
+  const event=analysis.event,known=Number.isSafeInteger(event.points)&&["available","estimated"].includes(event.progressState);
   const groups=summarizePlayableActions(analysis),gain=groups.reduce((sum,group)=>sum+group.points,0);
   const projected=known?event.points+gain:null;
   const target=known?overviewTargetTier(analysis,state.soloTargets[String(event.id)]):null;
@@ -1442,20 +1481,30 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   const groups=summarizePlayableActions(analysis);
   const unquantified=(analysis.actions||[]).filter(overviewFreeWithoutCounter);
   if(groups.length||unquantified.length){
+    const individual=groups.flatMap(group=>group.rows);
     const section=el("section","planner-compact-block planner-priority");
-    section.append(el("h3","",`Actions gratuites restantes · ${groups.length+unquantified.length}`));
-    compactActionList(section,groups.slice(0,2),{phase});
-    if(groups.length>2)compactDetails(section,`Autres actions · ${groups.length-2}`,body=>compactActionList(body,groups.slice(2),{phase}));
+    section.append(el("h3","",`Actions gratuites restantes · ${individual.length+unquantified.length}`));
+    for(const action of individual){
+      const single=summarizePlayableActions({...analysis,actions:[action]})[0];
+      if(!single)continue;
+      const row=el("div","planner-compact-row"),copy=el("div","planner-compact-copy");
+      addSafeImage(row,action.character?.portrait,"planner-mini-portrait");
+      const count=action.kind==="login"?`${fmt(single.uses)} connexion${single.uses===1?"":"s"}`:
+        `${fmt(single.uses)} combat${single.uses===1?"":"s"} restant${single.uses===1?"":"s"}`;
+      copy.append(el("strong","",action.kind==="login"?"Connexion quotidienne":objectiveLabelFr(action)),
+        el("span","row-detail",count));
+      if(Number.isSafeInteger(action.progress)&&Number.isSafeInteger(action.cap))
+        copy.append(el("span","row-detail",`${fmt(action.progress)} / ${fmt(action.cap)} pts`));
+      if(action.requirementDetails?.length)renderRequirementFacts(copy,action);
+      row.append(copy,el("span","planner-gain",`+${fmt(single.points)} pts`));section.append(row);
+    }
+    for(const group of groups.filter(g=>g.rows.length>1&&!g.login)){
+      const mode=compactMode(group.mode),uses=fmt(group.uses);
+      section.append(el("p","planner-shared-advice",`${mode} mutualisable · ${uses} combat${group.uses===1?"":"s"} au total`+
+        (group.characters.length>1?" avec "+group.characters.map(characterNameFr).join(" et ")+" dans la même équipe":"")));
+    }
     if(unquantified.length)compactDetails(section,`Actions à progression inconnue · ${unquantified.length}`,body=>{
-      const list=el("ul","planner-compact-list");
-      for(const action of unquantified){
-        const row=el("li","planner-compact-row"),copy=el("div","planner-compact-copy");
-        addSafeImage(row,action.character?.portrait,"planner-mini-portrait");
-        copy.append(el("strong","",objectiveLabelFr(action)),
-          el("span","row-detail","Action réalisable · progression inconnue"));
-        row.append(copy);list.append(row);
-      }
-      body.append(list);
+      for(const action of unquantified)body.append(el("p","row-detail",objectiveLabelFr(action)+" · progression inconnue"));
     });
     parent.append(section);
   }
@@ -1464,7 +1513,7 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   const unknown=actions.filter(a=>category(a)==="unknown"&&!overviewFreeWithoutCounter(a));
   const done=actions.filter(a=>category(a)==="done");
   const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
-  for(const [key,title] of [["upgrade","Personnages à améliorer"],["resource","Ressources à obtenir"],
+  for(const [key,title] of [["upgrade","Personnages à améliorer"],["resource","Objectifs nécessitant un investissement"],
     ["doable","Améliorations réalisables"]]){
     const rows=actions.filter(a=>category(a)===key&&a.status!=="doable");
     if(rows.length)compactDetails(parent,`${title} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase}));
@@ -1517,8 +1566,34 @@ function overviewDetailKey(details){
   return JSON.stringify([details.querySelector(":scope > summary")?.textContent,
     details.closest("[data-objective-index]")?.dataset.objectiveIndex??null]);
 }
-function renderSelected(event,fr,analysis,detailError=null){
-  const host=$("selected-event");
+// Patch unchanged nodes in place so open menus, focus and scroll survive refresh.
+function patchDetailNode(oldNode,newNode){
+  if(oldNode.nodeType!==newNode.nodeType||oldNode.nodeName!==newNode.nodeName){oldNode.replaceWith(newNode);return;}
+  if(oldNode instanceof HTMLDetailsElement && newNode instanceof HTMLDetailsElement && newNode.buildContent){
+    if(oldNode.open){
+      newNode.buildContent();newNode.open=true;
+      const opened=new Set([...oldNode.querySelectorAll("details[open]")].map(overviewDetailKey));
+      for(const nested of newNode.querySelectorAll("details"))if(opened.has(overviewDetailKey(nested))){nested.buildContent?.();nested.open=true;}
+    }
+    const focused=oldNode.querySelector(":scope > summary")===document.activeElement;
+    oldNode.replaceWith(newNode);
+    if(focused)newNode.querySelector(":scope > summary")?.focus({preventScroll:true});
+    return;
+  }
+  if(oldNode.nodeType===Node.TEXT_NODE){if(oldNode.textContent!==newNode.textContent)oldNode.textContent=newNode.textContent;return;}
+  if(oldNode.nodeType!==Node.ELEMENT_NODE)return;
+  for(const attr of [...oldNode.attributes])if(attr.name!=="open"&&!newNode.hasAttribute(attr.name))oldNode.removeAttribute(attr.name);
+  for(const attr of [...newNode.attributes])if(attr.name!=="open"&&oldNode.getAttribute(attr.name)!==attr.value)oldNode.setAttribute(attr.name,attr.value);
+  const oldChildren=[...oldNode.childNodes],newChildren=[...newNode.childNodes];
+  for(let i=0;i<Math.max(oldChildren.length,newChildren.length);i++){
+    if(!newChildren[i])oldChildren[i]?.remove();
+    else if(!oldChildren[i])oldNode.append(newChildren[i]);
+    else patchDetailNode(oldChildren[i],newChildren[i]);
+  }
+}
+function renderSelected(event,fr,analysis,detailError=null,silent=false){
+  const live=$("selected-event"),host=silent?document.createElement("article"):live;
+  if(silent)host.dataset.eventId=live.dataset.eventId;
   const open=host.dataset.eventId===String(state.selectedId)?
     new Set([...host.querySelectorAll("details[open]")].map(overviewDetailKey)):new Set();
   host.dataset.eventId=String(state.selectedId);
@@ -1532,16 +1607,16 @@ function renderSelected(event,fr,analysis,detailError=null){
   header.append(heading);root.append(header);host.append(root);
   const actions=el("div","detail-action-bar planner-detail-actions");
   const plan=el("button","button","Planifier");plan.type="button";plan.dataset.action="open-solo";plan.disabled=state.skipped.has(String(event.id));
-  const objectives=el("button","button button-secondary","Objectifs");objectives.type="button";objectives.dataset.action="open-objectives";
+
   const selectedKey=String(state.selectedId||event.id);
   const skip=el("button","button "+(state.skipped.has(selectedKey)?"button-restore":"button-ignore"),state.skipped.has(selectedKey)?"Réintégrer":"Ignorer");
   skip.type="button";skip.dataset.action=state.skipped.has(selectedKey)?"restore":"skip";skip.dataset.eventId=selectedKey;
-  root.append(actions);actions.append(plan,objectives,skip);
+  root.append(actions);actions.append(plan,skip);
   const command=isCommandCenterWrapper(getEvent(event?.id,"en")||event);
   const resolved=command?commandPlanningData(event).analysis:analysis;
   if(resolved?.supported){
     compactSummary(root,resolved,{phase:command});
-    const target=overviewTargetTier(resolved,state.soloTargets[String(event.id)]);
+    const target=overviewTargetTier(resolved);
     targetRewardPreview(root,target,{phase:command});
     if(command){
       const periods=[["day","Aujourd’hui"],["week","Cette semaine"],["event","Pendant l’événement"],["unknown","Autres périodes"]];
@@ -1571,29 +1646,17 @@ function renderSelected(event,fr,analysis,detailError=null){
     }
     if(!restored)break;
   }
-  renderObjectives();if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();
-}
-function renderObjectives(){
-  const target=$("objectives-view");target.replaceChildren();
-  if(!eligibilityAvailable()||(state.selectedId&&!canAnalyze(state.selectedId))){
-    target.append(el("p","warning","Éligibilité personnelle indisponible ou périmée. Actualise les événements."));return;
-  }
-  const selected=state.selectedId&&(localizedCalendarEvent(state.selectedId,"fr")||getEvent(state.selectedId,"fr"));
-  const phase=Boolean(selected&&isCommandCenterWrapper(getEvent(state.selectedId,"en")||selected));
-  const analysis=phase?commandPlanningData(selected).analysis:state.analysis;
-  if(!analysis?.supported){target.append(el("p","muted","Choisis un événement dont les objectifs sont disponibles."));return;}
-  const actions=analysis.actions||[],active=actions.filter(a=>a.status!=="done"),done=actions.filter(a=>a.status==="done");
-  if(phase){
-    for(const [period,label] of [["day","Aujourd’hui"],["week","Cette semaine"],["event","Pendant l’événement"],["unknown","Autres périodes"]]){
-      const rows=active.filter(a=>a.period===period);
-      if(rows.length)compactDetails(target,`${label} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase:true}));
+  if(silent){
+    const y=window.scrollY;
+    const previous=[...live.childNodes],next=[...host.childNodes];
+    for(let i=0;i<Math.max(previous.length,next.length);i++){
+      if(!next[i])previous[i]?.remove();
+      else if(!previous[i])live.append(next[i]);
+      else patchDetailNode(previous[i],next[i]);
     }
-  }else if(active.length)compactObjectiveRows(target,active);
-  const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
-  if(unparsed.length)compactDetails(target,`Non interprétés · ${unparsed.length}`,body=>{
-    for(const item of unparsed)body.append(el("p","row-detail",unparsedObjectiveLabel(item)));
-  });
-  if(done.length)compactDetails(target,`Objectifs terminés · ${done.length}`,body=>compactObjectiveRows(body,done,{phase}));
+    if(window.scrollY!==y)scrollImmediately(y);
+  }
+  if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();
 }
 function resourcePlanLabel(item){
   const names=(item.resources||[item.resource]).filter(Boolean).map(key=>RESOURCES[key]?.label?.fr||"ressource non identifiée").join(" / ");
@@ -2087,7 +2150,7 @@ function renderSolo(){
   target.append(el("h2","",displayName(event)));
   if(state.analysis?.supported&&Number.isSafeInteger(state.analysis.event.points)){
     const phase=isCommandCenterWrapper(getEvent(state.selectedId,"en")||event);
-    compactSummary(target,state.analysis,{phase});
+    planningCompactSummary(target,state.analysis,{phase});
   }
   renderStrategicOptimizer(target,{individual:true});
 }
@@ -2323,7 +2386,13 @@ function renderConnection(status){
   if(state.catalogStatus==="failed")box.append(el("p","warning","Certains personnages ne peuvent pas encore être identifiés. Réessaie l’actualisation."));
   box.hidden=!box.childElementCount;
 }
-async function loadOverview({refreshRoster=false}={}){
+let overviewInFlight=null;
+function loadOverview(options={}){
+  if(overviewInFlight)return overviewInFlight;
+  const task=performOverview(options).finally(()=>{if(overviewInFlight===task)overviewInFlight=null;});
+  overviewInFlight=task;return task;
+}
+async function performOverview({refreshRoster=false}={}){
   const requestId=++state.overviewRequestId;
   state.refreshing=true;state.rosterRefreshFailed=false;
   if(!Array.isArray(state.roster))state.rosterResolved=false;
@@ -2332,15 +2401,19 @@ async function loadOverview({refreshRoster=false}={}){
   if(refreshRoster){
     state.personalGeneration++;state.detailRefreshEpoch++;
     state.personalRequests.clear();
-    state.details.clear();state.rewardDetails.clear();
+    // Keep the displayed snapshot while new personal data is fetched.
   }
   $("refresh").disabled=true;$("event-count").textContent="Chargement des événements personnels…";
   const session=await api({resource:"status"}).catch(error=>({status:"disconnected",reason:error?.body?.reason||error?.body?.error||"session-unavailable"}));
   if(requestId!==state.overviewRequestId)return;
   const namespace=typeof session.storageNamespace==="string"&&SESSION_NAMESPACE_RX.test(session.storageNamespace)?session.storageNamespace:null;
+  if(session.reason==="session-unavailable"&&state.storageNamespace){
+    state.refreshing=false;$("refresh").disabled=false;
+    banner("Actualisation temporairement indisponible. Les dernières données sont conservées.","warning");return;
+  }
   if(session.status!=="connected"||!namespace||!Array.isArray(session.scopes)||!session.scopes.includes("m3p.f.pr.ros")){
     clearPersonalState();state.refreshing=false;renderConnection(session);renderEvents();
-    if(state.tab==="objectives")renderObjectives();if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
+    if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();
     state.refreshing=false;$("refresh").disabled=false;return;
   }
   let sessionNamespace=null;try{sessionNamespace=sessionStorage.getItem(ROSTER_SESSION_ACTIVE_KEY);}catch{}
@@ -2389,9 +2462,13 @@ async function loadOverview({refreshRoster=false}={}){
     else{state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();}
   }
   state.refreshing=false;renderConnection(session);
+  if(french.error&&state.eventsFr.length&&!([401,403].includes(french.error.status))){
+    state.refreshing=false;$("refresh").disabled=false;
+    banner("Actualisation temporairement indisponible. Les dernières données sont conservées.","warning");return;
+  }
   state.eligibility=personalEventEligibility(french);
   if(french.error){state.eventsFr=[];state.eventsEn=[];state.selectedId=null;state.analysis=null;state.observations=[];banner("Les événements ne sont pas disponibles pour le moment.","error");$("event-count").textContent="Événements indisponibles";$("events-list").replaceChildren(el("p","warning","Le compte est connecté, mais la liste des événements n’est pas disponible."));
-    if(state.selectedId){state.analysis=currentAnalysis();if(state.tab==="objectives")renderObjectives();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();}
+    if(state.selectedId){state.analysis=currentAnalysis();if(state.tab==="plan")renderPlan();if(state.tab==="stock")renderStock();}
     state.refreshing=false;$("refresh").disabled=false;return;}
   state.eventsFr=Array.isArray(french.data)?french.data:[];
   // The action classifier consumes the English API copy; French stays the source
@@ -2425,8 +2502,8 @@ async function loadOverview({refreshRoster=false}={}){
     else{const notice=el("p","warning","Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré. Aucune fiche personnelle supplémentaire n’a été demandée.");notice.setAttribute("role","status");$("events-list").prepend(notice);}
   }else if(state.selectedId){
     state.analysis=currentAnalysis();
-    if(state.tab==="events")await showSelected(state.selectedId,{refresh:refreshRoster});
-    else if(state.tab==="objectives")renderObjectives();
+    if(state.tab==="events")await showSelected(state.selectedId,{refresh:refreshRoster,silent:true});
+    else if(state.tab==="solo")renderSolo();
     else if(state.tab==="plan")renderPlan();
     else if(state.tab==="stock")renderStock();
   }
@@ -2490,7 +2567,6 @@ $("selected-event").addEventListener("click",event=>{
   if(action==="back-list"){returnToList();return;}
   if(action==="open-plan"){setTab("plan");return;}
   if(action==="open-solo"){setTab("solo");scrollImmediately(0);return;}
-  if(action==="open-objectives"){setTab("objectives");scrollImmediately(0);return;}
   if(action==="select-feeder"){showSelected(id);return;}
   if(action==="skip")setEventIgnored(id,true);
   else if(action==="restore")setEventIgnored(id,false);
