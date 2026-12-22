@@ -21,9 +21,9 @@ const STATE=ROOT+"state.json",ACTIVE=GAME_ARCHIVE_ROOT+"active.json";
 const API="https://api.marvelstrikeforce.com";
 const LOCK="e".repeat(64); // Shared with the existing /game collector and daily budget.
 const HOUR=3600000,WEEK=7*24*HOUR,TICK=12;
-// Bound JSON decoding and hashing across a single scheduled invocation.
-// The durable cursor resumes the remaining work on the next minute tick.
-const TICK_BODY_BYTES=1024*1024;
+// Count both provider bodies and archive rereads against the same budget.
+// A single response may exceed the budget; finish its journal before yielding.
+const TICK_BODY_BYTES=256*1024;
 // The minute Cron uses Paris wall-clock slots (CET and CEST).
 // A slot is claimed at campaign start, or while a prior campaign is running.
 const PARIS_CLOCK=new Intl.DateTimeFormat("en-GB",{
@@ -324,7 +324,7 @@ async function scan(b,s,now){
   await write(b,STATE,s);
   return "scanning";
 }
-async function priorSemantic(bucket,reference){
+async function priorSemantic(bucket,reference,noteBytes=()=>{}){
   // A V1 semanticHash included meta.hashes: never compare incompatible
   // profiles, and never rewrite the old immutable receipts/pointers.
   if(reference?.semanticVersion===SEMANTIC_VERSION&&
@@ -334,6 +334,7 @@ async function priorSemantic(bucket,reference){
       old.startsWith(ROOT+"runs/")))return null;
   const obj=await bucket.get(old);
   if(!obj||Number.isFinite(obj.size)&&obj.size>8_000_000)return null;
+  if(Number.isFinite(obj.size))noteBytes(obj.size);
   try{return semantic(JSON.parse(await obj.text()));}
   catch{return null;}
 }
@@ -548,7 +549,7 @@ function pointerFromReceipt(receipt,run,source){
 // A receipt is the recovery journal: it is durably saved before latest/.
 // All side effects after it (latest, linked discovery, counters/checkpoint)
 // may be safely replayed when a Worker is interrupted.
-async function finishCommitted(b,s,task,receipt,now){
+async function finishCommitted(b,s,task,receipt,now,noteBytes=()=>{}){
   if(receipt?.path!==task.path||
      !["changed","unchanged"].includes(receipt.status)||
      !SHA.test(receipt.semanticHash||"")||
@@ -560,6 +561,7 @@ async function finishCommitted(b,s,task,receipt,now){
   const source=await b.get(receipt.objectKey);
   if(!source||Number.isFinite(source.size)&&source.size>8_000_000)
     return {error:"committed-object-unreadable",retry:false};
+  if(Number.isFinite(source.size))noteBytes(source.size);
   let doc,rawSource;
   try{rawSource=await source.text();doc=JSON.parse(rawSource);}
   catch{return {error:"committed-object-invalid-json",retry:false};}
@@ -595,7 +597,7 @@ async function finishCommitted(b,s,task,receipt,now){
   return {status:receipt.status,replayed:true};
 }
 async function checkOne(b,s,task,token,fetchImpl,now,committed=null,noteBytes=()=>{}){
-  if(committed)return finishCommitted(b,s,task,committed,now);
+  if(committed)return finishCommitted(b,s,task,committed,now,noteBytes);
   const h=await hash(task.path),last=await read(b,latestKey(h));
   const ref=last&&last.path===task.path?last:task;
   let response;
@@ -635,7 +637,7 @@ async function checkOne(b,s,task,token,fetchImpl,now,committed=null,noteBytes=()
     return {error:"dd9-empty-room-data",retry:false};
   const raw=await hash(parsed.bytes);
   const sem=await semantic(parsed.data);
-  const oldSem=await priorSemantic(b,ref);
+  const oldSem=await priorSemantic(b,ref,noteBytes);
   const unchanged=(oldSem&&sem===oldSem)||(!oldSem&&raw===ref.sha256);
   const capturedAt=new Date(now).toISOString();
   const usable=unchanged?await usableReference(b,ref,now):null;
@@ -665,7 +667,7 @@ async function checkOne(b,s,task,token,fetchImpl,now,committed=null,noteBytes=()
   if(await b.head(journal))
     return {error:"receipt-raced-before-commit",retry:true};
   await write(b,journal,receipt);
-  return finishCommitted(b,s,task,receipt,now);
+  return finishCommitted(b,s,task,receipt,now,noteBytes);
 }
 function done(s,now){
   finishGamePerf(s,now);

@@ -1229,3 +1229,26 @@ test("large differential responses yield to the next tick without losing the que
   const state=JSON.parse(f.store.get(GAME_ARCHIVE_ROOT+"diff/state.json"));
   assert.ok(["completed","partial"].includes(state.status));
 });
+
+test("archive rereads count toward the differential tick budget",async()=>{
+  const payload=JSON.stringify({data:{payload:"x".repeat(90000)}});
+  const f=fixture({api:()=>new Response(payload,{headers:{"Content-Type":"application/json"}})});
+  await f.seed();
+  const old=RUN+"objects/"+"a".repeat(64)+".json";
+  f.store.set(old,payload);
+  for(let i=0;i<3;i++){
+    await f.env.CAPTAIN_BUCKET.put(RUN+"receipts/reread-"+i+".json",JSON.stringify({
+      version:1,path:"/game/v1/characters/REREAD_"+i,status:200,
+      objectKey:old,sha256:"b".repeat(64)
+    }));
+  }
+  let checks=0;
+  for(let i=0;i<40;i++){
+    const tick=await runGameDifferentialTick(f.env,f.provider,NOW+i*60000);
+    if(tick.calls){assert.ok(tick.calls<=2);checks++;}
+    if(["completed","partial"].includes(tick.status))break;
+  }
+  assert.ok(checks>=2,"all queued responses are processed across ticks");
+  const state=JSON.parse(f.store.get(GAME_ARCHIVE_ROOT+"diff/state.json"));
+  assert.ok(["completed","partial"].includes(state.status));
+});

@@ -18,9 +18,10 @@ jobs:
        github.event.pull_request.head.ref == 'work/maddoxx-wave-25-20261222' ||
        github.event.pull_request.head.ref == 'work/maddoxx-wave-26-20261222' ||
        github.event.pull_request.head.ref == 'work/maddoxx-wave-27-20261222' ||
-       github.event.pull_request.head.ref == 'work/maddoxx-1102-incident-20261222')
+       github.event.pull_request.head.ref == 'work/maddoxx-1102-incident-20261222' ||
+       github.event.pull_request.head.ref == 'work/maddoxx-1102-followup-20261222')
     uses: ./.github/workflows/deploy-worker-controlled.yml
     with:
       commit_sha: ${{ github.event.pull_request.merge_commit_sha }}
-      expected_active_version: ${{ github.event.pull_request.head.ref == 'work/maddoxx-1102-incident-20261222' && '577c294d-764a-4741-a000-60ef4c09d70b' || '' }}
+      expected_active_version: ${{ github.event.pull_request.head.ref == 'work/maddoxx-1102-followup-20261222' && '51b6985f-49f4-42f1-9ff4-279f0041d77c' || github.event.pull_request.head.ref == 'work/maddoxx-1102-incident-20261222' && '577c294d-764a-4741-a000-60ef4c09d70b' || '' }}
     secrets: inherit
