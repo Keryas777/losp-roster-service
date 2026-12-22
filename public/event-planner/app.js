@@ -2062,7 +2062,7 @@ function renderPlan(){
   $("plan-back").hidden=true;
   renderStrategicOptimizer(target);
 }
-function resourceLabel(key){return key==="CORE"?"noyaux de puissance":RESOURCES[key]?.label?.fr||"Ressource non identifiée";}
+function resourceLabel(key){return RESOURCES[key]?.label?.fr||"Ressource non identifiée";}
 function resourceForItemId(id){return Object.values(RESOURCES).find(resource=>resource.itemId===id)||null;}
 function isoCrystalCatalogItem(id){
   const parsed=parseIsoCrystalId(id);

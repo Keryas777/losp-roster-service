@@ -674,8 +674,7 @@ try{
   await solo.getByText("Projection conditionnelle",{exact:true}).first().waitFor({timeout:30000});
   await page.locator("#solo-view .planner-summary").getByText(/Palier visé 62/).waitFor();
   await page.locator("#solo-view .planner-summary").getByText(/12.?000 pts restants/).waitFor();
-  assert.ok(await solo.getByText(/Dépenser 600 · noyaux de puissance/i).count()>0,
-    "the actual solo view offers the conditional core spend");
+  await solo.getByText(/Dépenser 600 · noyaux d’énergie/i).first().waitFor({timeout:30000});
   assert.ok(await solo.getByText(/1.100.000/).count()>0,"the target is reached");
   if(captureScreenshots){
     await page.screenshot({path:resolve("artifacts","planner-tabs",`${browserName}-regression-plan-solo.png`),fullPage:true});
