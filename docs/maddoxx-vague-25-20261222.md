@@ -41,3 +41,12 @@ Les données personnelles réelles ne sont pas accessibles dans le navigateur de
 - La trace de test simule simultanément l’Homme-taupe et Docteur Fatalis, de G20 à G21. Score 1 543 500, gain restant 0 avant amélioration, 20 000 après, puis 15 000 après progression partielle et 0 après saturation. Projection finale 1 563 500 après amélioration, sans double comptage.
 - Les contrôles de réouverture et de retour au premier plan vérifient les demandes de données fraîches. Les captures utilisent des données de test, aucune session personnelle.
 - PR technique #303. Le contrôle automatique de la suite générale signale les cinq échecs historiques de collecte différentielle.
+
+## Publication et contrôle de production
+
+- PR technique #303 fusionnée, commit `890beef2255c90b5fe49af8582187fdeaeccd771`.
+- Contrôles du dernier commit `811285d81f1476cc4a55dd0c6757289505b2cf68` : tests du planificateur et navigateurs réussis, fiabilité des collectes réussie. La suite générale conserve les cinq échecs de référence.
+- Déploiement contrôlé GitHub Actions 50950513407 réussi. Wrangler a publié V395 `030fc767-88ba-48de-841d-625fd3637c27`.
+- Au contrôle suivant, Cloudflare servait V396 `fb224f17-b434-4911-91b2-c99ea7304dc6` à 100 %, déploiement `95070c25-0132-4b14-afe7-244f4af56a16`. Cette version ultérieure contient les marqueurs du nouveau traitement des rafraîchissements et inventaires. Son origine exacte reste à rapprocher du déploiement contrôlé V395.
+- 33 bindings, 4 crons et bindings de protection présents. Le point d’entrée privé redirige vers Cloudflare Access. Le rendu avec une session personnelle réelle n’a pas été vérifié.
+- PR #261 et #739 toujours ouvertes en brouillon. Aucun achat ni service supplémentaire.
