@@ -63,6 +63,28 @@ jobs:
           WAVE27_ONLY: "1"
           CAPTURE_SCREENSHOTS: "1"
           LIVE_LOSP_STYLES: "1"
+      - name: Compare analysis refresh with the base revision
+        if: always() && github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BROWSER: ${{ matrix.browser }}
+          WAVE27_COMPARE: "1"
+          WAVE27_BASELINE: "1"
+          CAPTURE_SCREENSHOTS: "1"
+          LIVE_LOSP_STYLES: "1"
+        run: |
+          git fetch origin "$BASE_SHA" --depth=1
+          mkdir -p /tmp/maddoxx-base
+          git archive "$BASE_SHA" public/event-planner | tar -x -C /tmp/maddoxx-base
+          PLANNER_TEST_ROOT=/tmp/maddoxx-base/public/event-planner node tests/event-planner.browser.spec.mjs
+      - name: Measure silent refresh
+        if: always()
+        run: node tests/event-planner.browser.spec.mjs
+        env:
+          BROWSER: ${{ matrix.browser }}
+          WAVE27_COMPARE: "1"
+          CAPTURE_SCREENSHOTS: "1"
+          LIVE_LOSP_STYLES: "1"
       - name: Test reference health on a mobile viewport
         if: always()
         run: node tests/event-reference.browser.spec.mjs

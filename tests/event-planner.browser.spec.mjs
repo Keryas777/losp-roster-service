@@ -699,7 +699,39 @@ try{
     }
     await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
   };
-  if(process.env.WAVE27_ONLY){await runWave27();}else if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
+  const compareWave27=async()=>{
+    await navigate(base);
+    await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=2");});
+    await navigate(base);
+    await page.locator('#events-list [data-action="select"]').first().click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.setViewportSize({width:390,height:844});
+    const label=process.env.WAVE27_BASELINE?"avant":"apres";
+    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-"+label+".png")});
+    const start=apiCalls.length;
+    let release;const gate=new Promise(resolve=>release=resolve);
+    await page.route("**/admin/api/event-planner?**",async route=>{
+      const url=new URL(route.request().url());
+      if(url.searchParams.get("resource")==="detail"&&url.searchParams.get("refresh")==="1")await gate;
+      await route.continue();
+    });
+    const requested=page.waitForRequest(r=>r.url().includes("resource=detail")&&r.url().includes("refresh=1"));
+    await page.evaluate(()=>{
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:"hidden"});document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document,"visibilityState",{configurable:true,value:"visible"});document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await requested;
+    const visible=await page.locator("#selected-event .planner-summary").isVisible();
+    assert.equal(visible,!process.env.WAVE27_BASELINE);
+    if(captureScreenshots)await page.screenshot({path:resolve("artifacts","planner-tabs",browserName+"-wave27-"+label+"-actualisation.png")});
+    release();
+    await page.waitForFunction(()=>!document.getElementById("refresh").disabled);
+    await page.waitForLoadState("networkidle");
+    measurements.push({name:"wave27-comparison-"+label,requests:apiCalls.length-start,summaryVisibleDuringRefresh:visible});
+    console.log("WAVE27_COMPARISON",JSON.stringify(measurements.at(-1)));
+  };
+  if(process.env.WAVE27_COMPARE){await compareWave27();}else if(process.env.WAVE27_ONLY){await runWave27();}else if(process.env.WAVE26_ONLY){await runWave26();}else if(process.env.WAVE25_ONLY){await runWave25();}else{
   await navigate(base);
   await page.locator(".planner-event-card").first().waitFor();
   assert.equal(externalResourceCatalogRequests,0);
