@@ -40,3 +40,9 @@ La branche dédiée est `work/maddoxx-phase3-20261222`. Le workflow contrôlé e
 - [Publication contrôlée](https://github.com/Keryas777/losp-roster-service/actions/runs/51111297516) réussie. Cloudflare confirme V406 `d2f97ae5-d622-4649-92d9-ccda07c3a9ce` à 100 %, déploiement `4890b9dd-7e92-4040-8b79-d7c8b3d5e8de`, 33 bindings et 4 crons.
 - Mesure Cloudflare agrégée sur 83 secondes avant et après publication, respectivement 1 et 7 invocations réussies, 0 erreur. Le p99 CPU brut vaut 54 913 et 30 019. Les échantillons sont trop petits pour conclure à un gain ou qualifier la route isolément.
 - Les PR #261 et #739 restent ouvertes en brouillon. Une validation physique iPhone demeure nécessaire, notamment sur Yelena, les choix persistants et le passage d’une amélioration à l’état réalisé.
+
+## Contrôle complémentaire des invocations
+
+Sur deux fenêtres de 234 secondes, Cloudflare a rapporté avant la publication 3 succès et 1 dépassement de ressources, puis après la publication 11 succès et aucune erreur. Le p99 CPU brut des succès était respectivement 54 913 et 142 867. Le faible nombre de mesures ne permet aucune conclusion sur une évolution des performances.
+
+La télémétrie du dépassement antérieur identifie une invocation planifiée du cron `* * * * *` sur V405, à 16 h 32 UTC, avec 50 ms CPU et 12 708 ms de durée. Elle ne concernait pas une requête HTTP du planificateur. Aucune erreur supplémentaire n’a été retrouvée dans la fenêtre V406 examinée. Aucune invocation de `/admin/events-planner` n’a été observée dans cette fenêtre. La mesure de cette route en session réelle reste à effectuer.
