@@ -168,26 +168,48 @@ export function withPersonalScoring(event, sources=[], {preferSources=false}={})
       const objective=milestone?.brackets?.find(b=>b?.objective)?.objective;
       return [milestone?.scoring?.cappedScorings,objective?.cappedScorings].filter(Array.isArray);
     });
-    const merged=original.map(row=>{
-      if(valid(row?.soFar)&&!preferSources)return row;
+    const structural=r=>r?.rewardTier!=null&&Number.isFinite(r?.cap)&&Array.isArray(r?.methods)
+      ?JSON.stringify([r.cap,r.rewardTier,r.methods.map(m=>m?.points)]):null;
+    const match=(row,rows)=>{
       const key=scoringMatchKey(row);
-      if(!key||original.filter(r=>scoringMatchKey(r)===key).length!==1)return row;
-      const structural=r=>r?.rewardTier!=null&&Number.isFinite(r?.cap)&&Array.isArray(r?.methods)
-        ?JSON.stringify([r.cap,r.rewardTier,r.methods.map(m=>m?.points)]):null;
-      for(const rows of candidates){
-        let matches=rows.filter(r=>scoringMatchKey(r)===key);
-        if(!matches.length){
-          const shape=structural(row);
-          if(shape&&original.filter(r=>structural(r)===shape).length===1)
-            matches=rows.filter(r=>structural(r)===shape);
-        }
-        if(matches.length===1&&valid(matches[0].soFar)&&
-          (row.cap==null||matches[0].cap==null||row.cap===matches[0].cap))
-          return {...row,soFar:matches[0].soFar};
+      if(!key||original.filter(r=>scoringMatchKey(r)===key).length!==1)return null;
+      let matches=rows.filter(r=>scoringMatchKey(r)===key);
+      if(!matches.length&&!key.startsWith("id:")){
+        const shape=structural(row);
+        if(shape&&original.filter(r=>structural(r)===shape).length===1)
+          matches=rows.filter(r=>!scoringMatchKey(r)?.startsWith("id:")&&structural(r)===shape);
       }
-      return row;
+      return matches.length===1&&valid(matches[0].soFar)&&
+        (row.cap==null||matches[0].cap==null||row.cap===matches[0].cap)?matches[0]:null;
+    };
+    const merged=original.map(row=>{
+      // The first source may be a newer personal list. Older sources can
+      // complete missing values, but cannot overwrite a known detail value.
+      if(valid(row?.soFar)){
+        const source=sources[0];
+        const latest=preferSources&&source&&String(source.id)===String(event.id)?source.milestone:null;
+        const latestRows=[latest?.scoring?.cappedScorings,latest?.brackets?.find(b=>b?.objective)?.objective?.cappedScorings].filter(Array.isArray);
+        const newer=latestRows.map(rows=>match(row,rows)).find(Boolean);
+        return newer?{...row,soFar:newer.soFar}:row;
+      }
+      const found=candidates.map(rows=>match(row,rows)).find(Boolean);
+      return found?{...row,soFar:found.soFar}:row;
     });
-    return {...event,milestone:{...event.milestone,scoring:{...event.milestone.scoring,cappedScorings:merged}}};
+    let brackets=event.milestone.brackets;
+    const latest=preferSources?sources.find(source=>source&&String(source.id)===String(event.id)):null;
+    const latestBrackets=latest?.milestone?.brackets;
+    if(Array.isArray(brackets)&&Array.isArray(latestBrackets)){
+      brackets=brackets.map((bracket,index)=>{
+        const id=bracket?.id;
+        const matches=id!=null?latestBrackets.filter(b=>b?.id===id):[];
+        const other=matches.length===1?matches[0]:null;
+        const objective=bracket?.objective,source=other?.objective;
+        if(!objective||!source||(objective.id!=null&&source.id!=null&&objective.id!==source.id)||
+          !valid(source.progress?.points))return bracket;
+        return {...bracket,objective:{...objective,progress:{...objective.progress,...source.progress}}};
+      });
+    }
+    return {...event,milestone:{...event.milestone,brackets,scoring:{...event.milestone.scoring,cappedScorings:merged}}};
 }
 
 /**

@@ -510,7 +510,7 @@ function currentAnalysis(){
   const detail=state.details.get(String(state.selectedId))||{};
   const listedEn=getEvent(state.selectedId,"en");
   const newerList=Number.isFinite(Date.parse(state.eventsEnRetrievedAt||""))&&
-    Date.parse(state.eventsEnRetrievedAt)>=Date.parse(detail.enRetrievedAt||"");
+    (!Number.isFinite(Date.parse(detail.enRetrievedAt||""))||Date.parse(state.eventsEnRetrievedAt)>=Date.parse(detail.enRetrievedAt));
   const eventEn=withPersonalScoring(detail.en||listedEn,
     newerList?[listedEn,detail.progressSource]:[detail.progressSource,listedEn],
     {preferSources:newerList});
@@ -736,9 +736,10 @@ async function loadCommandCenterDetails(id,options={}){
   if(!isCommandCenterWrapper(wrapperEn))return {fr:wrapperFr};
   const feeders=commandCenterFeeders(wrapperEn,plannerFeederEvents("en"),Date.now()/1000);
   const candidates=[wrapperEn,...feeders];
+  const generation=state.personalGeneration;
   const needed=candidates.filter(event=>{
     const loaded=state.details.get(String(event.id))?.fr;
-    return !hasCompleteTierRewards(loaded||event);
+    return options.refresh||!hasCompleteTierRewards(loaded||event);
   });
   let detailLimitReached=false;
   for(let offset=0;offset<needed.length;offset+=DETAIL_CONCURRENCY){
@@ -750,6 +751,7 @@ async function loadCommandCenterDetails(id,options={}){
       allowed.push(eventId);
     }
     await Promise.all(allowed.map(eventId=>loadPersonalDetail(eventId,options)));
+    if(generation!==state.personalGeneration)return {superseded:true};
   }
   state.detailLimitReached=detailLimitReached;
   buildObservations();
@@ -773,9 +775,8 @@ async function showSelected(id,options={}){
   root.append(bar,loading);scrollImmediately(0);
   state.detailLimitReached=false;
   const pair=await loadSelectedDetail(id,options);
-  if(pair.superseded)return;
+  if(pair.superseded||state.selectedId!==String(id))return;
   state.detailLoading=false;
-  if(state.selectedId!==String(id))return;
   const curated=state.calendarEvents.find(item=>String(item.id)===String(id))||null;
   const event=mergeCalendarEvent(curated,pair.fr||getEvent(id,"fr"));
   const fr=event||mergeCalendarEvent(curated,getEvent(id,"fr"));
@@ -1082,7 +1083,12 @@ function commandPlanningData(wrapper){
   }
   for(const feeder of feeders){
     const id=String(feeder.id),pair=state.details.get(id);
-    const analysis=analyzeMilestoneEvent({eventEn:pair?.en||feeder,eventFr:pair?.fr||getEvent(id,"fr"),
+    const listed=getEvent(id,"en")||feeder;
+    const newerList=Number.isFinite(Date.parse(state.eventsEnRetrievedAt||""))&&
+      (!Number.isFinite(Date.parse(pair?.enRetrievedAt||""))||Date.parse(state.eventsEnRetrievedAt)>=Date.parse(pair.enRetrievedAt));
+    const eventEn=withPersonalScoring(pair?.en||listed,
+      newerList?[listed,pair?.progressSource]:[pair?.progressSource,listed],{preferSources:newerList});
+    const analysis=analyzeMilestoneEvent({eventEn,eventFr:pair?.fr||getEvent(id,"fr"),
       roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,stock:effectiveStock()});
     series.push({feeder:pair?.en||feeder,analysis});
   }
@@ -1339,7 +1345,9 @@ function requirementResources(parent,character,fact){
           line.append(text);body.append(line);continue;
         }
         const cell=el("details","overview-resource-cell is-"+row.status),summary=el("summary");
-        summary.setAttribute("aria-label",name+" · "+fmt(row.required)+" nécessaires");
+        summary.setAttribute("aria-label",name+" · "+fmt(row.required)+" nécessaires · "+
+          (row.status==="unknown"?"Stock inconnu":fmt(row.held)+" détenus · "+
+            (row.status==="covered"?"Stock suffisant":fmt(row.missing)+" manquants")));
         const art=el("span","overview-resource-art");
         if(row.status!=="unknown")art.append(el("span","overview-resource-indicator",row.status==="covered"?"✅":"🚫"));
         addSafeImage(art,icon,"overview-resource-icon");summary.append(art);
@@ -2354,9 +2362,13 @@ async function loadOverview({refreshRoster=false}={}){
   if(roster&&!roster.error&&Array.isArray(roster.data)){
     const normalized=normalizedSessionRoster(roster.data);
     const retrievedAt=Date.parse(roster.retrievedAt||"");
-    if(normalized&&Number.isFinite(retrievedAt)&&retrievedAt<=Date.now()+60000){
+    const priorTime=Date.parse(state.rosterRetrievedAt||"");
+    if(normalized&&Number.isFinite(retrievedAt)&&retrievedAt<=Date.now()+60000&&
+      (!Number.isFinite(priorTime)||retrievedAt>=priorTime)){
       state.roster=roster.data;state.rosterRetrievedAt=new Date(retrievedAt).toISOString();state.rosterStale=false;state.rosterAgeMs=Math.max(0,Date.now()-retrievedAt);state.rosterResolved=true;
       saveSessionRosterSnapshot(namespace,normalized,state.rosterRetrievedAt);
+    }else if(Number.isFinite(priorTime)&&retrievedAt<priorTime&&Array.isArray(state.roster)){
+      state.rosterResolved=true;state.rosterAgeMs=rosterAge();
     }else if(!Array.isArray(state.roster)){
       state.roster=null;state.rosterRetrievedAt=null;state.rosterStale=false;state.rosterAgeMs=null;state.rosterResolved=true;clearSessionRosterSnapshot();
     }else{
@@ -2383,8 +2395,17 @@ async function loadOverview({refreshRoster=false}={}){
   state.eventsEnRetrievedAt=english.retrievedAt||null;
   const invOk=[consumables,isoitems,shards,gear,abilities].some(result=>!result.error);
   state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||shards.error||null;
+  const previousInventoryTypes=state.inventoryTypes;
   state.inventoryTypes={};
-  if(state.inventory){installInventoryResult("CONSUMABLE",consumables);installInventoryResult("ISOITEM",isoitems);installInventoryResult("SHARD",shards);installInventoryResult("GEAR",gear);installInventoryResult("ABILITY_MATERIAL",abilities);}
+  if(state.inventory){
+    for(const [type,result] of [["CONSUMABLE",consumables],["ISOITEM",isoitems],["SHARD",shards],["GEAR",gear],["ABILITY_MATERIAL",abilities]]){
+      const previous=previousInventoryTypes[type],oldTime=Date.parse(previous?.retrievedAt||""),newTime=Date.parse(result?.retrievedAt||"");
+      if(!result.error&&Number.isFinite(oldTime)&&Number.isFinite(newTime)&&newTime<oldTime&&Array.isArray(previous?.rows)){
+        installInventoryResult(type,{data:previous.rows,retrievedAt:previous.retrievedAt,
+          upstream:{asOf:previous.asOf},cache:previous.cache});
+      }else installInventoryResult(type,result);
+    }
+  }
   buildObservations();renderEvents();
   if(french.cache?.stale){
     const observed=Date.parse(french.retrievedAt||"");
@@ -2459,14 +2480,15 @@ $("skipped-list").addEventListener("click",event=>{
 });
 $("selected-event").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
-  const id=button.dataset.eventId||state.selectedId;
-  if(button.dataset.action==="back-list"){returnToList();return;}
-  if(button.dataset.action==="open-plan"){setTab("plan");return;}
-  if(button.dataset.action==="open-solo"){setTab("solo");scrollImmediately(0);return;}
-  if(button.dataset.action==="open-objectives"){setTab("objectives");scrollImmediately(0);return;}
-  if(button.dataset.action==="select-feeder"){showSelected(id);return;}
-  if(button.dataset.action==="skip")setEventIgnored(id,true);
-  if(button.dataset.action==="restore")setEventIgnored(id,false);
+  // A click can change the button's action synchronously.
+  const action=button.dataset.action,id=button.dataset.eventId||state.selectedId;
+  if(action==="back-list"){returnToList();return;}
+  if(action==="open-plan"){setTab("plan");return;}
+  if(action==="open-solo"){setTab("solo");scrollImmediately(0);return;}
+  if(action==="open-objectives"){setTab("objectives");scrollImmediately(0);return;}
+  if(action==="select-feeder"){showSelected(id);return;}
+  if(action==="skip")setEventIgnored(id,true);
+  else if(action==="restore")setEventIgnored(id,false);
 });
 window.addEventListener("storage",event=>{
   if(!state.storageNamespace||event.key!==STORAGE_KEY+":"+state.storageNamespace)return;

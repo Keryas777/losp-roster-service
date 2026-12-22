@@ -202,8 +202,13 @@ async function handlePersonalRoster(input,fetchImpl,instance){
   if(cached&&cached.expiresAt>now&&!input.refresh)
     return json({...cached.response,cache:{hit:true,expiresAt:new Date(cached.expiresAt).toISOString()}});
   instance.rosterInflight??=new Map();
-  if(instance.rosterInflight.has("personal"))
-    return (await instance.rosterInflight.get("personal")).clone();
+  if(instance.rosterInflight.has("personal")){
+    const prior=instance.rosterInflight.get("personal");
+    if(!input.refresh||instance.rosterInflightRefresh)return (await prior).clone();
+    await prior;
+    if(instance.rosterInflight.get("personal")===prior)instance.rosterInflight.delete("personal");
+    if(instance.rosterInflight.has("personal"))return (await instance.rosterInflight.get("personal")).clone();
+  }
   const task=(async()=>{
     const result=await loadResource(input,fetchImpl);
     if(result.error){
@@ -222,7 +227,12 @@ async function handlePersonalRoster(input,fetchImpl,instance){
     return json(response);
   })();
   instance.rosterInflight.set("personal",task);
-  try{return (await task).clone();}finally{instance.rosterInflight.delete("personal");}
+  instance.rosterInflightRefresh=Boolean(input.refresh);
+  try{return (await task).clone();}finally{
+    if(instance.rosterInflight.get("personal")===task){
+      instance.rosterInflight.delete("personal");instance.rosterInflightRefresh=false;
+    }
+  }
 }
 
 export async function handleEventPlannerCache(request,fetchImpl=fetch){
@@ -250,6 +260,7 @@ export async function handleEventPlannerCache(request,fetchImpl=fetch){
     if(!input.refresh||this.inflightRefresh.has(slot))return (await prior).clone();
     await prior;
     if(this.inflight.get(slot)===prior)this.inflight.delete(slot);
+    if(this.inflight.has(slot))return (await this.inflight.get(slot)).clone();
   }
   const task=(async()=>{
     const now=Number.isSafeInteger(input.requestedAt)?input.requestedAt:Date.now();
