@@ -529,3 +529,20 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
   .overview-source--no-art{grid-template-columns:minmax(0,1fr) auto}
   .overview-source--no-art .overview-source-points{grid-column:auto}
 }
+
+/* Analysis summary and event actions */
+.planner-summary-metrics .planner-free-gain{color:#86baff;font-size:.8rem}
+.planner-progress-segments{display:flex;height:11px!important;overflow:hidden;background:#34383e}
+.planner-progress-segments span{height:100%;flex:none}
+.planner-progress-segments .planner-segment--acquired{background:#329B78}
+.planner-progress-segments .planner-segment--free{background:repeating-linear-gradient(135deg,#527fb8 0 4px,#294c80 4px 8px)}
+.planner-progress-segments .planner-segment--remaining{background:#34383e}
+.planner-accessible{color:#69d5a5;font-weight:700}
+.planner-shared-advice{font-size:.82rem;color:#a6c8ff;margin:6px 0}
+.planner-event-card .ev-detail-btn,.planner-event-card .ev-detail-btn:hover{
+ min-height:44px;min-width:76px;padding:8px 12px;text-align:center;
+ border:1px solid #527FB8;border-radius:10px;background:#294C80;color:#fff;
+ display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;font-weight:700
+}
+.planner-detail-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+.planner-tabs.ev-overview{grid-template-columns:repeat(4,minmax(0,1fr))}

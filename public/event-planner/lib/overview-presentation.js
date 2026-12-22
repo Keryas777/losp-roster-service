@@ -93,3 +93,18 @@ export function overviewFreeWithoutCounter(action){
   return action?.status==="unknown"&&action.progressState==="unknown"&&
     action.eligibilityState==="eligible"&&["fight","mode","free"].includes(action.kind);
 }
+
+// Progress is measured against the next unearned threshold, independently of
+// the planning target. Keep the full numeric projection when the bar fills.
+export function overviewProgress(analysis,gain){
+  const score=analysis?.event?.points;
+  const known=nonnegative(score)&&["available","estimated"].includes(analysis.event.progressState);
+  const target=known?overviewTargetTier(analysis):null;
+  const current=known?(analysis.tiers||[]).filter(t=>Number.isFinite(t.goal)&&t.goal<=score)
+    .sort((a,b)=>a.goal-b.goal).at(-1)||null:null;
+  const projected=known&&nonnegative(gain)?score+gain:null;
+  if(!target||target.goal<=0||projected===null)return {known,target,current,projected,segments:null,missing:null};
+  const acquired=Math.min(100,score/target.goal*100);
+  const free=Math.min(100-acquired,gain/target.goal*100);
+  return {known,target,current,projected,segments:[acquired,free,100-acquired-free],missing:Math.max(0,target.goal-projected)};
+}

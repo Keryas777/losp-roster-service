@@ -24,7 +24,6 @@
 
     <nav class="planner-tabs ev-overview" role="tablist" aria-label="Sections du planificateur">
       <button type="button" class="ev-stat ev-stat--current" role="tab" id="tab-events" aria-controls="panel-events" aria-selected="true" data-tab="events"><strong>◉</strong><span>Événements</span></button>
-      <button type="button" class="ev-stat ev-stat--objectives" role="tab" id="tab-objectives" aria-controls="panel-objectives" aria-selected="false" data-tab="objectives"><strong>☑</strong><span>Objectifs</span></button>
       <button type="button" class="ev-stat ev-stat--solo" role="tab" id="tab-solo" aria-controls="panel-solo" aria-selected="false" data-tab="solo"><strong>◎</strong><span>Plan solo</span></button>
       <button type="button" class="ev-stat ev-stat--plan" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" data-tab="plan"><strong>✦</strong><span>Plan global</span></button>
       <button type="button" class="ev-stat ev-stat--stock" role="tab" id="tab-stock" aria-controls="panel-stock" aria-selected="false" data-tab="stock"><strong>◈</strong><span>Mon inventaire</span></button>
@@ -45,10 +44,6 @@
       <article id="selected-event" class="selected-event planner-detail" aria-live="polite" hidden></article>
     </section>
 
-    <section id="panel-objectives" class="tab-panel" role="tabpanel" aria-labelledby="tab-objectives" hidden>
-      <h2>Objectifs terminés et restants</h2>
-      <div id="objectives-view"><p class="muted">Choisis un événement dans l’onglet Événements.</p></div>
-    </section>
 
     <section id="panel-solo" class="tab-panel" role="tabpanel" aria-labelledby="tab-solo" hidden>
       <div id="solo-view"><p class="muted">Choisis un événement pour le planifier.</p></div>
