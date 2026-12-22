@@ -1,3 +1,4 @@
+import {frenchOverviewFields} from "./overview-presentation.js";
 // Shared LoSP and Maddoxx event calendar. This is the canonical implementation.
 export const CALENDAR_VERSION=1;
 const GAME_GROUPS=[
@@ -233,8 +234,9 @@ export function selectCalendar({catalog,eligibility,now=Date.now(),mode="current
 export function currentCalendarGroups(events,eligibility,now=Date.now(),filter="current"){
   return selectCalendar({catalog:events,eligibility,now,mode:filter}).groups;
 }
-export function mergeCalendarEvent(catalogEvent,personalEvent){
-  if(!personalEvent)return catalogEvent;
+export function mergeCalendarEvent(catalogEvent,personalEvent,language="fr"){
+  if(!catalogEvent)return personalEvent||null;
+  if(!personalEvent||String(catalogEvent.id)!==String(personalEvent.id))return catalogEvent;
   const merge=(catalog,personal)=>{
     if(!catalog||typeof catalog!=="object"||Array.isArray(catalog)||!personal||typeof personal!=="object"||Array.isArray(personal))return personal??catalog;
     const result={...catalog};
@@ -249,6 +251,9 @@ export function mergeCalendarEvent(catalogEvent,personalEvent){
   // snapshot. Personal responses only enrich progress, scoring, and rewards.
   for(const key of ["id","name","type","startTime","endTime","subName","cardArt","popupArt","hubArt","icon","locationHints"])
     if(Object.hasOwn(catalogEvent,key))result[key]=catalogEvent[key];
+  // The calendar snapshot can be English while the personal response is
+  // localized. Presentation must follow the requested language for this ID.
+  if(language==="fr")Object.assign(result,frenchOverviewFields(catalogEvent,personalEvent));
   if(catalogEvent.episodic&&result.episodic&&typeof catalogEvent.episodic==="object"&&typeof result.episodic==="object"){
     result.episodic={...result.episodic};
     for(const key of ["type","ids"])if(catalogEvent.episodic[key]!=null)result.episodic[key]=catalogEvent.episodic[key];
