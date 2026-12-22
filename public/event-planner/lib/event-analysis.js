@@ -149,6 +149,47 @@ function correspondingRow(sourceRows, translatedRows, sourceIndex) {
     return translatedRows?.[sourceIndex]||null;
 }
 
+// Copy only observed personal counters. Match by stable identity, or by a
+// unique scoring signature when the provider omits IDs. Never infer zero.
+function scoringMatchKey(row){
+    const id=row?.id??row?.scoringId??row?.key??row?.objectiveId;
+    if(id!==null&&id!==undefined)return "id:"+String(id);
+    const methods=(row?.methods||[]).map(m=>[m?.description, m?.points]);
+    return methods.length&&Number.isFinite(row?.cap)
+      ? JSON.stringify([row.cap,row.rewardTier??null,methods]) : null;
+}
+export function withPersonalScoring(event, sources=[], {preferSources=false}={}){
+    if(!event?.milestone)return event;
+    const original=event.milestone.scoring?.cappedScorings;
+    if(!Array.isArray(original))return event;
+    const valid=n=>typeof n==="number"&&Number.isFinite(n)&&n>=0;
+    const candidates=sources.filter(source=>source&&String(source.id)===String(event.id)).flatMap(source=>{
+      const milestone=source.milestone;
+      const objective=milestone?.brackets?.find(b=>b?.objective)?.objective;
+      return [milestone?.scoring?.cappedScorings,objective?.cappedScorings].filter(Array.isArray);
+    });
+    const merged=original.map(row=>{
+      if(valid(row?.soFar)&&!preferSources)return row;
+      const key=scoringMatchKey(row);
+      if(!key||original.filter(r=>scoringMatchKey(r)===key).length!==1)return row;
+      const structural=r=>r?.rewardTier!=null&&Number.isFinite(r?.cap)&&Array.isArray(r?.methods)
+        ?JSON.stringify([r.cap,r.rewardTier,r.methods.map(m=>m?.points)]):null;
+      for(const rows of candidates){
+        let matches=rows.filter(r=>scoringMatchKey(r)===key);
+        if(!matches.length){
+          const shape=structural(row);
+          if(shape&&original.filter(r=>structural(r)===shape).length===1)
+            matches=rows.filter(r=>structural(r)===shape);
+        }
+        if(matches.length===1&&valid(matches[0].soFar)&&
+          (row.cap==null||matches[0].cap==null||row.cap===matches[0].cap))
+          return {...row,soFar:matches[0].soFar};
+      }
+      return row;
+    });
+    return {...event,milestone:{...event.milestone,scoring:{...event.milestone.scoring,cappedScorings:merged}}};
+}
+
 /**
  * Analyse d'un événement à jalons. Entrées : l'événement en anglais (analyse) et en français (libellés), le roster
  * (/player/v1/roster), le catalogue [{ id, nameEn, nameFr, portrait, traits }], l'heure courante (secondes) et le module

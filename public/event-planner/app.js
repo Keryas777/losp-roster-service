@@ -1,6 +1,6 @@
-import {overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks} from "./lib/overview-presentation.js";
+import {overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter} from "./lib/overview-presentation.js";
 import {gearResourceRoutes} from "./lib/gear-resources.js";
-import { analyzeMilestoneEvent } from "./lib/event-analysis.js";
+import { analyzeMilestoneEvent, withPersonalScoring } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
 import { installCalendarSnapshot, selectCalendar, personalEventEligibility, enrichCalendarEvents, mergeCalendarEvent, calendarGroups } from "./lib/calendar.js";
 import { resolveCharacterNames } from "./lib/character-catalog.js";
@@ -26,7 +26,7 @@ const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Paris"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short",timeZone:"Europe/Paris"});
 const trainingRouteCache=new WeakMap();
-const state={eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={personalGeneration:0,detailRefreshEpoch:0,eventsEnRetrievedAt:null,eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"events",loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,value:null};
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
@@ -88,9 +88,8 @@ function personalApi(params){
   const key=new URLSearchParams(params).toString();
   if(!state.personalRequests.has(key)){
     let request;
-    request=api(params).catch(error=>{
+    request=api(params).catch(error=>({error})).finally(()=>{
       if(state.personalRequests.get(key)===request)state.personalRequests.delete(key);
-      return {error};
     });
     state.personalRequests.set(key,request);
   }
@@ -334,6 +333,7 @@ function saveLocal(){
   catch{banner("Les réglages locaux ne peuvent pas être enregistrés dans ce navigateur.","warning");}
 }
 function clearPersonalState(){
+  state.personalGeneration++;state.detailRefreshEpoch=0;state.eventsEnRetrievedAt=null;
   clearSessionRosterSnapshot();state.storageNamespace=null;state.eligibility=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
   state.recommendationPriority="points";state.strategyTargets={};state.soloTargets={};state.strategyBudgets={};state.strategyBudgetDrafts={};state.strategyBudgetResource="SC";state.strategyCriterion="strategic";state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;state.strategyDiscoveryJob=null;state.strategyCostRevision=0;state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();state.itemReferences.clear();state.itemReferenceRequests.clear();manualInventoryRevision++;
   state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
@@ -508,7 +508,12 @@ function effectiveStock(){
 function currentAnalysis(){
   if(!state.selectedId||!canAnalyze(state.selectedId))return null;
   const detail=state.details.get(String(state.selectedId))||{};
-  const eventEn=detail.en||getEvent(state.selectedId,"en");
+  const listedEn=getEvent(state.selectedId,"en");
+  const newerList=Number.isFinite(Date.parse(state.eventsEnRetrievedAt||""))&&
+    Date.parse(state.eventsEnRetrievedAt)>=Date.parse(detail.enRetrievedAt||"");
+  const eventEn=withPersonalScoring(detail.en||listedEn,
+    newerList?[listedEn,detail.progressSource]:[detail.progressSource,listedEn],
+    {preferSources:newerList});
   const eventFr=detail.fr||getEvent(state.selectedId,"fr");
   if(!eventEn)return null;
   if(isCommandCenterWrapper(eventEn))return commandPlanningData(eventEn).analysis;
@@ -703,24 +708,30 @@ function hasCompleteTierRewards(event){
 function saveDetailBudget(){
   try{sessionStorage.setItem(DETAIL_BUDGET_KEY,JSON.stringify([...state.detailRequestIds].slice(-DETAIL_BUDGET_MAX)));}catch{}
 }
-function loadPersonalDetail(id){
+function loadPersonalDetail(id,{refresh=false}={}){
   const key=String(id),listed=getEvent(key,"fr");
-  if(state.details.has(key))return Promise.resolve(state.details.get(key));
+  const cached=state.details.get(key);
+  if(!refresh&&cached&&Date.now()-cached.loadedAt<300000)return Promise.resolve(cached);
+  refresh=refresh||state.detailRefreshEpoch>0||Boolean(cached);
   const existing=state.details.get("loading:"+key);if(existing)return existing;
   if(!state.detailRequestIds.has(key)&&state.detailRequestIds.size>=DETAIL_BUDGET_MAX)
     return Promise.resolve({fr:listed,detailLimitReached:true});
   state.detailRequestIds.add(key);saveDetailBudget();
-  const task=personalApi({resource:"detail",eventId:key,lang:"en"}).then(english=>
-    personalApi({resource:"detail",eventId:key,lang:"fr"}).then(french=>[english,french])).then(([english,french])=>{
+  const generation=state.personalGeneration;
+  const refreshParam=refresh?{refresh:"1"}:{};
+  const task=Promise.all([personalApi({resource:"detail",eventId:key,lang:"en",...refreshParam}),
+    personalApi({resource:"detail",eventId:key,lang:"fr",...refreshParam})]).then(([english,french])=>{
+    if(generation!==state.personalGeneration)return {superseded:true};
     const pair={en:english.error?getEvent(key,"en"):english.data,
-      fr:french.error?listed:french.data,...(english.error||french.error?{error:english.error||french.error}:{})};
+      fr:french.error?listed:french.data,progressSource:!french.error?french.data:null,
+      enRetrievedAt:english.retrievedAt||null,loadedAt:Date.now(),...(english.error||french.error?{error:english.error||french.error}:{})};
     state.details.set(key,pair);
     if(pair.fr)state.rewardDetails.set(key,rewardsFrom(pair.fr));
     return pair;
-  }).finally(()=>state.details.delete("loading:"+key));
+  }).finally(()=>{if(state.details.get("loading:"+key)===task)state.details.delete("loading:"+key);});
   state.details.set("loading:"+key,task);return task;
 }
-async function loadCommandCenterDetails(id){
+async function loadCommandCenterDetails(id,options={}){
   const key=String(id),wrapperEn=getEvent(key,"en")||getEvent(key,"fr"),wrapperFr=getEvent(key,"fr");
   if(!isCommandCenterWrapper(wrapperEn))return {fr:wrapperFr};
   const feeders=commandCenterFeeders(wrapperEn,plannerFeederEvents("en"),Date.now()/1000);
@@ -738,21 +749,21 @@ async function loadCommandCenterDetails(id){
       if(!state.detailRequestIds.has(eventId)){state.detailRequestIds.add(eventId);saveDetailBudget();}
       allowed.push(eventId);
     }
-    await Promise.all(allowed.map(loadPersonalDetail));
+    await Promise.all(allowed.map(eventId=>loadPersonalDetail(eventId,options)));
   }
   state.detailLimitReached=detailLimitReached;
   buildObservations();
   const loaded=state.details.get(key);
   return {fr:loaded?.fr||wrapperFr,error:loaded?.error||null,detailLimitReached};
 }
-async function loadSelectedDetail(id){
+async function loadSelectedDetail(id,options={}){
   const key=String(id),listed=getEvent(key,"fr"),listedEn=getEvent(key,"en");
-  if(isCommandCenterWrapper(listedEn||listed))return loadCommandCenterDetails(key);
-  const pair=await loadPersonalDetail(key);
+  if(isCommandCenterWrapper(listedEn||listed))return loadCommandCenterDetails(key,options);
+  const pair=await loadPersonalDetail(key,options);
   if(pair.fr)buildObservations();
   return pair;
 }
-async function showSelected(id){
+async function showSelected(id,options={}){
   if(!canAnalyze(id))return;
   state.listScrollY=window.scrollY;state.selectedId=String(id);state.detailLoading=true;
   const root=$("selected-event");root.dataset.costsReady="false";$("event-list-view").hidden=true;root.hidden=false;root.replaceChildren();syncPlannerFocus();
@@ -761,7 +772,9 @@ async function showSelected(id){
   loading.append(el("span","loading-spinner"),el("span","","Récupération de la progression, des objectifs et des récompenses…"));
   root.append(bar,loading);scrollImmediately(0);
   state.detailLimitReached=false;
-  const pair=await loadSelectedDetail(id);state.detailLoading=false;
+  const pair=await loadSelectedDetail(id,options);
+  if(pair.superseded)return;
+  state.detailLoading=false;
   if(state.selectedId!==String(id))return;
   const curated=state.calendarEvents.find(item=>String(item.id)===String(id))||null;
   const event=mergeCalendarEvent(curated,pair.fr||getEvent(id,"fr"));
@@ -1110,8 +1123,7 @@ function compactSummary(parent,analysis,{phase=false}={}){
   const event=analysis.event,known=Number.isSafeInteger(event.points)&&["available","estimated"].includes(event.progressState);
   const groups=summarizePlayableActions(analysis),gain=groups.reduce((sum,group)=>sum+group.points,0);
   const projected=known?event.points+gain:null;
-  const next=known?analysis.tiers.find(tier=>tier.goal>event.points):null;
-  const target=known?(analysis.tiers.find(tier=>tier.tier===Number(state.soloTargets[String(event.id)])&&tier.goal>event.points)||next):null;
+  const target=known?overviewTargetTier(analysis,state.soloTargets[String(event.id)]):null;
   const reached=known?analysis.tiers.filter(tier=>tier.goal<=projected).at(-1):null;
   const block=el("section","planner-compact-block planner-summary");
   const metrics=el("div","planner-summary-metrics");
@@ -1328,12 +1340,12 @@ function requirementResources(parent,character,fact){
         }
         const cell=el("details","overview-resource-cell is-"+row.status),summary=el("summary");
         summary.setAttribute("aria-label",name+" · "+fmt(row.required)+" nécessaires");
-        addSafeImage(summary,icon,"overview-resource-icon");
-        summary.append(el("strong","",fmt(row.required)+" requis"),
+        const art=el("span","overview-resource-art");
+        if(row.status!=="unknown")art.append(el("span","overview-resource-indicator",row.status==="covered"?"✅":"🚫"));
+        addSafeImage(art,icon,"overview-resource-icon");summary.append(art);
+        summary.append(el("strong","overview-resource-required",fmt(row.required)+" requis"),
           el("span","overview-resource-held",row.held===null?"Stock inconnu":fmt(row.held)+" détenus"));
-        if(row.status!=="unknown")summary.append(el("span","overview-resource-state",
-          row.status==="covered"?"✅": "🚫 "+fmt(row.missing)+" manquants"));
-        else summary.append(el("span","overview-resource-state","Inconnu"));
+        if(row.status==="missing")summary.append(el("span","overview-resource-state",fmt(row.missing)+" manquants"));
         cell.append(summary,el("span","overview-resource-name",name));grid.append(cell);
       }
       if(grid.childNodes.length)body.append(grid);
@@ -1415,16 +1427,28 @@ function targetRewardPreview(parent,tier,{phase=false}={}){
 }
 function compactEventSections(parent,analysis,{phase=false}={}){
   const groups=summarizePlayableActions(analysis);
-  if(groups.length){
+  const unquantified=(analysis.actions||[]).filter(overviewFreeWithoutCounter);
+  if(groups.length||unquantified.length){
     const section=el("section","planner-compact-block planner-priority");
-    section.append(el("h3","",`Actions gratuites restantes · ${groups.length}`));
+    section.append(el("h3","",`Actions gratuites restantes · ${groups.length+unquantified.length}`));
     compactActionList(section,groups.slice(0,2),{phase});
     if(groups.length>2)compactDetails(section,`Autres actions · ${groups.length-2}`,body=>compactActionList(body,groups.slice(2),{phase}));
+    if(unquantified.length)compactDetails(section,`Actions à progression inconnue · ${unquantified.length}`,body=>{
+      const list=el("ul","planner-compact-list");
+      for(const action of unquantified){
+        const row=el("li","planner-compact-row"),copy=el("div","planner-compact-copy");
+        addSafeImage(row,action.character?.portrait,"planner-mini-portrait");
+        copy.append(el("strong","",objectiveLabelFr(action)),
+          el("span","row-detail","Action réalisable · progression inconnue"));
+        row.append(copy);list.append(row);
+      }
+      body.append(list);
+    });
     parent.append(section);
   }
   const actions=analysis.actions||[];
   const category=a=>overviewCategory(a,overviewAssessment(a));
-  const unknown=actions.filter(a=>category(a)==="unknown");
+  const unknown=actions.filter(a=>category(a)==="unknown"&&!overviewFreeWithoutCounter(a));
   const done=actions.filter(a=>category(a)==="done");
   const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
   for(const [key,title] of [["upgrade","Personnages à améliorer"],["resource","Ressources à obtenir"],
@@ -1467,9 +1491,10 @@ function compactEventSections(parent,analysis,{phase=false}={}){
           `Améliorer un personnage · ${upgradeKindLabel(target)} ${source.threshold}`;
       }else label=stripTags(source.label)||"Obtenir des points de phase";
       const copy=el("span","overview-source-label",label);
-      const points=el("strong","overview-source-points",`+${fmt(source.points)} pts`+
+      const points=el("strong","overview-source-points",`+${fmt(source.points)} pt${source.points===1?"":"s"}`+
         (source.action==="spend"?(source.key==="CORE"?" par noyau":" par unité"):""));
-      row.append(icon,copy,points);list.append(row);
+      if(itemId)row.append(icon);else row.classList.add("overview-source--no-art");
+      row.append(copy,points);list.append(row);
     }
   });
   compactRewards(parent,analysis);
@@ -1503,9 +1528,7 @@ function renderSelected(event,fr,analysis,detailError=null){
   const resolved=command?commandPlanningData(event).analysis:analysis;
   if(resolved?.supported){
     compactSummary(root,resolved,{phase:command});
-    const score=resolved.event.points;
-    const target=resolved.tiers.find(tier=>tier.tier===Number(state.soloTargets[String(event.id)]))||
-      (Number.isSafeInteger(score)?resolved.tiers.find(tier=>tier.goal>score):null);
+    const target=overviewTargetTier(resolved,state.soloTargets[String(event.id)]);
     targetRewardPreview(root,target,{phase:command});
     if(command){
       const periods=[["day","Aujourd’hui"],["week","Cette semaine"],["event","Pendant l’événement"],["unknown","Autres périodes"]];
@@ -2293,15 +2316,10 @@ async function loadOverview({refreshRoster=false}={}){
   if(!Array.isArray(state.roster))state.rosterResolved=false;
   // The explicit page refresh can refresh the in-memory roster cache. Tab
   // changes and event analysis reuse the current in-memory response.
-  const rosterKey=new URLSearchParams({resource:"roster",lang:"fr"}).toString();
-  const refreshKey=new URLSearchParams({resource:"roster",lang:"fr",refresh:"1"}).toString();
   if(refreshRoster){
-    for(const key of state.personalRequests.keys())if(new URLSearchParams(key).get("resource")==="events")state.personalRequests.delete(key);
-    for(const key of state.personalRequests.keys())if(new URLSearchParams(key).get("resource")==="detail")state.personalRequests.delete(key);
+    state.personalGeneration++;state.detailRefreshEpoch++;
+    state.personalRequests.clear();
     state.details.clear();state.rewardDetails.clear();
-    state.personalRequests.delete(rosterKey);state.personalRequests.delete(refreshKey);
-    for(const itemType of ["CONSUMABLE","ISOITEM","SHARD","GEAR","ABILITY_MATERIAL"])
-      state.personalRequests.delete(new URLSearchParams({resource:"inventory",itemType,lang:"fr"}).toString());
   }
   $("refresh").disabled=true;$("event-count").textContent="Chargement des événements personnels…";
   const session=await api({resource:"status"}).catch(error=>({status:"disconnected",reason:error?.body?.reason||error?.body?.error||"session-unavailable"}));
@@ -2327,11 +2345,8 @@ async function loadOverview({refreshRoster=false}={}){
     personalApi({resource:"events",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"events",lang:"en",...(refreshRoster?{refresh:"1"}:{})}),
     personalApi({resource:"roster",lang:"fr",...(refreshRoster?{refresh:"1"}:{})}),
-    personalApi({resource:"inventory",itemType:"CONSUMABLE",lang:"fr"}),
-    personalApi({resource:"inventory",itemType:"ISOITEM",lang:"fr"}),
-    personalApi({resource:"inventory",itemType:"SHARD",lang:"fr"}),
-    personalApi({resource:"inventory",itemType:"GEAR",lang:"fr"}),
-    personalApi({resource:"inventory",itemType:"ABILITY_MATERIAL",lang:"fr"}),
+    ...["CONSUMABLE","ISOITEM","SHARD","GEAR","ABILITY_MATERIAL"].map(itemType=>
+      personalApi({resource:"inventory",itemType,lang:"fr",...(refreshRoster?{refresh:"1"}:{})})),
     Promise.all([loadCatalog(),loadCalendar()])
   ]);
   if(requestId!==state.overviewRequestId||state.storageNamespace!==namespace)return;
@@ -2365,6 +2380,7 @@ async function loadOverview({refreshRoster=false}={}){
   // The action classifier consumes the English API copy; French stays the source
   // for labels and event presentation.
   state.eventsEn=Array.isArray(english.data)?english.data:state.eventsFr;
+  state.eventsEnRetrievedAt=english.retrievedAt||null;
   const invOk=[consumables,isoitems,shards,gear,abilities].some(result=>!result.error);
   state.inventory=invOk?{}:null;state.inventoryReason=consumables.error||isoitems.error||shards.error||null;
   state.inventoryTypes={};
@@ -2383,7 +2399,7 @@ async function loadOverview({refreshRoster=false}={}){
     else{const notice=el("p","warning","Cet événement ne figure pas dans le calendrier LoSP actif ou est ignoré. Aucune fiche personnelle supplémentaire n’a été demandée.");notice.setAttribute("role","status");$("events-list").prepend(notice);}
   }else if(state.selectedId){
     state.analysis=currentAnalysis();
-    if(state.tab==="events")showSelected(state.selectedId);
+    if(state.tab==="events")await showSelected(state.selectedId,{refresh:refreshRoster});
     else if(state.tab==="objectives")renderObjectives();
     else if(state.tab==="plan")renderPlan();
     else if(state.tab==="stock")renderStock();
@@ -2394,17 +2410,42 @@ async function loadOverview({refreshRoster=false}={}){
 }
 
 $("refresh").addEventListener("click",()=>{state.upgradeCostFailures.clear();loadOverview({refreshRoster:true});});
+// Returning from the game refreshes one coherent snapshot. Background tabs do
+// not poll; overlapping requests are superseded by the overview generation.
+let wasHidden=document.visibilityState==="hidden";
+function resumePersonalOverview(){
+  if(!wasHidden||document.visibilityState==="hidden")return;
+  wasHidden=false;
+  if(state.storageNamespace&&!state.refreshing)void loadOverview({refreshRoster:true});
+}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden")wasHidden=true;
+  else resumePersonalOverview();
+});
+window.addEventListener("pageshow",event=>{
+  if(event.persisted){wasHidden=true;resumePersonalOverview();}
+});
 document.querySelectorAll(".planner-tabs [role=tab]").forEach(button=>button.addEventListener("click",()=>setTab(button.dataset.tab)));
 document.querySelectorAll("[data-event-filter]").forEach(button=>button.addEventListener("click",()=>{state.eventFilter=button.dataset.eventFilter;renderEvents();}));
 function setEventIgnored(id,ignored){
   if(typeof id!=="string"||!state.calendarEvents.some(event=>String(event.id)===id))return;
   if(ignored)state.skipped.add(id);else state.skipped.delete(id);
-  state.strategyCandidateScope=null;saveLocal();renderEvents();
-  if(state.selectedId===id){
-    const detail=state.details.get(id)?.fr||getEvent(id,"fr");
-    const event=mergeCalendarEvent(state.calendarEvents.find(row=>String(row.id)===id),detail);
-    if(event)renderSelected(event,event,currentAnalysis());
-  }
+  state.strategyCandidateScope=null;saveLocal();
+  // Update the open detail in place, preserving expanded sections and focus.
+  syncIgnoredDetail(id);
+  renderEvents();
+}
+function syncIgnoredDetail(id){
+  if(state.selectedId!==id)return;
+  const host=$("selected-event"),button=host.querySelector(".planner-detail-actions [data-event-id]");
+  if(!button||button.dataset.eventId!==id)return;
+  const ignored=state.skipped.has(id);
+  button.dataset.action=ignored?"restore":"skip";
+  button.classList.toggle("button-restore",ignored);
+  button.classList.toggle("button-ignore",!ignored);
+  button.textContent=ignored?"Réintégrer":"Ignorer";
+  const plan=host.querySelector('[data-action="open-solo"]');
+  if(plan)plan.disabled=ignored;
 }
 $("events-list").addEventListener("click",event=>{
   const button=event.target.closest("[data-action]");if(!button)return;
@@ -2433,12 +2474,7 @@ window.addEventListener("storage",event=>{
     const saved=JSON.parse(event.newValue||"{}");
     state.skipped=new Set(Array.isArray(saved.skipped)?saved.skipped.filter(id=>typeof id==="string"):[]);
     state.strategyCandidateScope=null;renderEvents();
-    if(state.selectedId){
-      const detail=state.details.get(state.selectedId)?.fr||getEvent(state.selectedId,"fr");
-      const catalog=state.calendarEvents.find(row=>String(row.id)===state.selectedId);
-      const current=mergeCalendarEvent(catalog,detail);
-      if(current)renderSelected(current,current,currentAnalysis());
-    }
+    if(state.selectedId)syncIgnoredDetail(state.selectedId);
   }catch{}
 });
 $("refresh-ledger").addEventListener("click",refreshLedger);
