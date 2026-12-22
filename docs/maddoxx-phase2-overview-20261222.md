@@ -31,4 +31,15 @@ Les coûts de promotion proviennent des différences entre valeurs cumulées de 
 
 ## Publication
 
-La branche de travail est work/maddoxx-phase2-overview-20261222, PR #300. Le workflow de publication contrôlée existant est étendu à cette branche après fusion. Les résultats des contrôles et la version active sont à relever dans le bilan de publication.
+La branche de travail est work/maddoxx-phase2-overview-20261222, PR #300. Le workflow de publication contrôlée existant est étendu à cette branche après fusion. Les résultats des contrôles et la version active figurent dans le bilan ci-dessous.
+
+## Bilan publié
+
+- PR technique [#300](https://github.com/Keryas777/losp-roster-service/pull/300), tête `4d32b99714ae9c65976ad9285390082da9c10fc0`, fusion `e45980d6d2ab03989988babd0611721eaf519560`.
+- [Tests du planificateur](https://github.com/Keryas777/losp-roster-service/actions/runs/50932724969) 428/428. [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/50932724904) réussis. Parcours exécutés à 320, 360, 390 et 430 px.
+- [Suite générale](https://github.com/Keryas777/losp-roster-service/actions/runs/50932724853) 1 217/1 222. Les cinq échecs sont identiques à ceux de la [base](https://github.com/Keryas777/losp-roster-service/actions/runs/50833019066), soit trois tests des rayons DD9 et deux du budget différentiel partagé. Aucun nouvel échec observé.
+- [Déploiement contrôlé](https://github.com/Keryas777/losp-roster-service/actions/runs/50933163660) réussi. Déploiement Cloudflare `7b98080a-de1e-49f7-8216-a77d6e1847d8`, version active `bb3817e3-46be-46e3-8a90-c2d9fc3f5da2` à 100 %.
+- Cloudflare confirme 33 bindings et 4 crons. Le point de santé répond avec un état sain. L’accès sans authentification à la ressource privée reste refusé. L’accès propriétaire et les protections restent en place.
+- Les captures représentatives avant/après et les mesures sont réunies dans l’archive privée Maddoxx-phase2-captures.zip. Elles utilisent des données de test, pas le compte personnel.
+- La vérification visuelle de production authentifiée reste à effectuer sur le compte propriétaire. Cloudflare Access demandait une connexion dans le navigateur de vérification. La qualification WebKit ne remplace pas la validation physique iPhone.
+- Les PR #261 et #739 restent en brouillon. Aucune refonte de Plan solo ou Plan global n’a été entreprise.
