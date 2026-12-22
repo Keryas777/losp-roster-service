@@ -1229,7 +1229,10 @@ function overviewAssessment(action){
   if(results.every(result=>result==="doable")&&!groups.some(({fact})=>fact.status==="unknown"))return "doable";
   return null;
 }
+let overviewCostLoadVersion=0;
 async function loadOverviewCosts(analysis,id){
+  const version=++overviewCostLoadVersion;
+  $("selected-event").dataset.costsReady="false";
   const targets=new Map();
   for(const action of analysis?.actions||[]){
     if(action.status==="done")continue;
@@ -1242,7 +1245,7 @@ async function loadOverviewCosts(analysis,id){
     }
   }
   const namespace=state.storageNamespace,rows=[...targets.values()];
-  if(!rows.length)return;
+  if(!rows.length){$("selected-event").dataset.costsReady="true";return;}
   let next=0,changed=false;
   async function worker(){
     while(next<rows.length&&state.storageNamespace===namespace){
@@ -1259,14 +1262,15 @@ async function loadOverviewCosts(analysis,id){
     }
   }
   await Promise.all(Array.from({length:Math.min(3,Math.ceil(rows.length/10))},()=>worker()));
+  if(version!==overviewCostLoadVersion)return;
   if(changed&&state.selectedId===id&&state.tab==="events"&&!$("selected-event").hidden){
-    const host=$("selected-event"),open=[...host.querySelectorAll("details[open] > summary")].map(s=>s.textContent);
+    const host=$("selected-event");
     const detail=state.details.get(id)?.fr||getEvent(id,"fr");
     const event=mergeCalendarEvent(state.calendarEvents.find(row=>String(row.id)===id),detail);
     if(!event)return;
     renderSelected(event,event,currentAnalysis());
-    for(const summary of host.querySelectorAll("details > summary"))if(open.includes(summary.textContent))summary.parentElement.open=true;
   }
+  if(state.selectedId===id)$("selected-event").dataset.costsReady="true";
 }
 function requirementResources(parent,character,fact){
   const target=overviewTarget(character,fact);
@@ -1470,8 +1474,16 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   compactRewards(parent,analysis);
   if(done.length)compactDetails(parent,`Objectifs terminés · ${done.length}`,body=>compactObjectiveRows(body,done,{phase}));
 }
+function overviewDetailKey(details){
+  return JSON.stringify([details.querySelector(":scope > summary")?.textContent,
+    details.closest("[data-objective-index]")?.dataset.objectiveIndex??null]);
+}
 function renderSelected(event,fr,analysis,detailError=null){
-  const host=$("selected-event");host.replaceChildren();
+  const host=$("selected-event");
+  const open=host.dataset.eventId===String(state.selectedId)?
+    new Set([...host.querySelectorAll("details[open]")].map(overviewDetailKey)):new Set();
+  host.dataset.eventId=String(state.selectedId);
+  host.replaceChildren();
   const root=el("div","planner-detail-content"),header=el("header","planner-compact-heading");
   const heading=el("div","planner-heading-copy");
   heading.append(el("h2","",displayName(fr||event)),el("p","row-detail",eventTimeLabel(event)));
@@ -1513,6 +1525,15 @@ function renderSelected(event,fr,analysis,detailError=null){
   }
   compactDescription(root,fr||event);
   if(detailError)root.append(el("p","warning","Certains détails restent indisponibles."));
+  for(let pass=0;pass<5;pass++){
+    let restored=false;
+    for(const details of host.querySelectorAll("details")){
+      if(!details.open&&open.has(overviewDetailKey(details))){
+        details.buildContent?.();details.open=true;restored=true;
+      }
+    }
+    if(!restored)break;
+  }
   renderObjectives();if(state.tab==="solo")renderSolo();if(state.tab==="plan")renderPlan();
 }
 function renderObjectives(){

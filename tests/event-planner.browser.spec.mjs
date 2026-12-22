@@ -727,6 +727,7 @@ try{
   await shot("reintegre");
   await card.locator('[data-action="select"]').click();
   await page.locator("#selected-event h2").filter({hasText:"Décret de Fatalis"}).waitFor();
+  await page.locator('#selected-event[data-costs-ready="true"]').waitFor();
   await page.waitForLoadState("networkidle");
   await shot("fiche");
   // Ignoring from the detail keeps the same source of truth as the list.
@@ -739,8 +740,7 @@ try{
   await open("Ressources à obtenir");
   for(const name of ["Bastion","Homme-taupe","M.O.D.O.K."]){
     const row=page.locator(".planner-compact-row").filter({hasText:name}).filter({hasText:"étoiles jaunes"}).first();
-    await row.locator("summary").evaluate(el=>{el.focus();});
-    await page.keyboard.press("Enter");
+    await row.locator("summary").click();
     await row.locator(".overview-shards").waitFor();
   }
   const shards=page.locator(".overview-shards").filter({hasText:"Bastion"});
