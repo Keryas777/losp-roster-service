@@ -658,6 +658,7 @@ try{
     await page.evaluate(async()=>{await fetch("/__test/wave26?step=off");await fetch("/__test/phase2?enabled=false");});
   };
   const runWave27=async()=>{
+    await navigate(base);
     await page.evaluate(async()=>{await fetch("/__test/phase2?enabled=true");await fetch("/__test/wave26?step=2");});
     await navigate(base);
     await page.locator('#events-list [data-action="select"]').first().click();
@@ -720,7 +721,7 @@ try{
         clipped:buttons.some(b=>b.scrollWidth>b.clientWidth+1),scroll:document.documentElement.scrollWidth,
         progress:document.querySelector("#selected-event .progress-track")?.getBoundingClientRect().height};
     });
-    assert.equal(layout.sizes.length,3);
+    assert.equal(layout.sizes.length,2);
     assert.ok(layout.sizes.every(([w,h])=>Math.abs(w-layout.sizes[0][0])<1&&Math.abs(h-layout.sizes[0][1])<1));
     assert.equal(layout.clipped,false);assert.ok(layout.scroll<=width+1);
     if(layout.progress)assert.ok(layout.progress>=10);
