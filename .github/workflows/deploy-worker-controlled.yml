@@ -6,6 +6,10 @@ on:
       commit_sha:
         required: true
         type: string
+      expected_active_version:
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       commit_sha:
@@ -30,6 +34,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit_sha }}
+          persist-credentials: false
+
+      - name: Check out deployment verification
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .deploy-control
           persist-credentials: false
 
       - name: Set up Node.js
@@ -70,9 +81,24 @@ jobs:
           console.log("Commit, Worker name, feature flags, DO binding/migration, R2/service bindings and cron schedule set verified.");
           NODE
 
-      - name: Deploy with Wrangler
-        run: npx --yes wrangler@4.131.0 deploy --config wrangler.jsonc
+      - name: Verify live Worker before deployment
+        run: node .deploy-control/scripts/verify-worker-deployment.mjs before
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          EXPECTED_ACTIVE_VERSION: ${{ inputs.expected_active_version }}
+      - name: Deploy with Wrangler
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.131.0 deploy --config wrangler.jsonc --message "git:$TARGET_SHA" 2>&1 | tee "$RUNNER_TEMP/losp-wrangler-deploy.log"
+        env:
+          TARGET_SHA: ${{ inputs.commit_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_SEND_METRICS: "false"
+      - name: Verify active version and preserved bindings
+        run: node .deploy-control/scripts/verify-worker-deployment.mjs after
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

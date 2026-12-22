@@ -21,6 +21,9 @@ const STATE=ROOT+"state.json",ACTIVE=GAME_ARCHIVE_ROOT+"active.json";
 const API="https://api.marvelstrikeforce.com";
 const LOCK="e".repeat(64); // Shared with the existing /game collector and daily budget.
 const HOUR=3600000,WEEK=7*24*HOUR,TICK=12;
+// Bound JSON decoding and hashing across a single scheduled invocation.
+// The durable cursor resumes the remaining work on the next minute tick.
+const TICK_BODY_BYTES=1024*1024;
 // The minute Cron uses Paris wall-clock slots (CET and CEST).
 // A slot is claimed at campaign start, or while a prior campaign is running.
 const PARIS_CLOCK=new Intl.DateTimeFormat("en-GB",{
@@ -591,7 +594,7 @@ async function finishCommitted(b,s,task,receipt,now){
   s.checked++;s.lastCheckedAt=receipt.checkedAt;
   return {status:receipt.status,replayed:true};
 }
-async function checkOne(b,s,task,token,fetchImpl,now,committed=null){
+async function checkOne(b,s,task,token,fetchImpl,now,committed=null,noteBytes=()=>{}){
   if(committed)return finishCommitted(b,s,task,committed,now);
   const h=await hash(task.path),last=await read(b,latestKey(h));
   const ref=last&&last.path===task.path?last:task;
@@ -620,6 +623,7 @@ async function checkOne(b,s,task,token,fetchImpl,now,committed=null){
     providerBodyPerf(s,now,Date.now()-bodyStarted);
     return {error:"parse-or-r2-error",retry:true};
   }
+  noteBytes(parsed.bytes?.byteLength||parsed.byteCount||0);
   providerBodyPerf(s,now,Date.now()-bodyStarted);
   if(parsed.status==="archived-unindexed")
     return {error:"unindexed-large-json",objectKey:parsed.objectKey,retry:false};
@@ -900,11 +904,11 @@ export async function runGameDifferentialTick(env,fetchImpl=fetch,now=Date.now()
        budget.diffUsed<0||budget.diffUsed>DAILY))return {status:"invalid-diff-budget"};
     if(budget.date===undefined){budget.date=date(now);await write(b,budgetKey(now),budget);}
     noteBudgetPerf(s,now,budget.used,GAME_ARCHIVE_DAILY_LIMIT);
-    let token=null,calls=0,processed=0;
+    let token=null,calls=0,processed=0,bodyBytes=0;
     const checkedAtStart=s.checked;
     // Replays do not consume a provider GET or its budget. The existing
     // journal is inspected before reserving a request.
-    while(processed<TICK&&s.readIndex<s.writeIndex){
+    while(processed<TICK&&bodyBytes<TICK_BODY_BYTES&&s.readIndex<s.writeIndex){
       const batch=await read(b,key(s.runId,s.readIndex));
       if(!Array.isArray(batch)||!batch.length||batch.length>80)
         return {status:"invalid-queue"};
@@ -932,7 +936,8 @@ export async function runGameDifferentialTick(env,fetchImpl=fetch,now=Date.now()
         noteBudgetPerf(s,now,budget.used,GAME_ARCHIVE_DAILY_LIMIT);
       }
       processed++;
-      const result=await checkOne(b,s,task,token,fetchImpl,now,journal);
+      const result=await checkOne(b,s,task,token,fetchImpl,now,journal,
+        size=>{bodyBytes+=size;});
       if(result.error){
         s.lastOutcome=result.error;
         s.retries++;

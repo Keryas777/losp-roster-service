@@ -16,6 +16,12 @@ on:
       - "tests/player-campaign.test.mjs"
       - "tests/oauth-identity-observation.test.mjs"
       - "src/admin-auth.js"
+      - "tests/admin-auth-cache.test.mjs"
+      - "tests/game-differential-sync.test.mjs"
+      - "src/game-differential-sync.js"
+      - "scripts/verify-worker-deployment.mjs"
+      - ".github/workflows/deploy-worker-controlled.yml"
+      - ".github/workflows/deploy-maddoxx-qualification.yml"
       - "src/admin-routes.js"
       - "src/admin-scopely-explorer.js"
       - "src/game-catalog-archive.js"
@@ -70,6 +76,7 @@ jobs:
           tests/event-planner-character-names.test.mjs
           tests/event-planner-roster.test.mjs
           tests/event-planner-page.test.mjs
+          tests/admin-auth-cache.test.mjs
           tests/personal-event-progress.test.mjs
           tests/personal-event-analysis.test.mjs
           tests/personal-event-lab.test.mjs
@@ -83,3 +90,6 @@ jobs:
           tests/player-extras-archive.test.mjs
           tests/player-campaign.test.mjs
           tests/oauth-identity-observation.test.mjs
+
+      - name: Test bounded differential work
+        run: node --test --test-name-pattern="large differential responses" tests/game-differential-sync.test.mjs

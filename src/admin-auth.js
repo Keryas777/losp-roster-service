@@ -14,6 +14,15 @@ export function adminReady(env){
     typeof env.MSF_ADMIN_EMAILS==="string"&&env.MSF_ADMIN_EMAILS.trim().length>2;
 }
 let jwksCache={domain:"",until:0,keys:[]};
+// Isolate-local, bounded caches. Every request still checks the claims and
+// current allowlist. Entries expire with the JWKS and the signed token.
+let importedKeys=new Map();
+const verifiedTokens=new Map();
+function rememberVerified(token,until){
+  verifiedTokens.delete(token);
+  if(verifiedTokens.size>=32)verifiedTokens.delete(verifiedTokens.keys().next().value);
+  verifiedTokens.set(token,{until,jwks:jwksCache});
+}
 function getAccessToken(request){
   // Access commonly forwards this header. Some browser flows also supply
   // the same signed token through its official cookie.
@@ -70,15 +79,25 @@ export async function diagnoseAdminAuth(request,env,fetchImpl=fetch,now=Date.now
     if(!Array.isArray(jwks?.keys)||jwks.keys.length>20)
       return "jwks-invalid";
     jwksCache={domain:env.CF_ACCESS_TEAM_DOMAIN,keys:jwks.keys,until:now+300000};
+    importedKeys=new Map();
+    verifiedTokens.clear();
   }
   const jwk=jwksCache.keys.find(k=>k.kid===header.kid&&k.kty==="RSA"&&k.alg==="RS256");
   if(!jwk)return "jwks-key-not-found";
+  const cached=verifiedTokens.get(jwt);
+  if(cached?.jwks===jwksCache&&cached.until>now)return "ok";
   try{
-    const key=await crypto.subtle.importKey("jwk",jwk,{
-      name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"
-    },false,["verify"]);
+    let key=importedKeys.get(jwk.kid);
+    if(!key){
+      key=await crypto.subtle.importKey("jwk",jwk,{
+        name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"
+      },false,["verify"]);
+      if(jwksCache.keys.includes(jwk))importedKeys.set(jwk.kid,key);
+    }
     const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,bytes(parts[2]),
       new TextEncoder().encode(parts[0]+"."+parts[1]));
+    if(valid&&jwksCache.keys.includes(jwk))
+      rememberVerified(jwt,Math.min(jwksCache.until,claims.exp*1000,now+60000));
     return valid?"ok":"jwt-signature-invalid";
   }catch{return "jwt-verification-error";}
 }

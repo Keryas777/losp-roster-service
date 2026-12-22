@@ -1209,3 +1209,23 @@ test("committed DD detail receipt replays room discovery without another Scopely
       call.url==="https://api.marvelstrikeforce.com"+room).length,1);
   }
 });
+
+test("large differential responses yield to the next tick without losing the queue",async()=>{
+  const f=fixture({api:()=>Response.json({data:{payload:"x".repeat(1100000)}})});
+  await f.seed();
+  for(let i=0;i<3;i++){
+    await f.env.CAPTAIN_BUCKET.put(RUN+"receipts/large-"+i+".json",JSON.stringify({
+      version:1,path:"/game/v1/characters/LARGE_"+i,status:200,
+      objectKey:RUN+"objects/"+"a".repeat(64)+".json",sha256:"b".repeat(64)
+    }));
+  }
+  let checks=0;
+  for(let i=0;i<35;i++){
+    const tick=await runGameDifferentialTick(f.env,f.provider,NOW+i*60000);
+    if(tick.calls){assert.equal(tick.calls,1);checks++;}
+    if(["completed","partial"].includes(tick.status))break;
+  }
+  assert.ok(checks>=3,"all large responses are eventually processed");
+  const state=JSON.parse(f.store.get(GAME_ARCHIVE_ROOT+"diff/state.json"));
+  assert.ok(["completed","partial"].includes(state.status));
+});
