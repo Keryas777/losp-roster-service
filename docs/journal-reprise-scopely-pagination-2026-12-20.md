@@ -10,9 +10,9 @@
 - Chromium et WebKit réussis sur GitHub Actions. Suite globale 1 198/1 203, cinq échecs historiques dans les tests DD9 et de budget partagé.
 - Tests ciblés locaux réussis. Le Worker simulé récupère 1 424 lignes en 15 appels avec un fournisseur limitant les pages à 100. Les tests de fusion couvrent également 400, 2 000, 5 000 et 10 000 lignes.
 
-## Qualification privée en attente
+## Qualification privée
 
-L’accès Cloudflare demande un code de connexion. Le formulaire de connexion est prêt dans le navigateur. Après authentification, consulter l’inventaire autorisé, vérifier le total annoncé, le nombre de lignes, les identifiants distincts, la durée et les appels réels. Rechercher les monnaies dans les réponses originales et qualifier les exports. Aucun solde ni jeton ne doit être publié.
+La consultation d’archives privées est disponible après authentification Cloudflare Access. Une qualification réelle est consignée ci-dessous. Aucun solde ni jeton personnel ne doit être publié.
 
 Lien privé [Explorateur Scopely](https://losp-roster-service.deliriousfan7.workers.dev/admin/scopely-explorer).
 
@@ -29,3 +29,11 @@ Lien privé [Explorateur Scopely](https://losp-roster-service.deliriousfan7.work
 Une limitation fournisseur reçue après une première page pouvait être suivie d’une nouvelle requête immédiate. Le Worker transmet maintenant le statut et Retry-After dans les réponses partielles. Le navigateur conserve les pages reçues, attend selon l’indication du fournisseur et reprend à la première page manquante. Les erreurs non temporaires interrompent la route en conservant ses données partielles. Les protections OAuth restent inchangées.
 
 Qualification locale avec `node --test tests/scopely-pagination.test.mjs tests/admin-scopely-explorer.test.mjs` — 41 tests réussis, dont interruption HTTP 429 au milieu d’un lot et reprise sans perte de pages. Aucun nouveau solde ni jeton personnel enregistré. Le maximum réel accepté par Scopely reste à mesurer sur une session autorisée.
+
+## Publication et contrôle du 23 décembre 2026
+
+- PR [320](https://github.com/Keryas777/losp-roster-service/pull/320) fusionnée, commit 5845345825d2a5436a083a9091c8da8bbca3d295. Tête testée 72341eb0f1e43c5833f639b1c349c73239b72c0f.
+- [Déploiement contrôlé 71](https://github.com/Keryas777/losp-roster-service/actions/runs/51328604152) réussi. Version ce14e1ab-f7ac-4a27-b485-f17c8d6a600c active à 100 %, 33 bindings et quatre crons vérifiés.
+- [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/51328204074) réussis. [Tests Worker](https://github.com/Keryas777/losp-roster-service/actions/runs/51328204000) réussis. Suite globale 1 258/1 263, cinq échecs historiques inchangés.
+- Après publication, consultation privée d’une archive R2 complète et recherche numérique sur toutes les données chargées réussies, sans appel Scopely. Les références distinctes et les lignes restent comptées séparément. Les données individuelles restent privées.
+- Cette vérification ne mesure pas le plafond actuel de Scopely ni un solde personnel. Pour une qualification en direct, utiliser une session OAuth autorisée et comparer les métadonnées fournisseur au total reçu.
