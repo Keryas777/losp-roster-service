@@ -37,3 +37,13 @@ Qualification locale avec `node --test tests/scopely-pagination.test.mjs tests/a
 - [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/51328204074) réussis. [Tests Worker](https://github.com/Keryas777/losp-roster-service/actions/runs/51328204000) réussis. Suite globale 1 258/1 263, cinq échecs historiques inchangés.
 - Après publication, consultation privée d’une archive R2 complète et recherche numérique sur toutes les données chargées réussies, sans appel Scopely. Les références distinctes et les lignes restent comptées séparément. Les données individuelles restent privées.
 - Cette vérification ne mesure pas le plafond actuel de Scopely ni un solde personnel. Pour une qualification en direct, utiliser une session OAuth autorisée et comparer les métadonnées fournisseur au total reçu.
+
+## Qualification directe et publication finale du 23 décembre 2026
+
+Une session disposant déjà du consentement explorateur a permis une collecte réelle de l’inventaire sans filtre. Le total annoncé a correspondu aux lignes reçues en une page. La recherche d’un intervalle historique d’or a parcouru les données chargées sans correspondance. Aucun solde ni identifiant personnel n’est conservé dans ce journal. Le plafond maximal du fournisseur et le solde courant restent inconnus.
+
+La qualification a révélé un avertissement contradictoire affiché après confirmation de la complétude. La PR [322](https://github.com/Keryas777/losp-roster-service/pull/322) le corrige et ajoute un test navigateur. Commit fusionné 1fafb55dcae33e491ce73eebbe62ff51a360f0b7.
+
+- [Déploiement contrôlé 72](https://github.com/Keryas777/losp-roster-service/actions/runs/51330970947) réussi.
+- Version Cloudflare 71fc040a-0d17-45f6-bd2b-23a2c9ee50ee active à 100 %, 33 bindings et quatre crons vérifiés.
+- [Chromium et WebKit](https://github.com/Keryas777/losp-roster-service/actions/runs/51330469504) réussis. Suite globale 1 258/1 263, cinq échecs historiques DD9 et budget partagé inchangés.
