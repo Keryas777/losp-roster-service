@@ -54,7 +54,7 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
     }
     return function resolveSubject(subject) {
         const alias=aliasIndex.get(combatNameKey(subject.name));
-        if(alias)return {type:'team',name:alias.name,traitId:alias.traitId,characters:alias.characters,all:subject.all===true};
+        if(alias)return {type:'team',name:alias.name,traitId:alias.traitId,characters:alias.characters,all:subject.type==='team'||subject.all===true};
         if (subject.type === 'any') return { type: 'any' };
         if (subject.type === 'team' || subject.type === 'trait') {
             const traitId = findTrait(subject.name);
