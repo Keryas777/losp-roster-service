@@ -1,4 +1,5 @@
 // Same-origin, session-bound routes for on-demand Maddoxx planner data.
+import {handlePlannerBalances} from "./event-planner-balances.js";
 import { getPersonalEventGrant } from "./personal-event-progress.js";
 import {eventPlannerAccessStatus,eventPlannerAccessResponse} from "./event-planner-auth.js";
 import {safeOAuthObservation,readOAuthObservationCookie,clearOAuthObservationCookie} from "./oauth-identity-observation.js";
@@ -56,11 +57,11 @@ function inventoryCoverage(data,itemType){
 export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date.now()){
   const access=await eventPlannerAccessStatus(request,env,fetchImpl);
   if(access!=="allowed")return eventPlannerAccessResponse(access);
-  if(request.method!=="GET")return json({error:"method-not-allowed"},405);
   const url=new URL(request.url);
-  if(url.origin!==ORIGIN||(request.headers.get("Origin")&&request.headers.get("Origin")!==ORIGIN))return json({error:"forbidden"},403);
   const resource=url.searchParams.get("resource");
-  const allowed=resource==="status"?new Set(["resource"]):resource==="events"?new Set(["resource","lang","refresh"]):
+  if(request.method!=="GET"&&!(request.method==="PUT"&&resource==="balances"))return json({error:"method-not-allowed"},405);
+  if(url.origin!==ORIGIN||(request.headers.get("Origin")&&request.headers.get("Origin")!==ORIGIN))return json({error:"forbidden"},403);
+  const allowed=resource==="balances"?new Set(["resource"]):resource==="status"?new Set(["resource"]):resource==="events"?new Set(["resource","lang","refresh"]):
     resource==="detail"?new Set(["resource","lang","eventId","refresh"]):resource==="roster"?new Set(["resource","lang","refresh"]):
     resource==="diagnostics"?new Set(["resource"]):
     resource==="inventory"?new Set(["resource","itemType","lang","refresh"]):
@@ -70,6 +71,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
   if(resource==="character-names")return readPlannerEnglishCharacterNames(env.CAPTAIN_BUCKET,now);
   const grant=await getPersonalEventGrant(request,env,null);
   if(grant.error)return json({status:"disconnected",reason:grant.error},grant.status);
+  if(resource==="balances")return handlePlannerBalances(request,env,grant,now);
   if(resource==="item-references"){
     let ids;
     try{const raw=url.searchParams.get("ids");if(!raw||raw.length>1500)throw Error();ids=JSON.parse(raw);}

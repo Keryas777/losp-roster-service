@@ -1,6 +1,7 @@
 // Classement d'une ligne d'objectif d'événement à jalons (texte anglais de l'API) : règles déterministes, aucune donnée
 // joueur. Le sujet d'un combat reste un nom : sa résolution (personnage ou trait) se fait avec le catalogue (subjects.js).
 import DATA from './resources.js';
+import {parseCombatDescription} from './combat-language.js';
 
 // Apostrophes et espaces unifiés : les textes du jeu mélangent ’ et '
 const normalize = (value = '') => String(value).replace(/<[^>]*>/g, '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
@@ -66,13 +67,21 @@ function parseFight(rest) {
     // Les objectifs Maddoxx peuvent employer Battle, a Battle ou Battles au pluriel.
     const body = rest.replace(/^(?:a\s+)?Battles?\s+/i, '');
     const withMatch = body.match(/^(?<pre>.*?)\bwith\s+(?<subject>.+)$/i);
-    const pre = (withMatch ? withMatch.groups.pre : body).trim().replace(/^in\s+/i, '').replace(/^1\s+/, '').replace(/\s*Battle$/i, '').trim();
+    const pre = (withMatch ? withMatch.groups.pre : body).trim().replace(/^in\s+/i, '').replace(/^1\s+/, '').replace(/\s*Battle$/i, '').replace(/^Alliance War$/i,'War').trim();
     const modes = pre ? parseModes(pre) : [];
     if (!modes) return unknown('unknownMode');
     const mode = modes.length === 0 ? 'any' : modes.length === 1 ? modes[0] : 'multi';
     if (!withMatch) return modes.length ? { kind: 'mode', mode, modes } : unknown('unknownForm');
-    const [subjectText, requirementText = ''] = withMatch.groups.subject.split(/\s+at\s+(?=\d|GT|Gear Tier|Level)/i);
-    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText) };
+    let subjectBody=withMatch.groups.subject;
+    const role=subjectBody.match(/\s+on\s+(?:offen[cs]e|attack|defen[cs]e)(?:\s+or\s+(?:offen[cs]e|attack|defen[cs]e))?\s*$/i);
+    let combatRole=null;
+    if(role){
+        const attack=/offen[cs]e|attack/i.test(role[0]),defense=/defen[cs]e/i.test(role[0]);
+        combatRole=attack&&defense?'either':attack?'attack':'defense';
+        subjectBody=subjectBody.slice(0,role.index);
+    }
+    const [subjectText, requirementText = ''] = subjectBody.split(/\s+at\s+(?=\d|GT|Gear Tier|Level)/i);
+    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText),...(combatRole?{combatRole}:{}) };
 }
 
 function parseUpgrade(text) {
@@ -96,6 +105,15 @@ function parseUpgrade(text) {
 export function classifyObjective(description) {
     const text = normalize(description);
     if (!text) return unknown('noText');
+    if(/^(?:Dépenser|Dépensez)\b/i.test(text)){
+        const resource=resourceForText(text,'fr');
+        if(resource)return {kind:RESOURCES[resource].nature==='energy'?'spendEnergy':'spend',resource};
+    }
+    if(/^Récoltez une offre gratuite[.!]?$/i.test(text))return {kind:'free'};
+    if(/^(?:Obtenir|Obtenez|Récupérer)\b/i.test(text))return {kind:'earn'};
+    if(/^Se connecter(?: quotidiennement)?[.!]?$/i.test(text))return {kind:"login"};
+    const combat=parseCombatDescription(text);
+    if(combat)return combat;
     if (/^(?:daily )?log ?in\b/i.test(text) || /^Login for \d+ Days?$/i.test(text)) return { kind: 'login' };
     if (/^Claim a free offer\.?$/i.test(text)) return { kind: 'free' };
     if (/\bBattle Pass(?:es)?\b/i.test(text)) return { kind: 'external', reasonCode: 'battlePass' };

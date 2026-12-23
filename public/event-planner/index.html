@@ -26,8 +26,8 @@
       <button type="button" class="ev-stat ev-stat--current" role="tab" id="tab-todo" aria-controls="panel-todo" aria-selected="true" data-tab="todo"><strong>✓</strong><span>À faire</span></button>
       <button type="button" class="ev-stat ev-stat--solo" role="tab" id="tab-events" aria-controls="panel-events" aria-selected="false" data-tab="events" tabindex="-1"><strong>◉</strong><span>Événements</span></button>
       <button type="button" class="ev-stat ev-stat--plan" role="tab" id="tab-rewards" aria-controls="panel-rewards" aria-selected="false" data-tab="rewards" tabindex="-1"><strong>✦</strong><span>Récompenses</span></button>
+      <button type="button" class="ev-stat ev-stat--stock" role="tab" id="tab-stock" aria-controls="panel-stock" aria-selected="false" data-tab="stock" tabindex="-1"><strong>◈</strong><span>Inventaire</span></button>
     </nav>
-    <div class="planner-inventory-tile"><button type="button" class="button button-secondary" id="open-inventory" aria-controls="panel-stock" aria-expanded="false">◈ Mon inventaire</button></div>
     <section id="panel-todo" class="tab-panel" role="tabpanel" aria-labelledby="tab-todo">
       <div class="section-heading"><h2>À faire</h2><button type="button" class="button button-secondary" id="refresh-todo">Actualiser</button></div>
       <div id="todo-view" aria-live="polite"></div>
@@ -59,8 +59,9 @@
     </section>
 
 
-    <section id="panel-stock" class="tab-panel" aria-label="Mon inventaire" hidden>
-      <div class="section-heading"><h2>Mon inventaire</h2><button type="button" class="button button-secondary" id="close-inventory">Fermer</button></div>
+    <section id="panel-stock" class="tab-panel" role="tabpanel" aria-labelledby="tab-stock" hidden>
+      <div class="section-heading"><h2>Mon inventaire</h2></div>
+      <section class="stock-section personal-balances" aria-label="Soldes personnels"><h3>Soldes personnels</h3><div id="personal-balances" aria-live="polite"></div></section>
       <section class="stock-section stock-section--synced">
         <div class="section-heading"><div><h3>Ressources MSF</h3><p id="inventory-sync-status" class="muted">Chargement…</p></div><button type="button" class="button button-secondary" id="refresh-inventory">Réafficher l’inventaire</button></div>
         <h4>Ressources utiles à la planification</h4><div id="inventory-priority" aria-live="polite"></div>

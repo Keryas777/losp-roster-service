@@ -43,6 +43,7 @@ on:
       - "tests/event-planner/**"
       - "tests/admin-scopely-explorer.test.mjs"
       - "tests/event-planner-api.test.mjs"
+      - "tests/event-planner-balances.test.mjs"
       - "tests/event-planner-character-names.test.mjs"
       - "tests/event-planner-upgrade-costs.test.mjs"
       - "tests/event-planner-roster.test.mjs"
@@ -72,6 +73,7 @@ jobs:
           node --test tests/event-planner/*.test.js
           tests/event-calendar-unification.test.mjs
           tests/event-planner-api.test.mjs
+          tests/event-planner-balances.test.mjs
           tests/event-planner-upgrade-costs.test.mjs
           tests/event-planner-character-names.test.mjs
           tests/event-planner-roster.test.mjs

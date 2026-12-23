@@ -1,0 +1,86 @@
+[
+  {
+    "id": "Vision",
+    "nameEn": "Vision",
+    "nameFr": "Vision",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Vision_a7b895ab.png",
+    "player_Character": true
+  },
+  {
+    "id": "HawkeyeRobot",
+    "nameEn": "Hawkeye (Robot)",
+    "nameFr": "Hawkeye (Robot)",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_HawkeyeRobot_043b125a.png",
+    "player_Character": true
+  },
+  {
+    "id": "Daredevil",
+    "nameEn": "Daredevil",
+    "nameFr": "Daredevil",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Daredevil_7e951c75.png",
+    "player_Character": true
+  },
+  {
+    "id": "Eclipse",
+    "nameEn": "Eclipse",
+    "nameFr": "Éclipse",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Eclipse_4eec43b9.png",
+    "player_Character": true
+  },
+  {
+    "id": "JessicaJones",
+    "nameEn": "JessicaJones",
+    "nameFr": "Jessica Jones",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_JessicaJones_21457e3d.png",
+    "player_Character": true
+  },
+  {
+    "id": "NightThrasher",
+    "nameEn": "NightThrasher",
+    "nameFr": "Casse-cou de nuit",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_NightThrasher_1b1d9ebf.png",
+    "player_Character": true
+  },
+  {
+    "id": "Speedball",
+    "nameEn": "Speedball",
+    "nameFr": "Speedball",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Speedball_be6ed422.png",
+    "player_Character": true
+  },
+  {
+    "id": "Executioner",
+    "nameEn": "Executioner",
+    "nameFr": "Exécuteur",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Executioner_7a80e191.png",
+    "player_Character": true
+  },
+  {
+    "id": "HighEvolutionary",
+    "nameEn": "HighEvolutionary",
+    "nameFr": "Grand Évolutionniste",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_HighEvolutionary_633185b9.png",
+    "player_Character": true
+  },
+  {
+    "id": "Malekith",
+    "nameEn": "Malekith",
+    "nameFr": "Malekith",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Malekith_6cbf0521.png",
+    "player_Character": true
+  },
+  {
+    "id": "Sylvie",
+    "nameEn": "Sylvie",
+    "nameFr": "Sylvie",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Sylvie_fc6b92c7.png",
+    "player_Character": true
+  },
+  {
+    "id": "Thanos",
+    "nameEn": "Thanos",
+    "nameFr": "Thanos",
+    "portraitUrl": "https://assets.marvelstrikeforce.com/imgs/Portrait_Thanos_5bace9a0.png",
+    "player_Character": true
+  }
+]

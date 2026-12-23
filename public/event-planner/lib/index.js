@@ -21,3 +21,5 @@ export const HYPOTHESES = {
     absentItemZero: 'absent-item-zero',
     ionNameLink: 'ion-name-link'
 };
+
+export {teamAliases,parseCombatDescription,combatNameKey} from './combat-language.js';

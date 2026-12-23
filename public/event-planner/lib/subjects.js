@@ -1,5 +1,6 @@
 // Résolution du sujet d'un combat avec le catalogue : nom anglais d'un personnage, ou trait (id compact des kits).
 import { cleanText } from './classify.js';
+import {combatNameKey} from './combat-language.js';
 
 const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
 
@@ -18,7 +19,7 @@ function traitCandidates(name) {
  * resolveSubject(subject) → { type: 'any' } | { type: 'character', id } | { type: 'trait', traitId, team }
  *                         | { type: 'unknown', reasonCode: 'ambiguousName' | 'unknownName' }
  */
-export function createSubjectResolver({ characters = [], traitIds = [], traits = [] }) {
+export function createSubjectResolver({ characters = [], traitIds = [], traits = [], aliases = [] }) {
     const byName = new Map();
     characters.forEach((character) => {
         const key = cleanText(character.nameEn).toLowerCase();
@@ -39,12 +40,31 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
     }
     const findTrait = (name) => traitCandidates(name).map((key) => traitByCompact.get(key)).find(Boolean) || null;
 
+    const aliasIndex=new Map();
+    for(const alias of aliases){
+      const key=combatNameKey(alias.name);
+      if(!aliasIndex.has(key))aliasIndex.set(key,alias);
+      else if(aliasIndex.get(key)?.traitId!==alias.traitId)aliasIndex.set(key,null);
+    }
+    const normalizedNames=new Map();
+    for(const c of characters)for(const name of [c.nameEn,c.nameFr,c.name]){
+      if(!name)continue;const key=combatNameKey(name);
+      if(!normalizedNames.has(key))normalizedNames.set(key,new Set());
+      normalizedNames.get(key).add(c.id);
+    }
     return function resolveSubject(subject) {
+        const alias=aliasIndex.get(combatNameKey(subject.name));
+        if(alias)return {type:'team',name:alias.name,traitId:alias.traitId,characters:alias.characters,all:subject.type==='team'||subject.all===true};
         if (subject.type === 'any') return { type: 'any' };
         if (subject.type === 'team' || subject.type === 'trait') {
             const traitId = findTrait(subject.name);
+            const team=aliases.find(a=>a.traitId===traitId);
+            if(team&&subject.type==='team')return {type:'team',name:team.name,traitId,characters:team.characters,all:true};
             return traitId ? { type: 'trait', traitId, team: subject.type === 'team' } : { type: 'unknown', reasonCode: 'unknownTrait' };
         }
+        const localized=normalizedNames.get(combatNameKey(subject.name));
+        if(localized?.size===1)return {type:'character',id:[...localized][0]};
+        if(localized?.size>1)return {type:'unknown',reasonCode:'ambiguousName'};
         const ids = byName.get(cleanText(subject.name).toLowerCase()) || [];
         if (ids.length > 1) return { type: 'unknown', reasonCode: 'ambiguousName' };
         if (ids.length === 1) return { type: 'character', id: ids[0] };
@@ -55,6 +75,8 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
             if(matches.every(match=>match.length===1))return {type:'characters',ids:[...new Set(matches.flat())]};
         }
         const traitId = findTrait(subject.name);
+        const team=aliases.find(a=>a.traitId===traitId);
+        if(team)return {type:'team',name:team.name,traitId,characters:team.characters,all:subject.all===true};
         return traitId ? { type: 'trait', traitId, team: false } : { type: 'unknown', reasonCode: 'unknownName' };
     };
 }
