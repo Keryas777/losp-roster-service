@@ -657,7 +657,8 @@ function renderEndpointMeta(route,data){
       if(source.originalAvailable===false)node("p","La vue originale est indisponible pour cette source.",details,"unavailable");}
   }
   if(data.refreshPolicy)node("p",data.refreshPolicy,details,"small-note");
-  if(data.completenessReason)node("p","Complétude non confirmée : "+data.completenessReason,details,"unavailable");
+  if(data.complete!==true&&data.completeness!=="confirmed"&&data.completenessReason)
+    node("p","Complétude non confirmée : "+data.completenessReason,details,"unavailable");
   const stored=state.results.get(route.id);if(stored)renderGlobal();
 }
 async function runRoutes(routes,source,continueArchive=false){
