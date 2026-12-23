@@ -23,3 +23,9 @@ Lien privé [Explorateur Scopely](https://losp-roster-service.deliriousfan7.work
 `BROWSER=chromium node tests/admin-scopely-explorer.browser.spec.mjs`
 
 `BROWSER=webkit node tests/admin-scopely-explorer.browser.spec.mjs`
+
+## Correctif du 23 décembre 2026
+
+Une limitation fournisseur reçue après une première page pouvait être suivie d’une nouvelle requête immédiate. Le Worker transmet maintenant le statut et Retry-After dans les réponses partielles. Le navigateur conserve les pages reçues, attend selon l’indication du fournisseur et reprend à la première page manquante. Les erreurs non temporaires interrompent la route en conservant ses données partielles. Les protections OAuth restent inchangées.
+
+Qualification locale avec `node --test tests/scopely-pagination.test.mjs tests/admin-scopely-explorer.test.mjs` — 41 tests réussis, dont interruption HTTP 429 au milieu d’un lot et reprise sans perte de pages. Aucun nouveau solde ni jeton personnel enregistré. Le maximum réel accepté par Scopely reste à mesurer sur une session autorisée.

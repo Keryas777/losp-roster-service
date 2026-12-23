@@ -744,6 +744,20 @@ async function runRoutes(routes,source,continueArchive=false){
         const total=source==="cache"?(merged.sources||[]).find(s=>s.totalAnnounced!=null)?.totalAnnounced:merged.totalAnnounced;
         if(status)node("p",`${route.label} : ${(received??0).toLocaleString("fr-FR")}${total!=null?" / "+total.toLocaleString("fr-FR"):""} lignes${total>0?" — "+Math.min(100,Math.floor(100*received/total))+" %":""} · ${merged.complete?"complet":merged.nextPage||(merged.sources||[]).some(s=>s.nextArchivePage)?"collecte en cours":"complétude non confirmée"}`,status,"collection-progress");
         if(route.id==="personal-inventory")renderResources();
+        // A Worker can return useful pages followed by an upstream failure.
+        // Keep those pages and honor the provider's retry instruction before
+        // requesting the first missing page.
+        if(source==="live"&&data.status==="partial"&&merged.nextPage&&data.reason){
+          startPage=merged.nextPage;
+          if(["rate-limited","provider-timeout","provider-unavailable","response-too-large"].includes(data.reason)||
+            data.reason==="invalid-provider-json"&&data.providerHttpStatus===472){
+            throw Object.assign(Error(data.reason),{status:data.providerHttpStatus||502,
+              body:{reason:data.reason,httpStatus:data.providerHttpStatus,
+                retryAfterSeconds:data.retryAfterSeconds}});
+          }
+          if(status)node("p","Collecte partielle : "+data.reason,status,"unavailable");
+          break;
+        }
         if(source==="live"&&!$("#single-page").checked&&merged.nextPage){
           startPage=merged.nextPage;continue;
         }
