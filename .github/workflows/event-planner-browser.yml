@@ -7,6 +7,7 @@ on:
       - "public/msf-universal-reference.js"
       - "tests/event-planner/**"
       - "tests/event-planner.browser.spec.mjs"
+      - "tests/fixtures/maddoxx-v31-*"
       - "tests/admin-scopely-explorer.browser.spec.mjs"
       - "tests/event-reference.browser.spec.mjs"
       - "public/admin-scopely-explorer.*"
@@ -52,6 +53,8 @@ jobs:
         if: always()
         with:
           name: maddoxx-personal-mobile-${{ matrix.browser }}
-          path: artifacts/planner-tabs/*
+          path: |
+            artifacts/planner-tabs/*
+            artifacts/planner-v31/*
           if-no-files-found: warn
           retention-days: 14
