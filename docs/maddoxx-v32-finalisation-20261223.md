@@ -149,3 +149,42 @@ a réussi sous Chromium et WebKit aux largeurs 320, 375, 390 et 430 px sur le
 commit `bc5e7c5cbbf9ada0816279cf53822aa58c5d20a9`. Les captures V3.2 sont
 désormais incluses dans les artefacts du workflow suivant. Une émulation WebKit
 ne remplace pas la validation physique iPhone.
+
+## Dernier contrôle de production
+
+Une publication extérieure à cette mission a remplacé V408 par V410 à 100 %.
+Le déploiement `2aae3e7c-2508-4ca5-aefe-6f7f1cf89ba3` utilise
+`71fc040a-0d17-45f6-bd2b-23a2c9ee50ee`, annoté
+`git:1fafb55dcae33e491ce73eebbe62ff51a360f0b7` (fusion de la PR 322,
+relative à l’Explorateur Scopely). Les PR 320 à 323 sont distinctes du candidat
+Maddoxx. Les différences entre les commits de production V408 et V410 concernent
+l’Explorateur et ses tests et documents. Le contrôle compte 33 bindings et 4 crons.
+Aucune publication n’a été déclenchée par cette mission. Ne pas revenir à V408
+sans décision du propriétaire.
+
+Aucune observation de la route `/admin/events-planner` sur V410 n’a été
+retournée par la requête de télémétrie sur 24 h. Les chiffres V408 ci-dessus
+correspondent à quatre observations, sans preuve d’authentification. Aucun
+profilage de fonction ni mesure authentifiée V3.2 sur Cloudflare n’est disponible.
+
+## Comparaison locale complémentaire
+
+Trois exécutions par version, médiane des durées totales en millisecondes.
+Le scénario séquentiel utilise les deux événements de la fixture, sans roster
+personnel ni trafic réseau. Il ne représente pas une charge simultanée.
+
+| Utilisateurs simulés | Parent durée / CPU | Candidat durée / CPU |
+| --- | ---: | ---: |
+| 50 | 75,1 / 145,1 | 57,4 / 90,5 |
+| 100 | 114,0 / 141,9 | 116,4 / 147,9 |
+| 300 | 357,7 / 381,4 | 277,0 / 296,1 |
+| 500 | 565,9 / 760,9 | 483,3 / 613,8 |
+| 1 000 | 1 046,0 / 1 315,6 | 957,8 / 1 209,7 |
+
+Ces valeurs sont sensibles à la machine et ne permettent pas de conclure à une
+réduction du CPU Cloudflare. Aucun appel réseau, R2 ou Scopely dans ce banc.
+
+Le [dernier workflow navigateur](https://github.com/Keryas777/losp-roster-service/actions/runs/51333801792)
+a réussi et conserve les captures V3.2. Le workflow général a reproduit cinq
+échecs historiques de collecte différentielle. Les suites ciblées et les
+contrôles de collecte ont réussi.
