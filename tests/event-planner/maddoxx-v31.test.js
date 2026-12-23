@@ -88,6 +88,12 @@ test("French archive forms, daily login, modes and requirements are interpreted"
   assert.equal(a.mode,"blitz");assert.equal(a.requirements.gearTier,21);
   assert.equal(classifyObjective("Jouer un combat avec Vision à 7 étoiles jaunes").requirements.yellowStars,7);
   assert.equal(classifyObjective("Dépensez des noyaux d’énergie").resource,"CORE");
+  const map=analyze(event("map",[["Terminer une carte d’arène dimensionnelle",3,0,1]]));
+  assert.equal(map.actions[0].mode,"dimensionArena");assert.equal(map.actions[0].status,"unknown");
+  const mapEvent=event("map",[["Terminer une carte d’arène dimensionnelle",3,0,1]]);
+  const available=analyzeMilestoneEvent({eventEn:mapEvent,eventFr:mapEvent,characters,roster,teamAliases:aliases,
+    now:1900000000,combatAvailability:{dimensionArena:{complete:2}}});
+  assert.equal(available.actions[0].doablePoints,2);
 });
 test("deadlines use exact seconds and French singular and plural",()=>{
   assert.equal(durationLabel(360),"6 min");

@@ -371,8 +371,14 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             if(!Number.isSafeInteger(available)||available<0)unmet={code:'combatAvailabilityUnknown'};
             else if(available===0)unmet={code:'combatUnavailable'};
         }
+        if(!unmet&&parsed.requiresAvailability){
+            const available=combatAvailability?.[parsed.mode]?.complete;
+            if(!Number.isSafeInteger(available)||available<0)unmet={code:'combatAvailabilityUnknown'};
+            else if(available===0)unmet={code:'combatUnavailable'};
+        }
         const status = remaining === 0 ? 'done' : remaining === null || ['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code) || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
-        const availableCombats=parsed.combatRole?combatAvailability?.[parsed.mode]?.[parsed.combatRole]:null;
+        const availableCombats=parsed.combatRole?combatAvailability?.[parsed.mode]?.[parsed.combatRole]:
+            parsed.requiresAvailability?combatAvailability?.[parsed.mode]?.complete:null;
         const doablePoints = status !== 'doable' ? 0
             : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction)
             : Number.isSafeInteger(availableCombats)?Math.min(remaining,availableCombats*pointsPerAction):remaining;
