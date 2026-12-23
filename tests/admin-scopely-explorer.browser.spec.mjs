@@ -89,7 +89,8 @@ const server=createServer(async(req,res)=>{
     return send(200,"application/json",JSON.stringify({status:"ok",source:"live-provider",endpoint:body.endpoint,
       category:"Inventaire et ressources",route:"/player/v1/inventory",params:body.params,httpStatus:200,
       retrievedAt:new Date().toISOString(),rowCount:pages.reduce((n,p)=>n+p.payload.data.length,0),
-      pageCount:pages.length,totalAnnounced:total,complete,completenessReason:complete?null:"batch-limit-reached",
+      pageCount:pages.length,totalAnnounced:total,complete,completeness:complete?"confirmed":"unconfirmed",
+      completenessReason:complete?"announced-total-confirmed":"batch-limit-reached",
       ...(complete?{}:{nextPage:last+1}),bytes:140,pages,normalized:null}));
 
   }
@@ -235,6 +236,7 @@ try{
   await largePage.locator('.route-check[data-endpoint="personal-inventory"]').check();
   await largePage.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
   await largePage.waitForFunction(()=>document.querySelector("#resource-status")?.textContent.includes("1 405 lignes")||document.querySelector("#resource-status")?.textContent.includes("1405 lignes"),null,{timeout:30000});
+  assert.doesNotMatch(await largePage.locator("#endpoint-status-personal-inventory").textContent(),/Complétude non confirmée/);
   assert.equal(await largePage.locator("#resource-table .resource-entry").count(),100);
   assert.ok(await largePage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
   await largePage.locator("#resource-next").click();
