@@ -109,7 +109,8 @@ function tierRewards(tier) {
     return items.map((reward) => {
         const item = reward.item || reward;
         return { id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
-            quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium) };
+            quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium),
+            choice:!Array.isArray(tier?.rewards?.allOf)&&Array.isArray(tier?.rewards?.anyOf) };
     });
 }
 
@@ -461,7 +462,11 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         index, points: Number(method.points) || 0,
         label: cleanText(correspondingRow(methods,frScoring.methods||[],index)?.description || method.description),
         labelEn: cleanText(method.description),
-        parsed: classifyObjective(method.description)
+        parsed: (() => {
+            const primary=classifyObjective(method.description);
+            const translated=correspondingRow(methods,frScoring.methods||[],index)?.description;
+            return primary.kind==='unknown'&&translated?classifyObjective(translated):primary;
+        })()
     }));
     uncapped.filter((method) => method.parsed.kind === 'unknown')
         .forEach((method) => unparsed.push({ source: 'uncapped', index: method.index, label: method.label, labelEn: method.labelEn, reason: method.parsed.reasonCode }));
@@ -562,7 +567,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         .map(({ index, parsed, points:pointsPerAction }) => ({ index, ...parsed, pointsPerAction }));
     // Hors roster : achats, orbes, battle pass, gains, sous-événements, et formes liées au roster sans plafond (rares)
     const offRoster = uncapped.filter((method) => !['unknown', 'upgrade', 'spend', 'spendEnergy'].includes(method.parsed.kind))
-        .map(({ label, points: methodPoints }) => ({ label, points: methodPoints }));
+        .map(({ index, label, points: methodPoints }) => ({ index, label, points: methodPoints }));
 
     const result = {
         supported: true,
@@ -584,6 +589,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         strategyLevers,
         strategyCandidateOverflow: 0,
         uncappedResources,
+        uncappedSources:uncapped.map(({index,label,points,parsed})=>({index,label,points,kind:parsed.kind})),
         upgradeSources,
         offRoster,
         unparsed,

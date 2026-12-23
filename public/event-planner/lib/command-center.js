@@ -123,6 +123,7 @@ export function commandCenterTiersFromDetail(detail) {
       return id ? { id, characterId: typeof item.characterId === "string" ? item.characterId : null,
         name: typeof item.name === "string" ? item.name : null,
         icon: typeof item.icon === "string" ? item.icon : null,
+        premium:Boolean(row?.isPremium||item.isPremium),
         quantity: finiteNonNegative(row?.quantity) ? row.quantity : null } : null;
     }).filter(Boolean) ?? null,
   }]));
@@ -285,7 +286,7 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},occ
     .map(([id,tier])=>({tier:Number(id)+offset,goal:tier.goal,
       rewards:(splitCommandCenterRewards(tier).items||[]).filter(item=>!item.id.startsWith("EVTA_META_"))}))
     .filter(tier=>Number.isFinite(tier.tier)).sort((a,b)=>a.tier-b.tier);
-  const actions=[],groups=[],strategyLevers=[],unparsed=[],objectiveRewards=[],recurringProjections=[];
+  const actions=[],groups=[],strategyLevers=[],unparsed=[],objectiveRewards=[],recurringProjections=[],uncappedSources=[];
   for(const {feeder,analysis} of series){
     if(!analysis?.supported||Number(feeder?.startTime)>now||!(Number(feeder?.endTime)>now))continue;
     const raw=feeder.milestone?.scoring?.cappedScorings||[];
@@ -333,7 +334,15 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},occ
         });
       if(unlockedActions.length)strategyLevers.push({...lever,uncappedPoints:0,unlockedActions});
     }
+    for(const source of analysis.uncappedSources||[]){
+      // These points belong to the feeder score, not necessarily the parent phase.
+      uncappedSources.push({...source,seriesId:String(feeder.id)});
+    }
     for(const entry of analysis.unparsed||[]){
+      if(entry.source==="uncapped"){
+        unparsed.push({...entry,seriesId:String(feeder.id),period:"unknown",deadline:objectiveDeadline(feeder)});
+        continue;
+      }
       const line=raw[entry.index],row=rewardRows[entry.index],period=objectivePeriod(feeder,line);
       unparsed.push({...entry,seriesId:String(feeder.id),period:period.kind,periodInfo:period,
         deadline:objectiveDeadline(feeder,line),phasePoints:row?.points??null,
@@ -343,7 +352,7 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},occ
   return {supported:true,event:{id:String(wrapper.id),name:wrapper.name,points,
     progressState:points===null?"unknown":"available",endTime:Number(wrapper.endTime),
     currentTier:finiteNonNegative(parentProgress?.completedTier)?parentProgress.completedTier+offset:null},
-    tiers,actions,groups,strategyLevers,levers:strategyLevers,uncappedResources:[],unparsed,objectiveRewards,recurringProjections};
+    tiers,actions,groups,strategyLevers,levers:strategyLevers,uncappedResources:[],unparsed,objectiveRewards,recurringProjections,uncappedSources};
 }
 
 // List responses commonly contain just one tier. Presence of that tier does

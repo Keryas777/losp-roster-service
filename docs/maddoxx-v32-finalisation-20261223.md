@@ -1,0 +1,149 @@
+# Maddoxx V3.2 — qualification privée du 23 décembre 2026
+
+## État et périmètre
+
+La PR service 319 et la PR MSF 804 restent en brouillon. Le candidat part du commit
+`bda85a26d33b9085fd70c65c2211f24081fcda34`, après le correctif technique
+`36a7dcd45de221a829e22015185820b7843247b8`. Les PR 261 et 739 sont hors périmètre.
+Aucune fusion ni publication Cloudflare n’a été effectuée. Le contrôle initial de
+Cloudflare indique V408 à 100 %, version `5163ef03-ce13-4fd8-a9d4-355665cc0b8f`,
+commit `75b87aaf0f089532a5b5f07ee03ad3aa7a8bd5d1`, 33 bindings et 4 crons.
+
+## Couverture des archives
+
+Treize dernières archives personnelles ont été lues, soit 538 instances de
+postes, 48 identifiants d’événements et 153 lignes distinctes
+(événement, source, index et description). Le même catalogue de référence donne
+128 lignes interprétées sur le parent et 143 sur le candidat. Il reste 10 lignes
+sans interprétation sémantique fiable. Ce décompte ne mesure ni les actions
+réalisables ni tous les comptes existants. 91 instances n’ont pas de scoring
+exploitable dans cette réponse de liste. Les données de détail peuvent différer.
+
+Le script `scripts/audit-maddoxx-archives.mjs` fonctionne hors réseau avec un
+catalogue et des archives JSON explicitement fournis. Le rapport détaillé est
+privé. `analysisVisible` indique la présence d’une action ou d’une ligne non
+interprétée dans le résultat du moteur, sans valider le rendu visuel. Les lignes
+non interprétées restent à examiner dans la fiche. Une faisabilité inconnue
+n’est pas une interprétation inconnue.
+
+La ligne restante du premier corpus est `6b2ae14d673e3566cac9cf72:2`,
+« Combattre avec des personnages Incroyable Avenger ». Dans la liste brute,
+la ligne porte `cap: 1`, `methods: [{description, points: 1}]` et
+`rewardTier: 4`. Elle ne fournit pas d’identifiant de trait. Le nom français
+ne permet pas de choisir sûrement entre les traits Avengers distincts du
+catalogue. Ne pas imposer une correspondance supposée. Un détail anglais
+officiel pourrait lever l’ambiguïté via
+`/player/v1/events/6b2ae14d673e3566cac9cf72?lang=en&objRewards=full`.
+L’occurrence peut avoir expiré. Aucun appel n’a été effectué pour cette vérification.
+
+Les autres lignes non résolues concernent Fatalis à 7 étoiles, un Acolyte de
+Fatalis, Avengers I.A., Héritage de Fatalis, la salle des dangers, un texte de
+fragments d’orbe et trois descriptions absentes. Le rapport privé distingue
+les sujets non résolus, formes non reconnues et textes absents. Aucune règle
+spécifique à un événement n’est ajoutée.
+
+## Récompenses et sources
+
+Sur 124 lignes plafonnées distinctes, 26 portent une structure de récompenses
+dans les archives de liste et 98 n’en portent pas. Une absence dans la liste
+ne prouve pas une absence chez Scopely. Les identifiants et quantités ne sont
+utilisés que lorsqu’ils sont présents. Les points de phase sont séparés des
+objets directs et des récompenses de paliers. Les objets au choix ou premium
+ne sont pas des gains garantis.
+
+La liste utilise `eventInfo=full`. Le chemin existant de détail utilise
+`objRewards=full`, avec son plafond de 12 fiches et trois requêtes simultanées.
+Aucun appel supplémentaire Scopely n’a été effectué. La recherche d’illustrations
+réutilise les archives officielles existantes, dans la limite déjà configurée.
+Une référence peut avoir un nom sans illustration. Le moteur essaie désormais
+la référence archivée dans ce cas. L’icône de
+`DIMENSIONAL_ARENA_ENERGY` reste inconnue dans la réponse d’item vérifiée,
+et ne doit pas être remplacée par une icône supposée. Les détails absents
+restent inconnus. La liste brute contient parfois une icône officielle même
+quand le catalogue d’items local ne possède pas encore la référence.
+
+Les noms, quantités et identifiants des ressources doivent être vérifiés avant
+d’associer une récompense à un objectif. Une récompense de palier partagée ou
+une alternative ne doit pas être attribuée plusieurs fois.
+
+## Périodes et échéances
+
+Le registre d’objectifs conserve l’échéance effective la plus proche et retire
+uniquement l’occurrence terminée. Une date de réinitialisation ne se déduit pas
+du seul libellé hebdomadaire. Une répétition observée n’établit pas à elle seule
+un calendrier futur.
+
+Le script `scripts/audit-maddoxx-recurrence.mjs` compare le snapshot public
+des séries de courte durée. Sur 22 occurrences candidates, 21 paires adjacentes
+de même nom et durée ont été trouvées, dont 8 signatures identiques et 13
+différentes. Les séries parallèles empêchent d’assimiler chaque différence à
+une rotation démontrée. Pour Incursion dimensionnelle, les occurrences
+`6b298fcdef2f52abeb9614f5` et `6b2ae14d673e3566cac9cf78` soutiennent
+une répétition conditionnelle. Pour Briseur de volontés, les descriptions de
+personnages diffèrent entre séries archivées. La filiation exacte et les futures
+conditions restent à confirmer. Les projections conditionnelles n’ajoutent
+pas d’actions futures dans À faire.
+
+## Économie
+
+Les coûts sont payés avant tout crédit de récompense. Les crédits confirmables
+sont identifiés par objectif ou palier et crédités une seule fois. Les points
+futurs du scénario de référence ne financent pas une dépense actuelle. Les
+seuils de paliers doivent être atteints dans la séquence explicitement simulée.
+Les soldes inconnus ne financent aucune dépense. Les montants nets et les coûts
+bruts restent séparés par ressource. Le solde manuel réel ne change pas.
+
+Le classement reprend les coefficients existants et utilise la pression nette
+par ressource après vérification de la capacité initiale. La recherche reste
+bornée et son ordre peut manquer une séquence possible. Les gains conditionnels,
+les alternatives, les gains futurs non confirmés et les récompenses dont la
+réclamation n’est pas établie ne financent pas la séquence. Le résultat ne
+constitue pas une garantie d’optimalité. Le joueur conserve ses choix.
+
+## Cloudflare et prévisualisation
+
+Une lecture de télémétrie sur 24 h, filtrée sur V408 et
+`/admin/events-planner`, a retourné 4 observations, CPU médian 4 ms,
+p95 9 ms, maximum 9 ms et durée médiane 470 ms. Cet échantillon ne démontre
+ni l’authentification ni la représentativité. Le p99 n’est pas exploitable.
+Les pointes CPU observées sur d’autres routes ne permettent pas d’en identifier
+la fonction responsable. Aucune mesure Cloudflare V3.2 n’existe. Le modèle
+`standard` et les bindings sont visibles dans les réglages, mais la lecture
+des abonnements a été refusée faute de permission de facturation. Les quotas
+et le coût marginal restent à confirmer. Les simulations locales précédentes
+ne remplacent pas une comparaison authentifiée équivalente.
+
+### Prévisualisation envisagée
+
+Une prévisualisation doit être un Worker distinct, sans route de production,
+sans cron et avec une application Access dédiée, protégée par PIN et limitée
+au propriétaire. Vérifier également l’audience, l’émetteur, la signature et
+l’identité dans le Worker. Ne pas exposer les assets directement sur un autre
+hôte. Réutiliser les fonctions de vérification Access existantes avec une
+audience propre. Les sessions OAuth et les cookies liés à l’origine de
+production ne fonctionnent pas automatiquement sur une autre origine.
+
+Ne pas lier le Worker de prévisualisation aux objets durables ou aux buckets
+de production en écriture. Les chemins actuels de session, cache et soldes
+peuvent écrire. Une copie isolée de données personnelles autorisées, expurgée
+des jetons et en lecture seule, permettrait la qualification du moteur, mais
+ne démontre pas à elle seule une connexion OAuth sur la nouvelle origine.
+Pour conserver OAuth, vérifier avec le fournisseur la possibilité d’un
+callback distinct et des sessions isolées avant de choisir cette architecture.
+Aucun nouveau collecteur, cron ou appel automatique.
+
+Avant toute création distante, confirmer les quotas et l’absence de frais,
+la disponibilité du PIN et de l’audience Access, l’isolation des données et
+la configuration OAuth. Tester localement les refus sans identité, avec mauvaise
+audience et autre compte, les accès directs aux assets, l’absence d’écriture et
+les routes de production. Présenter le choix vérifié au propriétaire et obtenir
+son autorisation explicite. Aucun déploiement privé ou public n’a été effectué.
+
+## Qualification
+
+Suite ciblée locale 226/226. Suite générale locale 1 282/1 287 contre
+1 275/1 280 sur le parent. Les mêmes cinq échecs historiques de
+`tests/game-differential-sync.test.mjs` concernent les rayons DD9, la reprise
+d’enqueue et les budgets différentiels. Les résultats navigateur doivent être
+confirmés sur la révision finale par le workflow dédié. Une émulation WebKit
+ne remplace pas la validation physique iPhone.

@@ -98,3 +98,14 @@ test('résolution : personnage, nom ambigu, traits (pluriel, chiffres romains, p
     assert.deepEqual(resolve({ type: 'named', name: 'Daring Warriors' }), { type: 'trait', traitId: 'DaringWarrior', team: false });
     assert.deepEqual(resolve({ type: 'any' }), { type: 'any' });
 });
+
+test("French-only archived upgrade and external sources retain their meaning",()=>{
+    assert.deepEqual(classifyObjective("Faire monter n'importe quel personnage au palier d’équipement\u00a021"),
+      {kind:"upgrade",target:"gearTier",threshold:21});
+    assert.deepEqual(classifyObjective("Améliorer n'importe quel personnage à l’iso-8 P4 niveau 3"),
+      {kind:"upgrade",target:"iso",isoTier:4,isoLevel:3});
+    assert.deepEqual(classifyObjective("Faire monter n'importe quel personnage au niveau 100"),
+      {kind:"upgrade",target:"level",threshold:100});
+    assert.equal(classifyObjective("Effectuez un achat dans la boutique du web.").kind,"external");
+    assert.equal(classifyObjective("Gagnez des points en terminant les phases quotidiennes").kind,"meta");
+});

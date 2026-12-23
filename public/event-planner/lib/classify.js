@@ -139,7 +139,19 @@ export function classifyObjective(description) {
         if(resource)return {kind:RESOURCES[resource].nature==='energy'?'spendEnergy':'spend',resource};
         return unnamedSpend(text) || unknown('unknownResource');
     }
+    // Archived responses may contain only French descriptions. Parse explicit
+    // thresholds without translating character or resource names.
+    const frenchLevel=text.match(/^Faire monter n'importe quel personnage au niveau (\d+)[.!]?$/i);
+    if(frenchLevel)return {kind:'upgrade',target:'level',threshold:Number(frenchLevel[1])};
+    const frenchGear=text.match(/^Faire monter n'importe quel personnage au palier d'équipement (\d+)[.!]?$/i);
+    if(frenchGear)return {kind:'upgrade',target:'gearTier',threshold:Number(frenchGear[1])};
+    const frenchIso=text.match(/^Améliorer n'importe quel personnage à l'iso-?8 P(\d+) niveau (\d+)[.!]?$/i);
+    if(frenchIso)return {kind:'upgrade',target:'iso',isoTier:Number(frenchIso[1]),isoLevel:Number(frenchIso[2])};
     if(/^Récoltez une offre gratuite[.!]?$/i.test(text))return {kind:'free'};
+    if(/^(?:Effectuez un achat|Terminer les phases supérieures en achetant)\b/i.test(text)||
+       /\bdans des offres sélectionnées[.!]?$/i.test(text))return {kind:'external',reasonCode:'purchase'};
+    if(/^(?:Gagnez des points en terminant|Gagnez des points de phase .+ dans l'événement)\b/i.test(text))return {kind:'meta'};
+    if(/^Collectionnez\b/i.test(text))return {kind:'earn'};
     if(/^(?:Obtenir|Obtenez|Récupérer)\b/i.test(text))return {kind:'earn'};
     if(/^Se connecter(?: quotidiennement)?[.!]?$/i.test(text))return {kind:"login"};
     const combat=parseCombatDescription(text);

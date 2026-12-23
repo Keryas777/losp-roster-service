@@ -94,8 +94,12 @@ function prepareCandidateCosts(candidates,getCost,stockFor){
       for(const item of variant.costs){
         const stock=stockFor(item.resource,candidate.kind);
         if(!stock||!Number.isSafeInteger(stock.quantity)||stock.quantity<0){variant.unavailableReason="unknown-stock";break;}
-        if(stock.quantity<item.quantity){variant.unavailableReason=variant.costQuality==="verified-upper-bound"?
-          "stock-below-upper-bound":"insufficient-known-stock";break;}
+        // A later step may be funded by an earlier confirmed reward.
+        // The optimizer still checks the full initial cost before each step.
+        if(stock.quantity<item.quantity){
+          if(variant.costQuality==="verified-upper-bound"){variant.unavailableReason="stock-below-upper-bound";break;}
+          variant.requiresFunding=true;
+        }
       }
       if(!variant.unavailableReason)candidate.availableOptionIds.push(variant.id);
     }
@@ -191,6 +195,15 @@ function sharedCombatGroups(rows){
   }
   return groups;
 }
+function actionReceipts(action,available,requiresAny){
+  if(action.premium||!action.objectiveRewardId||!Array.isArray(action.directRewards)||
+    !Number.isSafeInteger(action.remaining)||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)return [];
+  const requiredUses=Math.ceil(action.remaining/action.pointsPerAction);
+  if(requiredUses<=0||requiredUses>available)return [];
+  return action.directRewards.filter(reward=>typeof reward?.id==="string"&&!reward.premium&&!reward.choice&&Number.isSafeInteger(reward.quantity)&&reward.quantity>=0)
+    .map((reward,index)=>({key:"objective:"+action.objectiveRewardId+":"+index,resource:reward.id,
+      quantity:reward.quantity,requiredUses,requiresAny}));
+}
 function combatOption(group,index){
   const characters=[...group.characters.values()];
   const mode=group.modes[0]||null;
@@ -202,6 +215,7 @@ function combatOption(group,index){
     maxUses:Math.max(...group.rows.map(row=>row.available)),
     presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))]},
+    receiptRows:group.rows.flatMap(row=>actionReceipts(row.action,row.available,row.requiresAny)),
     gainRows:group.rows.map(row=>({eventId:row.eventId,pointsPerUse:row.action.pointsPerAction,
       capPoints:row.action.phasePoints??Math.min(row.action.remaining,row.available*row.action.pointsPerAction),
       ...(Number.isSafeInteger(row.action.phasePoints)?{requiredUses:Math.ceil(row.action.remaining/row.action.pointsPerAction),completionPoints:row.action.phasePoints}:{}),
@@ -238,7 +252,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       if(action.status!=="resource"||!action.resource||!Number.isSafeInteger(action.pointsPerAction)||action.pointsPerAction<=0)continue;
       const meta=resourceFor(action.resource);
       if(!meta?.itemId)continue;
-      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
+      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],receiptRows:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
       const bucket=spends.get(meta.itemId),remaining=finiteInt(action.remaining);
       if(remaining===null||remaining<=0)continue;
       const lineKey=`${eventId}:${action.index}`;
@@ -249,12 +263,13 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
         capPoints:Number.isSafeInteger(action.phasePoints)?action.phasePoints:remaining,
         ...(Number.isSafeInteger(action.phasePoints)?{requiredUses:units,completionPoints:action.phasePoints}:{}),requiresAny:[]});
       bucket.maxUnits=Math.max(bucket.maxUnits,units);
+      bucket.receiptRows.push(...actionReceipts(action,units,[]));
     }
     for(const source of analysis.uncappedResources||[]){
       if(!source.resource||!Number.isSafeInteger(source.pointsPerUnit)||source.pointsPerUnit<=0)continue;
       const meta=resourceFor(source.resource);
       if(!meta?.itemId)continue;
-      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
+      if(!spends.has(meta.itemId))spends.set(meta.itemId,{meta,lines:[],receiptRows:[],maxUnits:0,uncapped:false,lineKeys:new Set()});
       const bucket=spends.get(meta.itemId),lineKey=`${eventId}:uncapped:${source.index}:${source.resource}`;
       if(bucket.lineKeys.has(lineKey))continue;
       bucket.lineKeys.add(lineKey);bucket.uncapped=true;
@@ -272,7 +287,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
     const useful=Math.max(0,...[...usefulByEvent].map(([eventId,rate])=>rate>0?Math.ceil(targetGaps[eventId]/rate):0));
     const maxUses=Math.min(stock.quantity,bucket.uncapped?Math.max(bucket.maxUnits,useful):bucket.maxUnits);
     if(maxUses>0)options.push({id:`spend:${itemId}`,label:`Dépense · ${bucket.meta.label||itemId}`,
-      kind:"spend",maxUses,gainRows:bucket.lines,costsPerUse:[{resource:itemId,quantity:1}]});
+      kind:"spend",maxUses,gainRows:bucket.lines,receiptRows:bucket.receiptRows,costsPerUse:[{resource:itemId,quantity:1}]});
   }
   return options;
 }

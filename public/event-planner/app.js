@@ -1614,7 +1614,7 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   const category=a=>overviewCategory(a,overviewAssessment(a));
   const unknown=actions.filter(a=>category(a)==="unknown"&&!overviewFreeWithoutCounter(a));
   const done=actions.filter(a=>category(a)==="done");
-  const unparsed=(analysis.unparsed||[]).filter(a=>a.source==="capped");
+  const unparsed=(analysis.unparsed||[]);
   for(const [keys,title] of [[["upgrade","resource"],"Objectifs nécessitant un investissement"],
     [["doable"],"Améliorations possibles"]]){
     const rows=actions.filter(a=>keys.includes(category(a))&&a.status!=="doable");
@@ -1742,6 +1742,9 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
       }
       const done=resolved.actions.filter(a=>a.status==="done");
       if(done.length)compactDetails(root,`Objectifs terminés · ${done.length}`,body=>compactObjectiveRows(body,done,{phase:true}));
+      if(resolved.uncappedSources?.length)compactDetails(root,`Sources sans plafond · ${resolved.uncappedSources.length}`,body=>{
+        for(const source of resolved.uncappedSources)if(source.label)body.append(el("p","row-detail",source.label));
+      });
       const unknown=(resolved.unparsed||[]).filter(a=>a.source==="capped");
       if(unknown.length)compactDetails(root,`À vérifier · ${unknown.length}`,body=>compactObjectiveRows(body,unknown,{phase:true}));
       compactRewards(root,resolved);
@@ -2091,26 +2094,19 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
     }
   });
   if(strategy.costs.length){
-    const choices={};
-    for(const choice of strategy.selected||[]){
-      const p=byId.get(choice.id)?.presentation;
-      if(choice.kind==="upgrade"&&p?.character?.id)choices[choice.id]={characterId:p.character.id,kind:p.kind,to:p.to};
-    }
-    const direct=new Map(rows.flatMap(row=>upgradeRewardPreview(row.analysis,choices)).map(row=>[row.id,row]));
-    const before={},after={};
-    for(const event of strategy.events||[]){
-      before[event.id]=event.currentPoints+(event.freePoints||0);after[event.id]=event.pointsAfter;
-    }
-    const rewards=mergeRewardItems([...direct.values()].flatMap(row=>row.rewards).concat(projectedTierRewards(rows,before,after)));
+    const rewards=(strategy.receipts||[]).map(receipt=>{
+      const item=inventoryCatalogItem(receipt.resource);
+      return {id:receipt.resource,quantity:receipt.quantity,name:item?.names?.fr||receipt.resource,icon:item?.icon};
+    });
     if(rewards.length)compactDetails(panel,"Coût et récompenses possibles",details=>{
-      details.append(el("p","row-detail","Le coût brut doit être financé avant de récupérer les récompenses."));
+      details.append(el("p","row-detail","Chaque étape doit être financée avant de récupérer ses récompenses."));
       const chips=el("div","cc-plan-rewards");
       for(const reward of rewards)chips.append(renderCommandCenterReward(reward));
       details.append(chips);
       for(const cost of strategy.costs){
-        const receipt=rewards.find(r=>r.id===cost.resource)?.quantity||0;
-        if(receipt)details.append(el("p","row-detail",upgradeMaterialName(cost.resource)+" · coût brut "+
-          fmt(cost.quantity)+" · coût net conditionnel "+fmt(cost.quantity-receipt)));
+        const net=strategy.netCosts?.find(r=>r.resource===cost.resource);
+        if(net&&net.quantity!==cost.quantity)details.append(el("p","row-detail",upgradeMaterialName(cost.resource)+" · coût brut "+
+          fmt(cost.quantity)+" · coût net projeté "+fmt(net.quantity)));
       }
     });
   }
