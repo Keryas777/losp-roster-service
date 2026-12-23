@@ -634,7 +634,8 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
   const pageLimit=route.paged&&body.pages!=="one"?(body.batchPages||MAX_PAGES):1;
   const envelopes=[],pageSizes=[],seenIds=new Set();let totalRows=0,totalAnnounced=null,
     duplicateIdCount=0,complete=!route.paged,incompleteReason=null,bytes=0,
-    httpStatus=null,redactedPaths=[],asOf=null,technicalReason=null,nextPage=null,effectivePageSize=null;
+    httpStatus=null,redactedPaths=[],asOf=null,technicalReason=null,technicalHttpStatus=null,
+    retryAfterSeconds=null,nextPage=null,effectivePageSize=null;
   for(let offset=0;offset<pageLimit;offset++){
     const page=startPage+offset;
     if(page>MAX_PAGE_INDEX){incompleteReason="page-index-limit-reached";nextPage=null;break;}
@@ -656,7 +657,9 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
     if(received.error==="cancelled")return json({status:"cancelled",endpoint:route.id,
       pagesReceived:envelopes.length,totalRows,complete:false,nextPage:page},499);
     if(received.error){
-      if(envelopes.length){technicalReason=received.error;incompleteReason=received.error;nextPage=page;break;}
+      if(envelopes.length){technicalReason=received.error;incompleteReason=received.error;
+        technicalHttpStatus=received.httpStatus??null;retryAfterSeconds=received.retryAfterSeconds??null;
+        nextPage=page;break;}
       return json({status:"error",endpoint:route.id,reason:received.error,
         httpStatus:received.httpStatus||null,retryAfterSeconds:received.retryAfterSeconds??null,route:resolved.path,params,receivedAt:new Date(now).toISOString(),
         pagesReceived:0,totalRows,complete:false,nextPage:page},received.error==="rate-limited"?429:
@@ -715,7 +718,8 @@ async function collect(request,route,body,grant,env,fetchImpl,now,requestSignal)
     catch{normalizationStatus="normalization-rejected-response";}
   }
   const result={status:technicalReason?"partial":"ok",source:"live-provider",endpoint:route.id,category:route.category,
-    ...(technicalReason?{reason:technicalReason}:{}),route:resolved.path,params:selectedParams,
+    ...(technicalReason?{reason:technicalReason,providerHttpStatus:technicalHttpStatus,retryAfterSeconds}:{}),
+    route:resolved.path,params:selectedParams,
     targetVerification:resolved.verifiedTarget,validationEndpoint:resolved.validationEndpoint||null,
     validationRequestCount:resolved.validationEndpoint?1:0,httpStatus,retrievedAt:new Date(now).toISOString(),
     rowCount:totalRows,pageCount:envelopes.length,totalAnnounced,complete,
