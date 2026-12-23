@@ -1,0 +1,80 @@
+// Combat descriptions are used only when structured provider conditions are absent.
+const clean=s=>String(s||"").replace(/<[^>]*>/g,"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+  .replace(/[’‘]/g,"'").replace(/\s+/g," ").trim().toLowerCase();
+export const combatNameKey=clean;
+const modes=[
+  ["crucible",/\b(?:cosmic crucible|crucible|epreuve cosmique)\b/],
+  ["war",/\b(?:alliance war|war|guerre(?: d'alliances?)?)\b/],
+  ["blitz",/\b(?:blitz|choc)\b/],["raid",/\braids?\b/],
+  ["dimensionArena",/\b(?:dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
+  ["arena",/\b(?:arena|arene)\b(?! dimensionnelle| en temps reel)/],["battleworld",/\bbattleworld\b/],
+  ["campaign",/\b(?:campaign|campagne)\b/]
+];
+// French provider descriptions can be the only available language in archived events.
+function frenchCombat(s){
+  const requirementText=s.match(/\s+(?:au palier d'equipement|a)\s+(\d+)\s*(etoiles? jaunes?)?$/);
+  const requirements={};
+  if(requirementText){
+    requirements[requirementText[2]?"yellowStars":"gearTier"]=Number(requirementText[1]);
+    s=s.slice(0,requirementText.index);
+  }
+  s=s.replace(/^jouer un combat avec /,"combattre avec ");
+  const fight=s.match(/^(?:combattre|jouer)\s+(?:en\s+(.+?)\s+)?avec\s+(.+)$/);
+  if(fight){
+    const mode=fight[1]?modes.find(([,p])=>p.test(fight[1]))?.[0]:"any";
+    if(!mode)return null;
+    let name=fight[2],all=/^tous (?:les|ces) (?:personnages )?/.test(name);
+    name=name.replace(/^tous (?:les|ces) (?:personnages )?/,"").replace(/^des personnages /,"")
+      .replace(/^(?:le |la |les |l')/,"").trim();
+    const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
+    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements};
+  }
+  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense"};
+  if(/^(?:combattre|jouer|jouez|combattez)\b/.test(s)){
+    const found=modes.filter(([,p])=>p.test(s)).map(([m])=>m);
+    if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found};
+  }
+  if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"]};
+  return null;
+}
+export function parseCombatDescription(text){
+  const s=clean(text);
+  const french=frenchCombat(s);if(french)return french;
+  // Only accept an explicit action and a recognized mode.
+  const verb=s.match(/^(?:use|utiliser|utilisez|fight with|battle with|combat avec|combattre avec|win (?:a |the )?battles? with)\s+(.+)$/);
+  if(!verb)return null;
+  let body=verb[1],mode=modes.find(([,pattern])=>pattern.test(body))?.[0];
+  if(!mode)return null;
+  const attack=/\b(?:attack|attacks|offense|offence|attaque)\b/.test(body);
+  const defense=/\b(?:defense|defending|defence)\b/.test(body);
+  const win=/\b(?:win|winning|remporter|gagner)\b/.test(s);
+  const split=body.search(/\s+(?:en\s+(?:attaque|defense)|dans\s+(?:l'|la |le )|(?:in|on)\s+(?:attack|defense|offense|offence|defence|cosmic|alliance|war|crucible|blitz|raid|arena|battleworld)|for\s+(?:war|alliance)|to\s+(?:attack|defend))\b/);
+  if(split<0)return null;
+  let subject=body.slice(0,split).trim();
+  const all=/^(?:all(?: of)?(?: the| the members of)?|tous(?: les)?|toutes(?: les)?)\s+/.test(subject);
+  subject=subject.replace(/^(?:all(?: of)?(?: the| the members of)?|tous(?: les)?|toutes(?: les)?|the|le|la|les|l')\s*/,"").trim()
+    .replace(/\s+(?:together|characters|personnages)$/,"");
+  if(!subject)return null;
+  return {kind:"fight",mode,modes:[mode],subject:{type:"named",name:subject,all},
+    requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win};
+}
+// Match a localized team name to an official trait only when the complete
+// catalogue membership agrees. Broad traits shared by the same members are excluded.
+export function teamAliases(teams,characters,traits=[]){
+  const byId=new Map(characters.map(c=>[c.id,c])), members=new Map();
+  for(const c of characters)for(const trait of c.traits||[]){
+    if(!members.has(trait))members.set(trait,new Set());
+    members.get(trait).add(c.id);
+  }
+  const official=new Map((Array.isArray(traits)?traits:[]).map(t=>[t.id,t]));
+  const aliases=[];
+  for(const team of Array.isArray(teams)?teams:[]){
+    const ids=[...new Set((team.characters||[]).filter(id=>byId.has(id)))];
+    if(ids.length<2||ids.length!==(team.characters||[]).length||!team.team)continue;
+    const common=(byId.get(ids[0])?.traits||[]).filter(t=>
+      members.get(t)?.size===ids.length&&ids.every(id=>members.get(t).has(id))&&official.has(t));
+    if(common.length!==1)continue;
+    aliases.push({name:team.team,traitId:common[0],characters:ids});
+  }
+  return aliases;
+}

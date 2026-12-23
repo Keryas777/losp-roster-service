@@ -221,7 +221,7 @@ export function withPersonalScoring(event, sources=[], {preferSources=false}={})
  * (/player/v1/roster), le catalogue [{ id, nameEn, nameFr, portrait, traits }], l'heure courante (secondes) et le module
  * lib/msf-events déjà chargé, le stock connu (facultatif). Sortie { supported: false } si l'événement n'a ni progression ni sources de points.
  */
-export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], traitCatalog = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null }) {
+export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], traitCatalog = [], teamAliases = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null, combatAvailability = null }) {
     const milestone = eventEn?.milestone;
     const scoring = milestone?.scoring || {};
     const bracketIndex = (milestone?.brackets || []).findIndex((bracket) => bracket?.objective && typeof bracket.objective === 'object');
@@ -236,23 +236,25 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const frBracket=correspondingRow(enBrackets,frBrackets,bracketIndex);
     const frObjective = frBracket?.objective || {};
     const charactersById = new Map(characters.map((character) => [character.id, character]));
-    const resolveSubject = createSubjectResolver({ characters, traitIds: [...new Set(characters.flatMap((character) => character.traits || []))], traits: traitCatalog });
+    const resolveSubject = createSubjectResolver({ characters, traitIds: [...new Set(characters.flatMap((character) => character.traits || []))], traits: traitCatalog, aliases:teamAliases });
     const rosterById = new Map((Array.isArray(roster) ? roster : []).filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
     const progress = objective.progress && typeof objective.progress === 'object' ? objective.progress : {};
     const offset = Number.isFinite(Number(progress.completionOffset)) ? Number(progress.completionOffset) : 0;
-    const progressKnown = typeof progress.points === 'number' && Number.isFinite(progress.points);
+    // An alliance milestone's personal counters do not establish collective progress.
+    const collective=milestone.type==='alliance';
+    const progressKnown = !collective && typeof progress.points === 'number' && Number.isFinite(progress.points);
     const knownScoringRows = capped.map((row) => row.entry).filter((entry) => Number.isSafeInteger(entry?.soFar) && entry.soFar >= 0);
     const unknownScoringRows = capped.length - knownScoringRows.length;
     // Maddoxx's event view sums capped scoring counters when the aggregate objective score is absent.
     // Use that fallback only when every capped row is numeric; a partial sum is never treated as a total.
-    const scoringTotalKnown = capped.length > 0 && unknownScoringRows === 0;
+    const scoringTotalKnown = !collective && capped.length > 0 && unknownScoringRows === 0;
     const scoringTotal = scoringTotalKnown ? knownScoringRows.reduce((total, entry) => total + entry.soFar, 0) : null;
     const points = progressKnown ? progress.points : scoringTotal;
     const pointTotalKnown = progressKnown || scoringTotalKnown;
-    const progressState = progressKnown ? 'available' : scoringTotalKnown ? 'estimated' : knownScoringRows.length ? 'partial' : 'unknown';
+    const progressState = collective ? 'unavailable' : progressKnown ? 'available' : scoringTotalKnown ? 'estimated' : knownScoringRows.length ? 'partial' : 'unknown';
     const reportedActionPoints = knownScoringRows.length ? knownScoringRows.reduce((total, entry) => total + entry.soFar, 0) : null;
-    const completedTierKnown = typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
-    const claimableTiersKnown = Array.isArray(progress.claimableTiers);
+    const completedTierKnown = !collective && typeof progress.completedTier === 'number' && Number.isFinite(progress.completedTier);
+    const claimableTiersKnown = !collective && Array.isArray(progress.claimableTiers);
     const eventEnd = Number(eventEn.endTime);
     const eventLoginActions = capped.some(({ entry }) => (entry.methods || []).some((method) => classifyObjective(method.description).kind === 'login'));
     const daysLeft = Number.isFinite(eventEnd) ? Math.max(0, Math.ceil((eventEnd - now) / DAY_SECONDS)) : 0;
@@ -272,11 +274,15 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const frEntry=correspondingRow(scoring.cappedScorings||[],frScoring.cappedScorings||[],index);
         const label = (frEntry?.methods || []).map((method) => cleanText(method.description)).join(' / ') || labelEn;
         const capKnown = typeof entry.cap === 'number' && Number.isFinite(entry.cap) && entry.cap > 0;
-        const progressKnown = Number.isSafeInteger(entry.soFar) && entry.soFar >= 0;
+        const progressKnown = !collective && Number.isSafeInteger(entry.soFar) && entry.soFar >= 0;
         const cap = capKnown ? entry.cap : null;
         const progressSoFar = progressKnown ? entry.soFar : null;
         const remaining = capKnown && progressKnown ? Math.max(0, cap - progressSoFar) : null;
-        const parsed = mergeClassified(entryMethods.map((method) => classifyObjective(method.description)));
+        const parsed = mergeClassified(entryMethods.map((method,index) => {
+            const primary=classifyObjective(method.description);
+            const translated=frEntry?.methods?.[index]?.description;
+            return primary.kind==='unknown'&&translated?classifyObjective(translated):primary;
+        }));
         const pointsPerAction = Math.max(0, ...entryMethods.map((method) => Number(method.points) || 0));
         const remainingActions = parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null;
         // Without a published reset schedule, count at most remaining 24-hour
@@ -317,6 +323,14 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                 subject = { type: 'character' };
                 requirementDetails=requirementFacts(rosterById.get(resolved.id),parsed.requirements,rosterKnown);
                 unmet = rosterKnown ? unmetRequirement(rosterById.get(resolved.id), parsed.requirements) : { code: 'rosterUnavailable' };
+            } else if (resolved.type === 'team') {
+                const members=resolved.characters.map(characterRef);
+                subject={type:'team',name:resolved.name,traitId:resolved.traitId,characters:members,all:resolved.all};
+                const eligible=resolved.characters.filter(id=>rosterById.has(id)&&!unmetRequirement(rosterById.get(id),parsed.requirements));
+                if(!rosterKnown)unmet={code:'rosterUnavailable'};
+                else if(resolved.all&&eligible.length!==members.length)unmet={code:'traitShort',have:eligible.length,traitId:resolved.traitId};
+                else if(!eligible.length)unmet={code:'traitShort',have:0,traitId:resolved.traitId};
+                else character=null;
             } else if (resolved.type === 'characters') {
                 subject = {type:'characters',characters:resolved.ids.map(characterRef)};
                 requirementDetails=resolved.ids.map(id=>({character:characterRef(id),facts:requirementFacts(rosterById.get(id),parsed.requirements,rosterKnown)}));
@@ -350,9 +364,18 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
 
         const isSpend = parsed.kind === 'spend' || parsed.kind === 'spendEnergy';
         // resource : dépense dont la faisabilité dépend des ressources (inconnues ici), hors points faisables
-        const status = remaining === 0 ? 'done' : remaining === null || ['rosterUnavailable','statUnavailable','traitDataUnavailable'].includes(unmet?.code) || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
+        // A role-specific battle needs evidence of remaining attempts. Without
+        // it, keep the official objective visible and exclude it from free gains.
+        if(!unmet&&parsed.combatRole&&parsed.kind==='fight'){
+            const available=combatAvailability?.[parsed.mode]?.[parsed.combatRole];
+            if(!Number.isSafeInteger(available)||available<0)unmet={code:'combatAvailabilityUnknown'};
+            else if(available===0)unmet={code:'combatUnavailable'};
+        }
+        const status = remaining === 0 ? 'done' : remaining === null || ['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code) || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
+        const availableCombats=parsed.combatRole?combatAvailability?.[parsed.mode]?.[parsed.combatRole]:null;
         const doablePoints = status !== 'doable' ? 0
-            : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction) : remaining;
+            : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction)
+            : Number.isSafeInteger(availableCombats)?Math.min(remaining,availableCombats*pointsPerAction):remaining;
         // Dépenses : progression aussi en unités de la ressource (soFar arrondi en dessous, reste et plafond au-dessus)
         const units = isSpend && pointsPerAction > 0 && remaining !== null ? {
             soFarUnits: Math.floor(progressSoFar / pointsPerAction), capUnits: Math.ceil(cap / pointsPerAction), remainingUnits: Math.ceil(remaining / pointsPerAction)
@@ -360,8 +383,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         actions.push({
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             interpretationState:'recognized',completionState:remaining===null?'unknown':'incomplete',
-            eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
-            requirements: parsed.requirements || {}, requirementDetails, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
+            eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
+            requirements: parsed.requirements || {}, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
             remainingActions, loginResetWindows,
             fightsLeft: parsed.kind !== 'login' && remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
             doablePoints, status, reason: ['blocked', 'unknown'].includes(status) ? unmet : null,
@@ -522,7 +545,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         supported: true,
         event: {
             id: eventEn.id, type: eventEn.type, milestoneType: milestone.type || null, endTime: Number(eventEn.endTime) || null, daysLeft,
-            points, reportedActionPoints, progressState,
+            points, reportedActionPoints:collective?null:reportedActionPoints, progressState, collective,
             completedTierKnown, claimableTiersKnown,
             currentTier: completedTierKnown ? progress.completedTier + offset : null,
             nextTier: next?.tier ?? null, toNextTier: next ? next.goal - points : null,

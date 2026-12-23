@@ -156,7 +156,7 @@ function sharedCombatGroups(rows){
   for(const row of ordered){
     const action=row.action,modes=actionModes(action),character=action.character?.id||null;
     const named=action.subject?.type==="characters"?(action.subject.characters||[]):character?[action.character]:[];
-    const trait=action.subject?.type==="trait"?action.subject.traitId:null;
+    const trait=["trait","team"].includes(action.subject?.type)?action.subject.traitId:null;
     const login=action.kind==="login";
     const fight=["fight","mode"].includes(action.kind);
     const any=fight&&!character&&!trait&&(action.subject?.type==="any"||action.kind==="mode")&&requirementsEmpty(action);
@@ -164,9 +164,10 @@ function sharedCombatGroups(rows){
       if(Boolean(row.requiresAny.length)!==group.blocked)return false;
       if(login||group.login)return login&&group.login;
       if(!fight||!group.fight)return false;
+      if((action.combatRole||null)!==group.role||Boolean(action.winRequired)!==group.winRequired)return false;
       if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
       if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
-        Boolean(action.subject?.team)===group.team&&
+        Boolean(action.subject?.team||action.subject?.all)===group.team&&
         JSON.stringify(action.requirements||{})===group.requirements);
       if(any)return true;
       if(!named.length)return false;
@@ -177,7 +178,8 @@ function sharedCombatGroups(rows){
     };
     let group=groups.find(canJoin);
     if(!group){
-      group={login,fight,modes,trait,team:Boolean(action.subject?.team),
+      group={login,fight,modes,trait,team:Boolean(action.subject?.team||action.subject?.all),
+        role:action.combatRole||null,winRequired:Boolean(action.winRequired),
         requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
       groups.push(group);
     }else if(modes.length){
@@ -443,7 +445,8 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
         Object.hasOwn(action,"phasePoints")&&!(Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0))continue;
       const available=Math.min(Math.ceil(action.remaining/action.pointsPerAction),
         action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):
-          action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction));
+          Math.min(action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction),
+            Number.isSafeInteger(action.doablePoints)?Math.ceil(action.doablePoints/action.pointsPerAction):Infinity));
       if(available>0)rows.push({eventId:String(event.id),eventName:event.name,endTime:event.endTime,action,available,requiresAny:[]});
     }
   }
@@ -458,6 +461,12 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
       events.get(row.eventId).points+=points;
     }
     return {uses,mode:group.modes[0]||null,characters:[...group.characters.values()],trait:group.trait,
-      login:group.login,events:[...events.values()],rows:group.rows.map(row=>row.action)};
+      team:group.team,role:group.role,winRequired:group.winRequired,login:group.login,
+      teamSubject:group.rows.find(row=>row.action.subject?.type==="team")?.action.subject||null,
+      members:group.rows.map(row=>({action:row.action,available:row.available,
+        event:{...events.get(row.eventId),points:Number.isSafeInteger(row.action.phasePoints)
+          ?(uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
+          :Math.min(row.action.remaining,uses*row.action.pointsPerAction)}})),
+      events:[...events.values()],rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>Math.min(...a.events.map(e=>e.endTime))-Math.min(...b.events.map(e=>e.endTime)));
 }

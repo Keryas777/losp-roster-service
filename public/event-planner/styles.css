@@ -556,3 +556,29 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 .planner-search-label input,.planner-search-label select{width:100%;min-height:44px;box-sizing:border-box}
 .personal-event-link{display:block;color:#a6d9ff;background:none;border:0;text-align:left;min-height:36px;padding:4px 0;cursor:pointer;font:inherit;overflow-wrap:anywhere}
 .personal-planning .button,.planner-result-row .button{min-height:44px}
+
+/* Personal navigation and balances */
+.planner-tabs.ev-overview{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.planner-tabs .ev-stat{min-width:0;min-height:48px;flex-direction:column;padding:4px 1px}
+.planner-tabs .ev-stat span{font-size:clamp(10px,2.7vw,12px);white-space:nowrap}
+.personal-balance-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:7px;margin:10px 0}
+.personal-balance-label{display:grid;gap:4px;min-width:0;font-size:.9rem}
+.personal-balance-label input{width:100%;min-width:0;min-height:42px}
+.personal-balance-row .inventory-icon{width:30px;height:30px;object-fit:contain}
+.personal-balance-feedback{grid-column:2 / -1}
+.team-portraits{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;width:min(100%,250px)}
+.team-portrait{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;min-width:0}
+.objective-team-row{display:flex!important;flex-direction:column;align-items:flex-start!important}
+.alliance-progress-unavailable{display:block;color:#ff666b;font-weight:600;white-space:nowrap;font-size:clamp(7px,2.3vw,12px);line-height:1.35;max-width:100%}
+.planner-event-card .ev-card-copy:has(.alliance-progress-unavailable){min-width:0}
+.personal-action{position:relative;border:1px solid var(--border);border-radius:10px;padding:8px;margin:5px 0;isolation:isolate}
+.personal-action.is-urgent{border-color:#e45159}
+.personal-action.is-urgent::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;box-shadow:0 0 9px 2px #e4515980;animation:personal-urgency 3s ease-in-out infinite;z-index:-1}
+@keyframes personal-urgency{0%,100%{opacity:.35}50%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.personal-action.is-urgent::after{animation:none;opacity:.7}}
+.planner-event-card:has(> .alliance-progress-unavailable){flex-wrap:wrap}
+.planner-event-card > .alliance-progress-unavailable{flex:1 0 100%;width:100%;padding:0 6px 6px;box-sizing:border-box;font-size:clamp(9px,2.7vw,12px);text-align:center}
+.personal-action{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:start;gap:6px 8px}
+.personal-action > .planner-compact-copy:only-child,.personal-action:not(:has(> img,> .team-portraits)) > .planner-compact-copy{grid-column:1 / -1}
+.personal-action:has(> .team-portraits){grid-template-columns:minmax(0,1fr)}
+.personal-action:has(> .team-portraits) > .planner-compact-copy{grid-column:1}

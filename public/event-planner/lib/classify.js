@@ -1,6 +1,7 @@
 // Classement d'une ligne d'objectif d'événement à jalons (texte anglais de l'API) : règles déterministes, aucune donnée
 // joueur. Le sujet d'un combat reste un nom : sa résolution (personnage ou trait) se fait avec le catalogue (subjects.js).
 import DATA from './resources.js';
+import {parseCombatDescription} from './combat-language.js';
 
 // Apostrophes et espaces unifiés : les textes du jeu mélangent ’ et '
 const normalize = (value = '') => String(value).replace(/<[^>]*>/g, '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
@@ -96,6 +97,15 @@ function parseUpgrade(text) {
 export function classifyObjective(description) {
     const text = normalize(description);
     if (!text) return unknown('noText');
+    if(/^(?:Dépenser|Dépensez)\b/i.test(text)){
+        const resource=resourceForText(text,'fr');
+        if(resource)return {kind:RESOURCES[resource].nature==='energy'?'spendEnergy':'spend',resource};
+    }
+    if(/^Récoltez une offre gratuite[.!]?$/i.test(text))return {kind:'free'};
+    if(/^(?:Obtenir|Obtenez|Récupérer)\b/i.test(text))return {kind:'earn'};
+    if(/^Se connecter(?: quotidiennement)?[.!]?$/i.test(text))return {kind:"login"};
+    const combat=parseCombatDescription(text);
+    if(combat)return combat;
     if (/^(?:daily )?log ?in\b/i.test(text) || /^Login for \d+ Days?$/i.test(text)) return { kind: 'login' };
     if (/^Claim a free offer\.?$/i.test(text)) return { kind: 'free' };
     if (/\bBattle Pass(?:es)?\b/i.test(text)) return { kind: 'external', reasonCode: 'battlePass' };
