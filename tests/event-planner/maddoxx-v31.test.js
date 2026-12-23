@@ -44,6 +44,9 @@ test("English offense, defense and explicit wins are distinguished",()=>{
   assert.equal(parseCombatDescription("Use all Daring Warriors in Cosmic Crucible on offense").combatRole,"attack");
   assert.equal(parseCombatDescription("Use Shadow Conclave in Alliance War on defense").combatRole,"defense");
   assert.equal(parseCombatDescription("Win battles with Shadow Conclave in Alliance War").winRequired,true);
+  const all=classifyObjective("Play Alliance War with all Shadow Conclave on offense or defense");
+  assert.equal(all.combatRole,"either");assert.equal(all.subject.type,"team");assert.equal(all.mode,"war");
+  assert.equal(analyze(event("all",[["Play Alliance War with all Shadow Conclave on offense or defense",15,0,3]])).actions[0].subject.all,true);
 });
 test("combat availability limits gains and an unknown count never becomes free points",()=>{
   const e=event("d",[["Utiliser TOUS les Guerriers audacieux en attaque dans l'Épreuve cosmique",15,6,3]]);
