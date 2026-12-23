@@ -67,13 +67,21 @@ function parseFight(rest) {
     // Les objectifs Maddoxx peuvent employer Battle, a Battle ou Battles au pluriel.
     const body = rest.replace(/^(?:a\s+)?Battles?\s+/i, '');
     const withMatch = body.match(/^(?<pre>.*?)\bwith\s+(?<subject>.+)$/i);
-    const pre = (withMatch ? withMatch.groups.pre : body).trim().replace(/^in\s+/i, '').replace(/^1\s+/, '').replace(/\s*Battle$/i, '').trim();
+    const pre = (withMatch ? withMatch.groups.pre : body).trim().replace(/^in\s+/i, '').replace(/^1\s+/, '').replace(/\s*Battle$/i, '').replace(/^Alliance War$/i,'War').trim();
     const modes = pre ? parseModes(pre) : [];
     if (!modes) return unknown('unknownMode');
     const mode = modes.length === 0 ? 'any' : modes.length === 1 ? modes[0] : 'multi';
     if (!withMatch) return modes.length ? { kind: 'mode', mode, modes } : unknown('unknownForm');
-    const [subjectText, requirementText = ''] = withMatch.groups.subject.split(/\s+at\s+(?=\d|GT|Gear Tier|Level)/i);
-    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText) };
+    let subjectBody=withMatch.groups.subject;
+    const role=subjectBody.match(/\s+on\s+(?:offen[cs]e|attack|defen[cs]e)(?:\s+or\s+(?:offen[cs]e|attack|defen[cs]e))?\s*$/i);
+    let combatRole=null;
+    if(role){
+        const attack=/offen[cs]e|attack/i.test(role[0]),defense=/defen[cs]e/i.test(role[0]);
+        combatRole=attack&&defense?'either':attack?'attack':'defense';
+        subjectBody=subjectBody.slice(0,role.index);
+    }
+    const [subjectText, requirementText = ''] = subjectBody.split(/\s+at\s+(?=\d|GT|Gear Tier|Level)/i);
+    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText),...(combatRole?{combatRole}:{}) };
 }
 
 function parseUpgrade(text) {
