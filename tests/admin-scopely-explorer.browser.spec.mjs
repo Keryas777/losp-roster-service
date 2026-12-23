@@ -26,7 +26,8 @@ const account={playerRef:"R".repeat(43),name:"Compte personnel",alliance:null,st
 const otherAccount={...account,playerRef:"S".repeat(43),name:"Autre compte autorisé",status:"authorized",
   oauthStatus:"active",canReadCache:true,canExploreLive:true,explorerConsentStatus:"active",isCurrentBrowserAccount:false};
 let readCalls=0,cacheCalls=0,consentActive=false,consentWrites=[],holdNextRead=false,releaseHeldRead=null,markReadStarted=null;
-let nextCatalogMutation=null,playersStatus=200,largeInventory=false;
+let nextCatalogMutation=null,playersStatus=200,largeInventory=false,partialRetry=false;
+let retryRequests=[];
 const explorerHtml=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/admin-scopely-explorer.css"></head><body><header><h1>Explorateur des données Scopely</h1></header><main>
 <section><button id="load-players">Charger les comptes connectés à Scopely</button><input id="player-filter"><select id="player-select"></select><p id="player-status"></p><div id="player-details"></div></section>
 <section><select id="category-select"></select><button id="load-cache">Consulter les données disponibles</button><button id="collect-selected">Explorer les endpoints sélectionnés</button><button id="collect-category">Explorer cette catégorie</button><button id="collect-all">Explorer toutes les routes</button><input type="checkbox" id="single-page"><input type="checkbox" id="force-refresh"><button id="cancel-collect" disabled>Annuler</button><p id="campaign-status"></p><div id="endpoint-catalog"></div></section>
@@ -64,6 +65,17 @@ const server=createServer(async(req,res)=>{
     assert.equal(body.confirmed,true);assert.equal(body.endpoint,"personal-inventory");
     assert.equal(body.params.itemType,undefined);
     if(holdNextRead){holdNextRead=false;markReadStarted?.();await new Promise(resolve=>{releaseHeldRead=resolve;});}
+    if(partialRetry){
+      const start=body.startPage||1;retryRequests.push({start,time:Date.now()});
+      const indices=start===1?[1]:[2,3];
+      const pages=indices.map(page=>({page,httpStatus:200,receivedAt:new Date().toISOString(),
+        payload:{data:[{item:"RETRY_"+page,quantity:page}],meta:{page,perPage:1,perTotal:3,asOf:"retry-snapshot"}}}));
+      const complete=start!==1;
+      return send(200,"application/json",JSON.stringify({status:complete?"ok":"partial",
+        ...(complete?{}:{reason:"rate-limited",providerHttpStatus:429,retryAfterSeconds:"1",nextPage:2}),
+        endpoint:body.endpoint,route:"/player/v1/inventory",rowCount:pages.length,
+        pageCount:pages.length,totalAnnounced:3,complete,bytes:100,pages}));
+    }
     const total=largeInventory?1405:1,size=largeInventory?100:1,start=body.startPage||1;
     const pages=[];
     for(let page=start;page<start+2&&(page-1)*size<total;page++){
@@ -238,6 +250,23 @@ try{
   assert.equal((await download).suggestedFilename(),"ressources-scopely-privees.csv");
   largeInventory=false;
   await largePage.close();
+
+  partialRetry=true;retryRequests=[];
+  const retryPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  await retryPage.goto(base+"/admin/scopely-explorer");
+  await retryPage.getByRole("button",{name:"Charger les comptes connectés à Scopely"}).click();
+  await retryPage.waitForFunction(()=>document.querySelector("#player-select")?.value.startsWith("account:"));
+  await retryPage.locator(".endpoint-category").filter({hasText:"Inventaire et ressources"}).locator("summary").click();
+  await retryPage.locator('.route-check[data-endpoint="personal-inventory"]').check();
+  await retryPage.getByRole("button",{name:"Explorer les endpoints sélectionnés"}).click();
+  await retryPage.waitForFunction(()=>document.querySelector("#resource-status")?.textContent.includes("3 lignes"));
+  assert.deepEqual(retryRequests.map(r=>r.start),[1,2]);
+  assert.ok(retryRequests[1].time-retryRequests[0].time>=900,"Retry-After must be honored");
+  await retryPage.locator("#search-mode").selectOption("item");
+  await retryPage.locator("#search-value").fill("RETRY_3");
+  await retryPage.locator("#search-run").click();
+  await retryPage.waitForFunction(()=>document.querySelectorAll("#search-results li").length===1);
+  partialRetry=false;await retryPage.close();
 
   playersStatus=403;
   const authPage=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
