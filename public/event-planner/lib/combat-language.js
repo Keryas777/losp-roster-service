@@ -12,6 +12,8 @@ const modes=[
 ];
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
+  if(/^terminer une carte d'arene dimensionnelle[.!]?$/.test(s))
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true};
   const requirementText=s.match(/\s+(?:au palier d'equipement|a)\s+(\d+)\s*(etoiles? jaunes?)?$/);
   const requirements={};
   if(requirementText){
@@ -39,6 +41,8 @@ function frenchCombat(s){
 }
 export function parseCombatDescription(text){
   const s=clean(text);
+  if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true};
   const french=frenchCombat(s);if(french)return french;
   // Only accept an explicit action and a recognized mode.
   const verb=s.match(/^(?:use|utiliser|utilisez|fight with|battle with|combat avec|combattre avec|win (?:a |the )?battles? with)\s+(.+)$/);

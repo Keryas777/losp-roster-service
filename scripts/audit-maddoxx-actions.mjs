@@ -20,7 +20,8 @@ for(const row of source.events||[]){
     const action=actions.get(index),unknown=unparsed.get(index);
     const reason=row.type==="alliance"?"collective-progress-unavailable":row.startTime>now?"not-started":
       row.endTime<=now?"expired":action?.status==="done"?"completed":unknown?.reason||
-      action?.reason?.code||action?.status||"no-scoring-data";
+      action?.reason?.code||(action?.status==="unknown"&&action.remaining===null?"counter-or-cap-missing":
+        action?.status==="unknown"&&action.kind==="login"?"reset-window-unverified":action?.status)||"no-scoring-data";
     const included=reason==="doable"&&Number.isSafeInteger(action?.doablePoints)&&action.doablePoints>0;
     audit.push({event:row.name,objective:line.methods?.map(m=>m.description).join(" / "),included,reason});
   }
