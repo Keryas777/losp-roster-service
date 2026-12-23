@@ -95,6 +95,15 @@ test("French archive forms, daily login, modes and requirements are interpreted"
     now:1900000000,combatAvailability:{dimensionArena:{complete:2}}});
   assert.equal(available.actions[0].doablePoints,2);
 });
+test("daily, weekly and monthly milestones use their own counters and deadlines",()=>{
+  const now=1900000000;
+  const events=[1,7,30].map((days,i)=>analyze(event(["daily","weekly","monthly"][i],
+    [["Combattre avec Vision",12,i*3,3]],{end:now+days*86400})));
+  assert.deepEqual(events.map(a=>a.actions[0].remaining),[12,9,6]);
+  const shared=summarizeSharedPlayableActions(events,now);
+  assert.equal(shared.length,1);
+  assert.deepEqual(shared[0].events.map(e=>e.endTime).sort((a,b)=>a-b),[1,7,30].map(days=>now+days*86400));
+});
 test("deadlines use exact seconds and French singular and plural",()=>{
   assert.equal(durationLabel(360),"6 min");
   assert.equal(durationLabel(86340),"23 h 59 min");
