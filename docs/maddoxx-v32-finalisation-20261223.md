@@ -144,6 +144,8 @@ son autorisation explicite. Aucun déploiement privé ou public n’a été effe
 Suite ciblée locale 226/226. Suite générale locale 1 282/1 287 contre
 1 275/1 280 sur le parent. Les mêmes cinq échecs historiques de
 `tests/game-differential-sync.test.mjs` concernent les rayons DD9, la reprise
-d’enqueue et les budgets différentiels. Les résultats navigateur doivent être
-confirmés sur la révision finale par le workflow dédié. Une émulation WebKit
+d’enqueue et les budgets différentiels. Le [workflow navigateur](https://github.com/Keryas777/losp-roster-service/actions/runs/51333101454)
+a réussi sous Chromium et WebKit aux largeurs 320, 375, 390 et 430 px sur le
+commit `bc5e7c5cbbf9ada0816279cf53822aa58c5d20a9`. Les captures V3.2 sont
+désormais incluses dans les artefacts du workflow suivant. Une émulation WebKit
 ne remplace pas la validation physique iPhone.
