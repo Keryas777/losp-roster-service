@@ -130,3 +130,12 @@ test("large scenario stays within deterministic search bounds",()=>{
   assert.ok(result.strategies.length<=5);
   assert.ok(elapsed<5000,`bounded 300-option scenario should finish quickly, got ${elapsed.toFixed(1)} ms`);
 });
+
+test("des seuils cumulatifs partagent une seule dépense de 500 unités",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one",[{tier:1,goal:15,rewards:[]}])],
+    targets:{one:1},stock:{TOKEN:500},options:[{id:"spend",kind:"spend",maxUses:500,
+      costsPerUse:[{resource:"TOKEN",quantity:1}],gainRows:[60,240,500].map(requiredUses=>({
+        eventId:"one",pointsPerUse:1,requiredUses,completionPoints:5,capPoints:5}))}]});
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.deepEqual(result.strategies[0].costs.map(c=>[c.resource,c.quantity]),[["TOKEN",500]]);
+});

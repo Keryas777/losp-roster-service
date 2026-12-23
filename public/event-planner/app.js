@@ -1,3 +1,4 @@
+import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,investmentSequence} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -11,7 +12,7 @@ import { buildStrategicProfiles, strategicRelevance } from "./lib/strategic-rele
 import { selectCostCandidates } from "./lib/candidate-selection.js";
 import { summarizePlayableActions, summarizeSharedPlayableActions } from "./lib/strategy-model.js";
 import {upgradeIdentity,normalizePersonalChoices,selectPersonalUpgrade,reconcilePersonalChoices,personalCostSummary,rewardSearchRows,possibleUpgradeOption,personalProjectedScores} from "./lib/personal-planning.js";
-import { buildCommandPlanningAnalysis, buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress } from "./lib/command-center.js";
+import { buildCommandPlanningAnalysis, buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriodLabel, commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, hasAllObjectiveRewards, summarizeFeederProgress } from "./lib/command-center.js";
 
 const $=id=>document.getElementById(id);
 const API="/admin/api/event-planner";
@@ -36,6 +37,7 @@ let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,valu
 
 function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined&&text!==null)node.textContent=String(text);return node;}
 function fmt(value){return value==null?"Données indisponibles":number.format(value);}
+function pointCount(value){return fmt(value)+" "+(value===1?"pt":"pts");}
 function eventDate(seconds){return Number.isFinite(Number(seconds))?date.format(new Date(Number(seconds)*1000)):"Date inconnue";}
 function getEvent(id,language="en"){return (language==="en"?state.eventsEn:state.eventsFr).find(item=>String(item.id)===String(id))||null;}
 function milestoneObjective(event){return event?.milestone?.brackets?.find(row=>row?.objective)?.objective||null;}
@@ -337,6 +339,7 @@ function saveLocal(){
 function clearPersonalState(){
   state.balances={};state.balanceStatus="idle";
   state.personalGeneration++;state.detailRefreshEpoch=0;state.eventsEnRetrievedAt=null;
+  rewardReferenceQueue.clear();rewardReferenceAttempted.clear();
   clearSessionRosterSnapshot();state.storageNamespace=null;state.eligibility=null;state.eventsEn=[];state.eventsFr=[];state.roster=null;state.rosterRetrievedAt=null;state.rosterResolved=false;state.rosterStale=false;state.rosterAgeMs=null;state.inventory=null;state.inventoryReason=null;state.inventoryTypes={};
   state.recommendationPriority="points";state.strategyTargets={};state.soloTargets={};state.strategyBudgets={};state.strategyBudgetDrafts={};state.strategyBudgetResource="SC";state.strategyCriterion="strategic";state.strategyCandidateScope=null;state.strategyDiscoveryLimit=72;state.strategyDiscoveryJob=null;state.strategyCostRevision=0;state.skipped=new Set();state.stock={};state.history=[];state.details.clear();state.rewardDetails.clear();state.personalRequests.clear();state.upgradeCosts.clear();state.upgradeCostRequests.clear();state.upgradeCostFailures.clear();state.manualStock.clear();state.itemReferences.clear();state.itemReferenceRequests.clear();manualInventoryRevision++;
   invalidatePersonalAnalysis();state.personal=normalizePersonalChoices(null);state.personalOptions.clear();state.selectedId=null;state.analysis=null;state.observations=[];state.drafts={};state.initialEventId=null;
@@ -522,7 +525,7 @@ function currentAnalysis(){
   const eventFr=detail.fr||getEvent(state.selectedId,"fr");
   if(!eventEn)return null;
   if(isCommandCenterWrapper(eventEn))return commandPlanningData(eventEn).analysis;
-  return analyzeMilestoneEvent({eventEn,eventFr,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,stock:effectiveStock()});
+  return analyzeMilestoneEvent({eventEn,eventFr,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,resourceCatalog:state.resourceCatalog,stock:effectiveStock()});
 }
 function appendEventCardProgress(copy,event){
   if(isCommandCenterWrapper(event)){
@@ -533,14 +536,14 @@ function appendEventCardProgress(copy,event){
     }
     const summary=buildCommandCenter(event,feeders,tiersById,now,localizedById),reward=summary.rewards,box=el("span","event-card__progress");
     box.setAttribute("aria-label","Progression personnelle");
-    if(reward.points!==null)box.append(el("span","",`${reward.tierCount===null?"Palier ":"Palier "}${reward.completedTier===null?"?":fmt(reward.completedTier)}${reward.tierCount===null?"":"/"+fmt(reward.tierCount)} · ${fmt(reward.points)} pts`));
+    if(reward.points!==null)box.append(el("span","",`${reward.tierCount===null?"Palier ":"Palier "}${reward.completedTier===null?"?":fmt(reward.completedTier)}${reward.tierCount===null?"":"/"+fmt(reward.tierCount)} · ${pointCount(reward.points)}`));
     const nextTier=(reward.tiers||[]).find(tier=>tier.reached!==true);
     if(typeof reward.points==="number"&&Number.isFinite(reward.points)&&typeof nextTier?.goal==="number"&&Number.isFinite(nextTier.goal)&&nextTier.goal>0){
       const percent=Math.max(0,Math.min(100,Math.round(reward.points/nextTier.goal*100))),track=el("span","event-card__progress-track"),fill=el("span","event-card__progress-bar");
       track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression du poste de commandement");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");track.setAttribute("aria-valuenow",String(percent));
       fill.style.width=percent+"%";track.append(fill);box.append(track);
     }
-    if(reward.pointsAvailable!==null&&reward.pointsAvailable>0)box.append(el("span","",`Objectifs en cours : +${fmt(reward.pointsAvailable)} pts${reward.reachableTier!==null?` → palier ${fmt(reward.reachableTier)}`:""}`));
+    if(reward.pointsAvailable!==null&&reward.pointsAvailable>0)box.append(el("span","",`Objectifs en cours : +${pointCount(reward.pointsAvailable)}${reward.reachableTier!==null?` → palier ${fmt(reward.reachableTier)}`:""}`));
     else if(summary.openLines>0)box.append(el("span","",`${fmt(summary.openLines)} objectif(s) à faire ou vérifier`));
     if(summary.claimableCount>0)box.append(el("span","",`${fmt(summary.claimableCount)} récompense(s) à récupérer`));
     if(box.childNodes.length)copy.append(box);
@@ -563,9 +566,9 @@ function appendEventCardProgress(copy,event){
   if(!hasProgress)return;
   const box=el("span","event-card__progress");box.setAttribute("aria-label","Progression personnelle");
   if(score!==null){
-    box.append(el("span","",goal?`${fmt(score)} / ${fmt(goal)} pts`:`${fmt(score)} pts`));
+    box.append(el("span","",goal?`${fmt(score)} / ${pointCount(goal)}`:`${pointCount(score)}`));
     if(goal){const track=el("span","event-card__progress-track"),bar=el("span","event-card__progress-bar");track.setAttribute("role","progressbar");track.setAttribute("aria-label","Progression de l’objectif");track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax",String(goal));track.setAttribute("aria-valuenow",String(Math.min(score,goal)));bar.style.width=`${Math.max(0,Math.min(100,Math.round(score/goal*100)))}%`;track.append(bar);box.append(track);}
-  }else if(partialPoints!==null)box.append(el("span","",`${fmt(partialPoints)} pts recensés · total incomplet`));
+  }else if(partialPoints!==null)box.append(el("span","",`${pointCount(partialPoints)} recensés · total incomplet`));
   if(progress?.completedTier!=null&&typeof progress.completedTier==="number"&&Number.isFinite(progress.completedTier))box.append(el("span","",`Dernier palier terminé : ${fmt(progress.completedTier+(Number(progress.completionOffset)||0))}`));
   if(claims.length)box.append(el("span","",`${new Set(claims).size} palier(s) à récupérer`));
   copy.append(box);
@@ -649,7 +652,8 @@ function characterNameFr(character){
 }
 function objectiveLabelFr(action){
   const french=String(action.label||"").trim(),english=String(action.labelEn||"").trim();
-  if(french&&french!==english)return french.replace(/\bblitz\b/gi,"Choc");
+  if(french&&(french!==english||/^(?:Combattre|Dépenser|Défendre|Terminer|Éliminer|Jouer|Connexion|Améliorer|Utiliser|Récupérer|Obtenir|Gagner)\b/i.test(french)))
+    return french.replace(/\bblitz\b/gi,"Choc");
   if(action.kind==="login")return "Connexion quotidienne";
   if(action.kind==="free")return "Récupérer l’offre gratuite";
   if(action.kind==="fight"){
@@ -721,10 +725,10 @@ function hasCompleteTierRewards(event){
 function saveDetailBudget(){
   try{sessionStorage.setItem(DETAIL_BUDGET_KEY,JSON.stringify([...state.detailRequestIds].slice(-DETAIL_BUDGET_MAX)));}catch{}
 }
-function loadPersonalDetail(id,{refresh=false}={}){
+function loadPersonalDetail(id,{refresh=false,frenchOnly=false}={}){
   const key=String(id),listed=getEvent(key,"fr");
   const cached=state.details.get(key);
-  if(!refresh&&cached&&Date.now()-cached.loadedAt<300000)return Promise.resolve(cached);
+  if(!refresh&&cached&&Date.now()-cached.loadedAt<300000&&(frenchOnly||cached.fullLanguage))return Promise.resolve(cached);
   refresh=refresh||state.detailRefreshEpoch>0||Boolean(cached);
   const existing=state.details.get("loading:"+key);if(existing)return existing;
   if(!state.detailRequestIds.has(key)&&state.detailRequestIds.size>=DETAIL_BUDGET_MAX)
@@ -732,12 +736,13 @@ function loadPersonalDetail(id,{refresh=false}={}){
   state.detailRequestIds.add(key);saveDetailBudget();
   const generation=state.personalGeneration;
   const refreshParam=refresh?{refresh:"1"}:{};
-  const task=Promise.all([personalApi({resource:"detail",eventId:key,lang:"en",...refreshParam}),
+  const task=Promise.all([frenchOnly?Promise.resolve({data:cached?.en||getEvent(key,"en")}):
+    personalApi({resource:"detail",eventId:key,lang:"en",...refreshParam}),
     personalApi({resource:"detail",eventId:key,lang:"fr",...refreshParam})]).then(([english,french])=>{
     if(generation!==state.personalGeneration)return {superseded:true};
     const pair={en:english.error?getEvent(key,"en"):english.data,
       fr:french.error?listed:french.data,progressSource:!french.error?french.data:null,
-      enRetrievedAt:english.retrievedAt||null,loadedAt:Date.now(),...(english.error||french.error?{error:english.error||french.error}:{})};
+      enRetrievedAt:english.retrievedAt||state.eventsEnRetrievedAt||null,fullLanguage:!frenchOnly,loadedAt:Date.now(),...(english.error||french.error?{error:english.error||french.error}:{})};
     if(pair.error&&cached)return {...cached,error:pair.error};
     state.details.set(key,pair);invalidatePersonalAnalysis();
     if(pair.fr)state.rewardDetails.set(key,rewardsFrom(pair.fr));
@@ -753,7 +758,9 @@ async function loadCommandCenterDetails(id,options={}){
   const generation=state.personalGeneration;
   const needed=candidates.filter(event=>{
     const loaded=state.details.get(String(event.id))?.fr;
-    return options.refresh||!hasCompleteTierRewards(loaded||event);
+    if(options.refresh)return true;
+    if(loaded)return false;
+    return isCommandCenterWrapper(event)?true:!hasAllObjectiveRewards(event);
   });
   let detailLimitReached=false;
   for(let offset=0;offset<needed.length;offset+=DETAIL_CONCURRENCY){
@@ -764,7 +771,7 @@ async function loadCommandCenterDetails(id,options={}){
       if(!state.detailRequestIds.has(eventId)){state.detailRequestIds.add(eventId);saveDetailBudget();}
       allowed.push(eventId);
     }
-    await Promise.all(allowed.map(eventId=>loadPersonalDetail(eventId,options)));
+    await Promise.all(allowed.map(eventId=>loadPersonalDetail(eventId,{...options,frenchOnly:true})));
     if(generation!==state.personalGeneration)return {superseded:true};
   }
   state.detailLimitReached=detailLimitReached;
@@ -826,7 +833,7 @@ function addActionRow(list,action,{portrait=true}={}){
   const details=[];
   if(action.premium)details.push("Objectif associé au Passe Premium · indication fournie par le jeu");
   if(action.progressState==="unknown")details.push("Progression : données indisponibles");
-  else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+fmt(action.cap)+" pts");
+  else if(Number.isFinite(action.progress)&&Number.isFinite(action.cap))details.push(fmt(action.progress)+" / "+pointCount(action.cap));
   if(action.remainingUnits!=null)details.push(fmt(action.soFarUnits)+" / "+fmt(action.capUnits)+" unités");
   if(action.kind==="login"&&action.remainingActions!=null&&action.loginResetWindows!=null){
     const remaining=action.remainingActions,windows=action.loginResetWindows;
@@ -880,27 +887,69 @@ function addSafeImage(parent,url,className,alt=""){
 }
 function rewardNameFr(item){
   const id=typeof item?.id==="string"?item.id:null;
+  const reference=id?state.itemReferences.get(id):null;
   if(typeof item?.characterId==="string"){
     const character=state.characters.find(entry=>String(entry.id)===item.characterId);
     if(character)return characterNameFr(character);
   }
   const catalog=id?inventoryCatalogItem(id):null;
   if(typeof catalog?.names?.fr==="string"&&catalog.names.fr.trim())return catalog.names.fr;
+  if(reference?.language==="fr"&&typeof reference.name==="string"&&reference.name)return reference.name;
   const supplied=typeof item?.name==="string"?stripTags(item.name):"";
   if(supplied&&supplied!==id)return supplied;
   return "Récompense non identifiée";
 }
-function appendRewardReference(parent,id,label){
-  if(typeof id!=="string"||!id||label!=="Récompense non identifiée")return;
-  const details=el("details","reward-reference"),code=el("code","",id);
-  details.append(el("summary","","Référence technique"),code);parent.append(details);
+// Resolve missing official illustrations in bounded batches from existing archives.
+let rewardReferenceJob=null;
+const rewardReferenceQueue=new Set(),rewardReferenceAttempted=new Set();
+function queueRewardReferences(rewards){
+  if(!state.storageNamespace)return;
+  for(const reward of rewards||[]){
+    const id=reward?.id;
+    if(typeof id!=="string"||!(/^[A-Za-z0-9:_-]{1,120}$/).test(id)||id.startsWith("EVTA_META_")||
+      state.itemReferences.has(id)||inventoryCatalogItem(id)?.icon||reward.icon||
+      rewardReferenceAttempted.has(id)||rewardReferenceAttempted.size+rewardReferenceQueue.size>=48)continue;
+    rewardReferenceQueue.add(id);
+  }
+  if(rewardReferenceJob||!rewardReferenceQueue.size)return;
+  const namespace=state.storageNamespace,generation=state.personalGeneration;
+  rewardReferenceJob=Promise.resolve().then(async()=>{
+    let changed=false;
+    while(rewardReferenceQueue.size&&generation===state.personalGeneration){
+      const ids=[...rewardReferenceQueue].slice(0,6);
+      ids.forEach(id=>{rewardReferenceQueue.delete(id);rewardReferenceAttempted.add(id);});
+      try{
+        const result=await api({resource:"item-references",ids:JSON.stringify(ids)});
+        if(generation!==state.personalGeneration||namespace!==state.storageNamespace)return;
+        for(const ref of result.items||[])if(ids.includes(ref.id)){
+          state.itemReferences.set(ref.id,ref);changed ||= Boolean(ref.icon||ref.name);
+        }
+      }catch{}
+    }
+    if(!changed||generation!==state.personalGeneration)return;
+    for(const node of document.querySelectorAll("[data-reward-reference]")){
+      const ref=state.itemReferences.get(node.dataset.rewardReference);
+      if(!ref)continue;
+      if(!node.querySelector(".reward-icon,.planner-mini-portrait")&&ref.icon)
+        addSafeImage(node,ref.icon,"reward-icon");
+      const label=node.querySelector("[data-reward-label]");
+      if(label&&ref.language==="fr"&&ref.name)label.textContent=fmt(Number(node.dataset.rewardQuantity))+" "+ref.name;
+    }
+    if(state.tab==="rewards")renderRewardSearch();
+  }).finally(()=>{
+    rewardReferenceJob=null;
+    if(rewardReferenceQueue.size)queueRewardReferences([]);
+  });
 }
 function renderCommandCenterReward(reward){
   const row=el("span","cc-reward");
-  if(reward.icon)addSafeImage(row,reward.icon,"reward-icon");
+  const icon=reward.icon||state.itemReferences.get(reward.id)?.icon||inventoryCatalogItem(reward.id)?.icon;
+  if(icon)addSafeImage(row,icon,"reward-icon");
   const label=reward.id?.startsWith("EVTA_META_")?"points de phase":rewardNameFr(reward);
-  row.append(el("span","",`${fmt(reward.quantity)} ${label}`));
-  appendRewardReference(row,reward.id,label);return row;
+  const copy=el("span","",`${fmt(reward.quantity)} ${label}`);copy.dataset.rewardLabel="";
+  row.dataset.rewardReference=reward.id||"";row.dataset.rewardQuantity=String(reward.quantity);
+  row.append(copy);queueRewardReferences([reward]);
+  return row;
 }
 function renderCommandCenterLines(parent,mission){
   if(!mission?.lines?.length)return;
@@ -914,7 +963,9 @@ function renderCommandCenterLines(parent,mission){
     copy.append(el("span","cc-line__progress",line.progressKnown?`${fmt(line.soFar)} / ${fmt(line.cap)}`:"Progression inconnue"));
     row.append(copy);
     if(line.rewards?.length){const rewards=el("div","cc-plan-rewards");line.rewards.forEach(reward=>rewards.append(renderCommandCenterReward(reward)));row.append(rewards);}
-    if(line.points!==null&&line.points>0)row.append(el("strong","cc-line__points",`+${fmt(line.points)} points de phase`));
+    if(line.unknownRewardCount>0)row.append(el("span","row-detail","Récompense non identifiée"));
+    if(Number.isFinite(line.deadline))row.append(el("span","row-detail","Fin dans "+durationLabel(line.deadline-Date.now()/1000)));
+    if(line.points!==null&&line.points>0)row.append(el("strong","cc-line__points",`+${pointCount(line.points)} de phase`));
     list.append(row);
   }
   parent.append(list);
@@ -930,7 +981,6 @@ function rewardListRows(parent,rewards){
     if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
     row.append(el("span","",label));
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
-    appendRewardReference(row,item?.id,label);
     list.append(row);
   }
   parent.append(list);
@@ -947,7 +997,7 @@ function renderMilestoneData(parent,milestone,title="Paliers et objectifs"){
   if(methods.length){
     section.append(el("h4","","Sources de points"));const rows=el("ul","event-data-list");
     for(const method of methods){const row=el("li","event-data-reward");row.append(el("span","",stripTags(method?.description||"Action")));
-      if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${fmt(method.points)} pts`));rows.append(row);}
+      if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${pointCount(method.points)}`));rows.append(row);}
     section.append(rows);
   }
   if(cappedScorings.length){
@@ -970,7 +1020,7 @@ function renderMilestoneData(parent,milestone,title="Paliers et objectifs"){
     const rows=el("div","event-tier-data");
     for(const [tierId,tier] of Object.entries(tiers).sort(([a],[b])=>Number(a)-Number(b))){
       const row=el("article","event-data-tier"),head=el("div","event-data-tier__head");
-      head.append(el("strong","",`Palier ${tierId}`));if(typeof tier?.goal==="number"&&Number.isFinite(tier.goal))head.append(el("span","",`${fmt(tier.goal)} pts`));
+      head.append(el("strong","",`Palier ${tierId}`));if(typeof tier?.goal==="number"&&Number.isFinite(tier.goal))head.append(el("span","",`${pointCount(tier.goal)}`));
       row.append(head);rewardListRows(row,tier?.rewards);rows.append(row);
     }
     for(const [key,value] of Object.entries(objective)){
@@ -980,7 +1030,7 @@ function renderMilestoneData(parent,milestone,title="Paliers et objectifs"){
     for(const range of ranges){
       const row=el("article","event-data-tier"),kind=range?.type==="rank"?"Classement":"Meilleurs classements";
       row.append(el("strong","",`${kind} · ${range?.start===range?.stop?`#${range?.start}`:`#${range?.start}–${range?.stop}`}`));
-      if(typeof range?.minRangeScore==="number"&&Number.isFinite(range.minRangeScore))row.append(el("p","row-detail",`Score minimum : ${fmt(range.minRangeScore)} pts`));
+      if(typeof range?.minRangeScore==="number"&&Number.isFinite(range.minRangeScore))row.append(el("p","row-detail",`Score minimum : ${pointCount(range.minRangeScore)}`));
       rewardListRows(row,range?.rewards);rows.append(row);
     }
     if(rows.childNodes.length){const details=el("details","event-bracket-details");details.append(el("summary","",`${bracket?.id&&bracket.id!=="default"?`Objectifs · ${bracket.id}`:"Objectifs"}`),rows);section.append(details);}
@@ -1026,7 +1076,7 @@ function renderUncappedSources(parent,event){
   const list=el("ul","event-data-list");
   for(const method of methods){
     const row=el("li","event-data-reward"),label=stripTags(method?.description||"Action");row.append(el("span","",label||"Action"));
-    if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${fmt(method.points)} pts`));
+    if(typeof method?.points==="number"&&Number.isFinite(method.points))row.append(el("strong","",`+${pointCount(method.points)}`));
     list.append(row);
   }
   section.append(list);parent.append(section);
@@ -1063,18 +1113,19 @@ function appendCommandCombatPlan(parent,plan){
     verdict.unknown?"Progression ou faisabilité inconnue":"Aucune action faisable avec ce roster";
   const verdictBox=el("p",verdict.status==="all"||verdict.status==="done"?"cc-verdict cc-verdict--ok":verdict.status==="partial"?"cc-verdict cc-verdict--warn":"cc-verdict cc-verdict--muted",label);
   parent.append(verdictBox);
-  if(verdict.points!==null)parent.append(el("p","row-detail",`Gains connus des actions faisables : +${fmt(verdict.points)} points de phase.`));
+  if(verdict.points!==null)parent.append(el("p","row-detail",`Gains connus des actions faisables : +${frenchCount(verdict.points,"point")} de phase.`));
   if(plan.actions?.length){
     parent.append(el("h5","cc-plan-heading","Combats et dépenses à faire"));
     for(const action of plan.actions){
       const card=el("article","cc-plan-action"),head=el("div","cc-plan-action-head");
       if(action.character?.portrait)addSafeImage(head,action.character.portrait,"character-portrait",action.title);
       head.append(el("strong","",action.title||"Action"));
+      const first=action.lines?.[0],source=action.sourceAction;
+      const unit=source?.unit||"combat",noun=({card:"carte",wave:"vague",login:"connexion",activity:"partie"})[unit]||"combat";
       const count=action.kind==="spend"?`${fmt(action.units?.remaining)} ${action.units?.resourceLabel||"à dépenser"}`:
-        action.kind==="login"?`${fmt(action.fights)} connexion(s)`:
-        action.fights==null?"Nombre inconnu":`${fmt(action.fights)} combat(s)`;
+        action.fights==null?"Nombre inconnu":frenchCount(action.fights,noun);
       head.append(el("span","cc-plan-action-count",count));card.append(head);
-      if(action.points!==null)card.append(el("p","row-detail",`Jusqu’à +${fmt(action.points)} points de phase.`));
+      if(action.points!==null)card.append(el("p","row-detail",`Jusqu’à +${frenchCount(action.points,"point")} de phase.`));
       else card.append(el("p","row-detail","Points de phase indisponibles pour cette série."));
       const lineLabels=(action.lines||[]).map(line=>line.label).filter(Boolean);
       if(lineLabels.length)card.append(el("p","row-detail","Objectifs concernés : "+lineLabels.join(" · ")));
@@ -1088,7 +1139,7 @@ function appendCommandCombatPlan(parent,plan){
       const card=el("article","cc-plan-action cc-plan-action--blocked");
       card.append(el("strong","",unlock.title||"Personnage ou équipe"));
       card.append(el("p","row-detail",`${fmt(unlock.lines.length)} objectif(s) · ${[...new Set(unlock.lines.map(line=>commandPlanReason(line.reason)))].join(" · ")}`));
-      if(unlock.points!==null)card.append(el("p","row-detail",`Potentiel de la série : +${fmt(unlock.points)} points de phase si les prérequis sont remplis.`));
+      if(unlock.points!==null)card.append(el("p","row-detail",`Potentiel de la série : +${frenchCount(unlock.points,"point")} de phase si les prérequis sont remplis.`));
       parent.append(card);
     }
   }
@@ -1113,10 +1164,10 @@ function commandPlanningData(wrapper){
     const eventEn=withPersonalScoring(pair?.en||listed,
       newerList?[listed,pair?.progressSource]:[pair?.progressSource,listed],{preferSources:newerList});
     const analysis=analyzeMilestoneEvent({eventEn,eventFr:pair?.fr||getEvent(id,"fr"),
-      roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,stock:effectiveStock()});
-    series.push({feeder:pair?.en||feeder,analysis});
+      roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,resourceCatalog:state.resourceCatalog,stock:effectiveStock()});
+    series.push({feeder:eventEn,analysis});
   }
-  const analysis=buildCommandPlanningAnalysis({wrapper:en,series,tiersById});
+  const analysis=buildCommandPlanningAnalysis({wrapper:en,series,tiersById,occurrences:state.eventsEn});
   analysis.event.name=displayName(getEvent(en.id,"fr")||en);
   return {analysis,series,tiersById};
 }
@@ -1159,16 +1210,16 @@ function compactSummary(parent,analysis,{phase=false}={}){
   const partial=(analysis.actions||[]).some(a=>overviewFreeWithoutCounter(a));
   const block=el("section","planner-compact-block planner-summary"),metrics=el("div","planner-summary-metrics");
   const metric=(label,value,extra,cls)=>{const box=el("div"),number=el("strong","planner-score");
-    number.textContent=typeof value==="number"?fmt(value)+"\u00a0pts":value;
+    number.textContent=typeof value==="number"?pointCount(value):value;
     box.append(el("span","",label),number);
     if(extra)box.append(el("small",cls||"row-detail",extra));return box;};
   metrics.append(metric(phase?"Points de phase":"Score actuel",known?event.points:"Inconnu",current?`Palier ${current.tier} atteint`:null),
     metric(phase?"Projection de phase":partial?"Projection gratuite partielle":"Projection gratuite",projected===null?"Inconnue":projected,
-      known?`+${fmt(gain)} pts gratuits`:"Gains à vérifier","planner-free-gain"));
+      known?`+${frenchCount(gain,"pt","gratuit")}`:"Gains à vérifier","planner-free-gain"));
   block.append(metrics);
   if(target&&target.goal>0){
     const progress=el("div","planner-summary-progress");
-    progress.append(el("strong","",`Prochain palier : ${target.tier} — ${fmt(target.goal)} pts`));
+    progress.append(el("strong","",`Prochain palier : ${target.tier} — ${pointCount(target.goal)}`));
     const bar=el("div","progress-track planner-progress-segments");bar.setAttribute("role","progressbar");
     bar.setAttribute("aria-label","Progression vers le prochain palier");bar.setAttribute("aria-valuemin","0");
     bar.setAttribute("aria-valuemax",String(target.goal));bar.setAttribute("aria-valuenow",String(Math.min(event.points,target.goal)));
@@ -1177,14 +1228,21 @@ function compactSummary(parent,analysis,{phase=false}={}){
     }
     progress.append(bar);
     progress.append(el("span",projected===null?"row-detail":missing?"row-detail":"planner-accessible",
-      projected===null||partial?"Projection à vérifier":missing?`${fmt(missing)} pts supplémentaires nécessaires`:"Accessible gratuitement"));
+      projected===null||partial?"Projection à vérifier":missing?`${frenchCount(missing,"pt","supplémentaire")} nécessaire${missing===1?"":"s"}`:"Accessible gratuitement"));
     block.append(progress);
   }else if(known)block.append(el("p","row-detail","Dernier palier atteint"));
   if(known&&event.progressState==="estimated")block.append(el("p","row-detail","Score estimé"));
   if(phase){
+    const future=analysis.recurringProjections||[];
+    if(future.length){
+      for(const certainty of ["certain","conditional"]){
+        const points=future.filter(row=>row.certainty===certainty).reduce((sum,row)=>sum+row.points,0);
+        if(points)block.append(el("p","row-detail",(certainty==="certain"?"Occurrences futures":"Occurrences futures conditionnelles")+" · +"+frenchCount(points,"pt")+" de phase"));
+      }
+    }
     const conditional=(analysis.actions||[]).filter(a=>a.status==="unknown"&&a.progressState==="unknown"&&Number.isSafeInteger(a.phasePoints)&&a.phasePoints>0&&["fight","mode","login"].includes(a.kind));
     const possible=conditional.reduce((sum,a)=>sum+a.phasePoints,0);
-    if(possible)block.append(el("p","row-detail",`Jusqu’à +${fmt(possible)} pts de phase à vérifier`));
+    if(possible)block.append(el("p","row-detail",`Jusqu’à +${pointCount(possible)} de phase à vérifier`));
   }
   parent.append(block);
 }
@@ -1197,7 +1255,7 @@ function planningCompactSummary(parent,analysis,{phase=false}={}){
   const block=el("section","planner-compact-block planner-summary");
   const metrics=el("div","planner-summary-metrics");
   const metric=(label,value)=>{const box=el("div"),number=el("strong","planner-score");
-    if(typeof value==="number")number.textContent=fmt(value)+"\u00a0pts";else number.textContent=value;
+    if(typeof value==="number")number.textContent=pointCount(value);else number.textContent=value;
     box.append(el("span","",label),number);return box;};
   metrics.append(metric(phase?"Points de phase":"Score actuel",known?event.points:"Inconnu"),
     metric(phase?"Projection de phase":"Projection gratuite",projected===null?"Inconnue":projected));
@@ -1209,14 +1267,21 @@ function planningCompactSummary(parent,analysis,{phase=false}={}){
     const fill=el("span");fill.style.width=Math.max(0,Math.min(100,event.points/target.goal*100))+"%";bar.append(fill);
     const current=analysis.tiers.filter(tier=>tier.goal<=event.points).at(-1);
     const missing=Math.max(0,target.goal-(projected??event.points));
-    progress.append(el("span","",`Palier visé ${target.tier} · ${fmt(target.goal)} pts`),bar);
+    progress.append(el("span","",`Palier visé ${target.tier} · ${pointCount(target.goal)}`),bar);
     progress.append(el("span","row-detail",`${fmt(missing)} pt${missing===1?"":"s"} restant${missing===1?"":"s"} après projection`+
       (current?` · palier atteint ${current.tier}`:"")));
     block.append(progress);
   }
-  if(reached||gain)block.append(el("p","row-detail",`+${fmt(gain)} pts d’actions identifiées`+
+  if(reached||gain)block.append(el("p","row-detail",`+${pointCount(gain)} d’actions identifiées`+
     (reached?` · palier projeté ${reached.tier}`:"")+(event.progressState==="estimated"?" · score estimé":"")));
   if(phase){
+    const future=analysis.recurringProjections||[];
+    if(future.length){
+      for(const certainty of ["certain","conditional"]){
+        const points=future.filter(row=>row.certainty===certainty).reduce((sum,row)=>sum+row.points,0);
+        if(points)block.append(el("p","row-detail",(certainty==="certain"?"Occurrences futures":"Occurrences futures conditionnelles")+" · +"+frenchCount(points,"pt")+" de phase"));
+      }
+    }
     const conditional=(analysis.actions||[]).filter(a=>a.status==="unknown"&&a.progressState==="unknown"&&
       Number.isSafeInteger(a.phasePoints)&&a.phasePoints>0&&["fight","mode","login"].includes(a.kind));
     const possible=conditional.reduce((sum,a)=>sum+a.phasePoints,0);
@@ -1233,7 +1298,7 @@ function compactRewards(parent,analysis){
       const score=analysis.event.points,claimable=analysis.event.claimableTiers;
       const status=Array.isArray(claimable)&&claimable.includes(tier.tier)?"À réclamer":
         Number.isSafeInteger(score)&&score>=tier.goal?"Atteint":"À venir";
-      const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts · ${status}`));
+      const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${pointCount(tier.goal)} · ${status}`));
       for(const reward of tier.rewards){
         const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
         chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+(reward.premium?" · Passe Premium":"")));row.append(chip);
@@ -1475,7 +1540,7 @@ function compactObjectiveRows(parent,actions,{phase=false}={}){
     const progress=Number.isSafeInteger(action.progress)&&Number.isSafeInteger(action.cap)
       ?` · ${fmt(action.progress)} / ${fmt(action.cap)}`:"";
     const count=action.status!=="done"&&Number.isSafeInteger(action.fightsLeft)&&action.fightsLeft>0
-      ?` · ${fmt(action.fightsLeft)} combat${action.fightsLeft===1?"":"s"} restant${action.fightsLeft===1?"":"s"}`:"";
+      ?` · ${frenchCount(action.fightsLeft,({card:"carte",wave:"vague",login:"connexion",activity:"partie"})[action.unit]||"combat",["card","wave","login","activity"].includes(action.unit)?"restante":"restant")}`:"";
     const requirement=action.status==="blocked"&&action.reason?rosterRequirementText(action.reason.code,action.reason):null;
     copy.append(el("strong","",label));
     if(action.subject?.type==="team")copy.append(el("span","row-detail",combatInstruction(action.mode,action.combatRole,action.subject.all,action.winRequired)));
@@ -1488,6 +1553,14 @@ function compactObjectiveRows(parent,actions,{phase=false}={}){
     else if(requirement)copy.append(el("span","row-detail",requirement));
     if(phase&&Number.isSafeInteger(action.phasePoints)&&action.status!=="done")
       copy.append(el("span","row-detail",fmt(action.phasePoints)+" pt"+(action.phasePoints===1?"":"s")+" de phase"));
+    if(phase&&action.directRewards?.length){
+      const rewards=el("div","cc-plan-rewards");
+      for(const reward of action.directRewards)rewards.append(renderCommandCenterReward(reward));
+      copy.append(rewards);
+    }
+    if(phase&&action.unknownRewardCount>0)copy.append(el("span","row-detail","Récompense non identifiée"));
+    if(phase&&Number.isFinite(action.deadline)&&action.status!=="done")
+      copy.append(el("span","row-detail","Fin dans "+durationLabel(action.deadline-Date.now()/1000)));
     row.append(copy);list.append(row);
   }
   parent.append(list);
@@ -1523,9 +1596,9 @@ function compactEventSections(parent,analysis,{phase=false}={}){
       copy.append(el("strong","",action.kind==="login"?"Connexion quotidienne":objectiveLabelFr(action)),
         el("span","row-detail",count));
       if(Number.isSafeInteger(action.progress)&&Number.isSafeInteger(action.cap))
-        copy.append(el("span","row-detail",`${fmt(action.progress)} / ${fmt(action.cap)} pts`));
+        copy.append(el("span","row-detail",`${fmt(action.progress)} / ${pointCount(action.cap)}`));
       if(action.requirementDetails?.length)renderRequirementFacts(copy,action);
-      row.append(copy,el("span","planner-gain",`+${fmt(single.points)} pts`));section.append(row);
+      row.append(copy,el("span","planner-gain",`+${pointCount(single.points)}`));section.append(row);
     }
     for(const group of groups.filter(g=>g.rows.length>1&&!g.login)){
       const mode=compactMode(group.mode),uses=fmt(group.uses);
@@ -1651,13 +1724,26 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
     const target=overviewTargetTier(resolved);
     targetRewardPreview(root,target,{phase:command});
     if(command){
-      const periods=[["day","Aujourd’hui"],["week","Cette semaine"],["event","Pendant l’événement"],["unknown","Autres périodes"]];
+      const periods=[["day","Aujourd’hui"],["week","Cette semaine"],["month","Ce mois-ci"],
+        ["event","Pendant l’événement"],["custom","Périodes personnalisées"],["once","Objectifs uniques"]];
       for(const [period,label] of periods){
         const rows=resolved.actions.filter(a=>a.period===period&&a.status!=="done");
         if(rows.length)compactDetails(root,`${label} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase:true}));
       }
+      const other=new Map();
+      for(const row of resolved.actions.filter(a=>a.period==="unknown"&&a.status!=="done")){
+        if(!other.has(row.seriesId))other.set(row.seriesId,[]);
+        other.get(row.seriesId).push(row);
+      }
+      for(const rows of other.values()){
+        const end=Math.min(...rows.map(row=>row.deadline).filter(Number.isFinite));
+        const title=Number.isFinite(end)?"Série · fin dans "+durationLabel(end-Date.now()/1000):"Autres périodes";
+        compactDetails(root,`${title} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase:true}));
+      }
       const done=resolved.actions.filter(a=>a.status==="done");
       if(done.length)compactDetails(root,`Objectifs terminés · ${done.length}`,body=>compactObjectiveRows(body,done,{phase:true}));
+      const unknown=(resolved.unparsed||[]).filter(a=>a.source==="capped");
+      if(unknown.length)compactDetails(root,`À vérifier · ${unknown.length}`,body=>compactObjectiveRows(body,unknown,{phase:true}));
       compactRewards(root,resolved);
     }else compactEventSections(root,resolved);
   }else{
@@ -1695,7 +1781,7 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
 }
 function resourcePlanLabel(item){
   const names=(item.resources||[item.resource]).filter(Boolean).map(key=>RESOURCES[key]?.label?.fr||"ressource non identifiée").join(" / ");
-  return `${fmt(item.units)} ${names}${item.perDay?` · ${fmt(item.perDay)} par jour`:""}${item.points?` · ${fmt(item.points)} pts`:""}`;
+  return `${fmt(item.units)} ${names}${item.perDay?` · ${fmt(item.perDay)} par jour`:""}${item.points?` · ${pointCount(item.points)}`:""}`;
 }
 function upgradeKindLabel(kind,lever=null){
   if(kind==="ability")return "capacité "+({basic:"de base",special:"spéciale",ultimate:"ultime",passive:"passive"}[lever?.ability]||"");
@@ -1813,7 +1899,7 @@ function requestStrategicDetails(rows){
     if(row.command){
       const feeders=commandCenterFeeders(getEvent(id,"en")||row.item,state.eventsEn,Date.now()/1000);
       return [row.item,...feeders].some(item=>!state.details.has(String(item.id))&&
-        !hasCompleteTierRewards(item)&&!state.detailRequestIds.has(String(item.id)));
+        !hasAllObjectiveRewards(item)&&!state.detailRequestIds.has(String(item.id)));
     }
     return row.analysis.supported&&!state.details.has(id)&&!state.detailRequestIds.has(id);
   });
@@ -1906,17 +1992,18 @@ function refreshStrategyView(){
   }
   if(window.scrollY!==y)scrollImmediately(y);
 }
-function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
+function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityEventId=null}={}){
   if(!strategy)return;
   const outcomes=el("section","planner-compact-block");
   outcomes.append(el("h4","",conditional?"Recommandation conditionnelle":"Recommandations"));
-  const benefited=strategy.events.filter(event=>event.pointsGained>0);
-  const visible=rows.length>1?benefited.filter(event=>event.tiersReached.length):benefited;
+  const benefited=strategy.events.filter(event=>event.pointsGained>0)
+    .sort((a,b)=>Number(b.id===priorityEventId)-Number(a.id===priorityEventId));
+  const visible=rows.length>1?benefited.filter(event=>event.id===priorityEventId||event.tiersReached.length):benefited;
   const resultRow=event=>{
     const row=el("div","planner-result-row");
-    row.append(el("strong","",event.name),el("span","row-detail",`${fmt(event.currentPoints)} → ${fmt(event.pointsAfter)} pts`+
+    row.append(el("strong","",event.name),el("span","row-detail",`${fmt(event.currentPoints)} → ${pointCount(event.pointsAfter)}`+
       (event.tiersReached.length?` · palier ${event.reachedTier}`:` · cible ${event.targetTier} à atteindre`)));
-    if(event.freePoints>0)row.append(el("span","row-detail",`dont ${fmt(event.freePoints)} pts d’actions gratuites`));
+    if(event.freePoints>0)row.append(el("span","row-detail",`dont ${pointCount(event.freePoints)} d’actions gratuites`));
     if(event.tiersReached.some(t=>t.rewards?.length))compactDetails(row,"Récompenses",details=>{
       for(const tier of event.tiersReached)for(const reward of tier.rewards||[])
         details.append(el("p","row-detail",`Palier ${tier.tier} · ${fmt(reward.quantity)} ${rewardNameFr(reward)||"Récompense"}`));
@@ -2003,6 +2090,30 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false}={}){
         (stock?` · ${fmt(stock.quantity)} détenus · ${fmt(Math.max(0,cost.quantity-stock.quantity))} manquants`:" · stock à vérifier")));details.append(row);
     }
   });
+  if(strategy.costs.length){
+    const choices={};
+    for(const choice of strategy.selected||[]){
+      const p=byId.get(choice.id)?.presentation;
+      if(choice.kind==="upgrade"&&p?.character?.id)choices[choice.id]={characterId:p.character.id,kind:p.kind,to:p.to};
+    }
+    const direct=new Map(rows.flatMap(row=>upgradeRewardPreview(row.analysis,choices)).map(row=>[row.id,row]));
+    const before={},after={};
+    for(const event of strategy.events||[]){
+      before[event.id]=event.currentPoints+(event.freePoints||0);after[event.id]=event.pointsAfter;
+    }
+    const rewards=mergeRewardItems([...direct.values()].flatMap(row=>row.rewards).concat(projectedTierRewards(rows,before,after)));
+    if(rewards.length)compactDetails(panel,"Coût et récompenses possibles",details=>{
+      details.append(el("p","row-detail","Le coût brut doit être financé avant de récupérer les récompenses."));
+      const chips=el("div","cc-plan-rewards");
+      for(const reward of rewards)chips.append(renderCommandCenterReward(reward));
+      details.append(chips);
+      for(const cost of strategy.costs){
+        const receipt=rewards.find(r=>r.id===cost.resource)?.quantity||0;
+        if(receipt)details.append(el("p","row-detail",upgradeMaterialName(cost.resource)+" · coût brut "+
+          fmt(cost.quantity)+" · coût net conditionnel "+fmt(cost.quantity-receipt)));
+      }
+    });
+  }
   if(conditional&&strategy.missingStocks?.length)panel.append(el("p","row-detail","Vérifie les stocks indiqués avant de suivre ce plan."));
 }
 function renderEmbeddedPlanning(parent,analysis,redraw=false){
@@ -2018,17 +2129,17 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
   const selectedTier=tiers.some(t=>t.tier===state.personal.targets[id])?state.personal.targets[id]:tiers[0].tier;
   const label=el("label","planner-target","Palier visé"),select=el("select","strategy-target-select");
   select.dataset.personalTarget=id;
-  for(const tier of tiers){const option=el("option","",`Palier ${tier.tier} · ${fmt(tier.goal)} pts`);option.value=String(tier.tier);select.append(option);}
+  for(const tier of tiers){const option=el("option","",`Palier ${tier.tier} · ${pointCount(tier.goal)}`);option.value=String(tier.tier);select.append(option);}
   select.value=String(selectedTier);label.append(select);host.append(label);
   const target=tiers.find(t=>t.tier===selectedTier)||tiers[0];
   const free=summarizePlayableActions(analysis).filter(g=>!g.conditionalProgress).reduce((n,g)=>n+g.points,0);
-  host.append(el("p","row-detail",`${fmt(Math.max(0,target.goal-score))} pts nécessaires · +${fmt(free)} pts gratuits accessibles`));
+  host.append(el("p","row-detail",`${frenchCount(Math.max(0,target.goal-score),"pt","nécessaire")} · +${frenchCount(free,"pt","gratuit")} accessible${free===1?"":"s"}`));
   const now=Math.floor(Date.now()/1000);
   const rows=strategicAnalyses(now).filter(row=>row.analysis?.supported&&Number.isSafeInteger(row.analysis.event.points));
   if(!rows.some(row=>String(row.analysis.event.id)===id))rows.push({analysis,name:analysis.event.name});
   const projected=personalProjection(rows)[id];
   if(Object.keys(state.personal.upgrades).length&&Number.isSafeInteger(projected))
-    host.append(el("p","row-detail",`Avec les choix planifiés · ${fmt(score)} → ${fmt(projected)} pts projetés`));
+    host.append(el("p","row-detail",`Avec les choix planifiés · ${fmt(score)} → ${pointCount(projected)} projetés`));
   // Other active events provide context without creating a player choice.
   const requested=Object.fromEntries(rows.map(row=>{
     const current=row.analysis.event.points;
@@ -2072,10 +2183,16 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       if(state.storageNamespace===namespace){state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
     });
   }
-  if(missing.length||state.strategyDiscoveryJob)host.append(el("p","row-detail","Vérification des coûts disponibles…"));
+  if(state.strategyDiscoveryJob)host.append(el("p","row-detail","Vérification des coûts disponibles…"));
+  else {
+    const costStates=discovery.map(lever=>getCost(lever)?.status||"unavailable");
+    if(costStates.length&&costStates.some(status=>status!=="known"))
+      host.append(el("p","row-detail",costStates.some(status=>status==="known")
+        ?"Coûts partiellement disponibles":"Coûts indisponibles"));
+  }
   const analyses=selectedRows.map(row=>({...row.analysis,event:{...row.analysis.event,name:row.name},strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
     .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
-  const resourceFor=key=>{const resource=RESOURCES[key];return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:null;};
+  const resourceFor=key=>{const resource=RESOURCES[key],item=inventoryCatalogItem(key);return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:item?.id?{itemId:item.id,label:item.names?.fr||key}:null;};
   const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
     criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy});
   const optionMap=new Map();
@@ -2086,9 +2203,9 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     }
   state.personalOptions=optionMap;
   const chosen=result.strategies?.[0],conditional=result.conditionalStrategies?.[0];
-  if(chosen)appendStrategy(host,chosen,result.options,selectedRows);
+  if(chosen)appendStrategy(host,chosen,result.options,selectedRows,{priorityEventId:id});
   if(conditional&&conditional.selected.some(choice=>choice.kind==="upgrade"))
-    compactDetails(host,"Recommandation conditionnelle",body=>appendStrategy(body,conditional,result.conditionalOptions,selectedRows,{conditional:true}));
+    compactDetails(host,"Recommandation conditionnelle",body=>appendStrategy(body,conditional,result.conditionalOptions,selectedRows,{conditional:true,priorityEventId:id}));
   // Possible upgrades are independent of the optimizer's recommendation.
   const possible=[];
   for(const lever of analysis.strategyLevers||analysis.levers||[]){
@@ -2130,9 +2247,9 @@ function openPersonalEvent(id){
   if(!canAnalyze(id)||state.skipped.has(String(id)))return;
   setTab("events");void showSelected(id);
 }
-function personalProjection(rows){
+function personalProjection(rows,choices=state.personal.upgrades){
   const free=summarizeSharedPlayableActions(rows.map(row=>row.analysis));
-  return personalProjectedScores(rows,free,state.personal.upgrades,lever=>{
+  return personalProjectedScores(rows,free,choices,lever=>{
     const classId=lever.kind==="iso"?activeIsoClass(lever.character?.id):null;
     return upgradeIdentity({...lever,isoClass:classId});
   });
@@ -2176,12 +2293,36 @@ function updateDeadlines(){
   scheduleDeadlines();
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")updateDeadlines();else clearTimeout(deadlineTimer);});
+let commandRewardJob=null;
+const commandRewardAttempts=new Set();
+function requestCommandRewards(rows){
+  const namespace=state.storageNamespace;
+  const targets=rows.filter(row=>row.command&&!commandRewardAttempts.has(namespace+":"+row.item.id))
+    .filter(row=>commandCenterFeeders(getEvent(row.item.id,"en")||row.item,state.eventsEn,Date.now()/1000)
+      .some(event=>!state.details.has(String(event.id))&&!hasAllObjectiveRewards(event)));
+  if(commandRewardJob||!targets.length)return;
+  for(const row of targets)commandRewardAttempts.add(namespace+":"+row.item.id);
+  commandRewardJob=(async()=>{
+    for(const row of targets){
+      if(state.storageNamespace!==namespace)break;
+      await loadCommandCenterDetails(row.item.id);
+    }
+  })().finally(()=>{
+    commandRewardJob=null;
+    if(state.storageNamespace){
+      invalidatePersonalAnalysis();
+      if(state.tab==="todo")renderTodo();
+      else if(state.tab==="rewards")renderRewardSearch();
+    }
+  });
+}
 function renderTodo(){
   const root=$("todo-view");root.replaceChildren();
   if(!state.storageNamespace||!eligibilityAvailable()){
     root.append(el("p","muted","Connecte ton compte pour retrouver tes actions."));return;
   }
   const rows=strategicAnalyses(Math.floor(Date.now()/1000));
+  requestCommandRewards(rows);
   const free=summarizeSharedPlayableActions(rows.map(row=>row.analysis));
   const section=el("section","planner-compact-block");section.append(el("h3","","Actions gratuites · "+free.length));
   const entries=[];
@@ -2216,8 +2357,10 @@ function renderTodo(){
       for(const c of group.teamSubject.characters)addSafeImage(portraits,c.portrait,"team-portrait",characterNameFr(c));
       row.append(portraits);
     }else if(person)addSafeImage(row,person.portrait,"planner-mini-portrait",characterNameFr(person));
+    const source=group.members?.find(m=>person&&m.action.character?.id===person.id)?.action||group.members?.[0]?.action;
     const name=group.login?"Connexion quotidienne":team?group.teamSubject.name:
-      compactMode(group.mode)+(person?" · "+characterNameFr(person):group.trait?" · Personnages de trait":"");
+      source?objectiveLabelFr(source):
+      compactMode(group.mode)+(group.trait?" · Personnages de trait":"");
     copy.append(el("strong","",name),el("span","row-detail","Action gratuite"));
     if(team)copy.append(el("span","row-detail",combatInstruction(group.mode,group.role,group.teamSubject.all,group.winRequired)));
     if(person){
@@ -2225,13 +2368,32 @@ function renderTodo(){
       for(const m of group.members.filter(m=>m.action.character?.id===person.id)){
         const key=m.event.id+":"+m.action.index;if(seen.has(key))continue;seen.add(key);
         if(Number.isSafeInteger(m.action.progress)&&Number.isSafeInteger(m.action.cap))
-          copy.append(el("span","row-detail",m.event.name+" · "+fmt(m.action.progress)+" / "+fmt(m.action.cap)+" pts"));
+          copy.append(el("span","row-detail",m.event.name+" · "+fmt(m.action.progress)+" / "+pointCount(m.action.cap)));
       }
     }
-    copy.append(el("span","row-detail",remainingActionsLabel(uses,group.login)));
+    const unit=group.members?.[0]?.action.unit|| (group.login?"login":"combat");
+    const units={card:"carte",wave:"vague",activity:"partie",login:"connexion",combat:"combat"};
+    const noun=units[unit]||"combat",adjective=["carte","vague","partie","connexion"].includes(noun)?"restante":"restant";
+    copy.append(el("span","row-detail",frenchCount(uses,noun,adjective)));
+    const completed=new Set(),rewards=[];
+    for(const member of group.members||[]){
+      const action=member.action,key=action.objectiveRewardId;
+      if(!key||completed.has(key)||!Number.isSafeInteger(action.remaining)||!Number.isSafeInteger(action.pointsPerAction)||
+        uses<Math.ceil(action.remaining/action.pointsPerAction))continue;
+      completed.add(key);rewards.push(...(action.directRewards||[]));
+    }
+    const items=mergeRewardItems(rewards);
+    if(items.length){
+      const chips=el("div","cc-plan-rewards");
+      for(const item of items)chips.append(renderCommandCenterReward(item));
+      copy.append(chips);
+    }
     if(person&&group.characters.length>1)copy.append(el("span","row-detail","Peut être réalisé dans le même combat."));
+    const end=firstDeadline(events);
+    const countdown=el("span","row-detail","À terminer dans "+durationLabel(end-Date.now()/1000));
+    countdown.dataset.timeTarget=String(end);copy.append(countdown);
     for(const event of events){
-      const link=el("button","personal-event-link",event.name+" · +"+fmt(event.points)+" pts · "+eventDate(event.endTime));
+      const link=el("button","personal-event-link",event.name+" · +"+pointCount(event.points)+" · "+eventDate(event.endTime));
       link.type="button";link.dataset.openPersonalEvent=event.id;copy.append(link);
     }
     row.append(copy);section.append(row);
@@ -2274,10 +2436,29 @@ function renderTodo(){
     if(summary.resources.some(c=>c.held===null||c.missing>0))
       investments.append(el("p","row-detail","Les projections restent conditionnelles aux ressources nécessaires."));
     const projected=personalProjection(rows);
+    const previews=rows.flatMap(row=>upgradeRewardPreview(row.analysis,state.personal.upgrades));
+    const unique=new Map(previews.map(row=>[row.id,row]));
+    const tierRewards=projectedTierRewards(rows,personalProjection(rows,{}),projected);
+    const rewards=mergeRewardItems([...unique.values()].flatMap(row=>row.rewards).concat(tierRewards));
+    const balances=Object.fromEntries(summary.resources.map(row=>[row.resource,row.held]));
+    const sequence=investmentSequence(visiblePlanned.map(item=>({id:item.key,costs:item.costs,costQuality:item.costQuality})),balances);
+    if(sequence.steps.some(step=>step.status!=="funded"))
+      investments.append(el("p","row-detail","Le financement initial reste à vérifier dans l’ordre des choix."));
+    if(rewards.length){
+      investments.append(el("p","row-detail","Récompenses conditionnelles des objectifs et paliers supplémentaires"));
+      const chips=el("div","cc-plan-rewards");
+      for(const reward of rewards)chips.append(renderCommandCenterReward(reward));
+      investments.append(chips);
+      for(const cost of summary.resources){
+        const receipt=rewards.find(r=>r.id===cost.resource)?.quantity||0;
+        if(receipt>0)investments.append(el("p","row-detail",
+          upgradeMaterialName(cost.resource)+" · coût brut "+fmt(cost.quantity)+" · coût net conditionnel "+fmt(cost.quantity-receipt)));
+      }
+    }
     for(const row of rows){
       const id=String(row.analysis.event.id),score=row.analysis.event.points;
       if(Number.isSafeInteger(projected[id])&&projected[id]>score)
-        investments.append(el("p","row-detail",row.name+" · "+fmt(score)+" → "+fmt(projected[id])+" pts projetés"));
+        investments.append(el("p","row-detail",row.name+" · "+fmt(score)+" → "+pointCount(projected[id])+" projeté"+(projected[id]===1?"":"s")));
     }
   }
   root.append(investments);
@@ -2321,22 +2502,35 @@ function renderRewardSearch(){
   if(!state.storageNamespace||!eligibilityAvailable()){results.append(el("p","muted","Les récompenses personnelles sont indisponibles."));return;}
   const selection=calendarSelection("all",false);
   const events=[...new Map([...Object.values(selection.groups).flat()]
-    .filter(e=>!state.skipped.has(String(e.id))&&selection.allowed.has(String(e.id))&&Number(e.endTime)>Date.now()/1000)
+    .filter(e=>!state.skipped.has(String(e.id))&&selection.allowed.has(String(e.id))&&
+      Number(e.startTime)<=Date.now()/1000&&Number(e.endTime)>Date.now()/1000)
     .map(e=>[String(e.id),e])).values()];
   for(const event of events){const option=el("option","",displayName(event));option.value=String(event.id);picker.append(option);}
   if(events.some(e=>String(e.id)===previous))picker.value=previous;
   $("load-reward-event").disabled=!events.length;
   const analyses=events.map(rewardAnalysis);
+  queueRewardReferences(analyses.flatMap(analysis=>[
+    ...(analysis.objectiveRewards||[]).flatMap(objective=>objective.rewards||[]),
+    ...(analysis.tiers||[]).flatMap(tier=>tier.rewards||[])]));
+  requestCommandRewards(strategicAnalyses(Math.floor(Date.now()/1000)));
   const projected=personalProjection(strategicAnalyses(Math.floor(Date.now()/1000)));
-  const matches=rewardSearchRows(analyses,{query:$("reward-query").value,projected});
+  const reference=reward=>{
+    const ref=state.itemReferences.get(reward.id),catalog=inventoryCatalogItem(reward.id);
+    return {...reward,nameFr:ref?.language==="fr"?ref.name:catalog?.names?.fr||reward.nameFr};
+  };
+  const searchable=analyses.map(analysis=>({...analysis,
+    objectiveRewards:(analysis.objectiveRewards||[]).map(objective=>({...objective,
+      rewards:Array.isArray(objective.rewards)?objective.rewards.map(reference):null})),
+    tiers:(analysis.tiers||[]).map(tier=>({...tier,rewards:(tier.rewards||[]).map(reference)}))}));
+  const matches=rewardSearchRows(searchable,{query:$("reward-query").value,projected});
   if(!matches.length)results.append(el("p","muted","Aucune récompense correspondante dans les données disponibles."));
-  const statusLabels={claimable:"À réclamer",earned:"Déjà obtenue",reached:"Palier atteint",projected:"Projetée",available:"À atteindre",unknown:"Progression inconnue"};
+  const statusLabels={claimable:"À réclamer",earned:"Déjà obtenue",reached:"Palier atteint",completed:"Objectif terminé",conditional:"Conditionnelle",projected:"Projetée",available:"À atteindre",unknown:"Progression inconnue"};
   for(const match of matches.slice(0,100)){
     const row=el("div","planner-result-row"),copy=el("div","planner-compact-copy");
-    addSafeImage(row,match.reward.icon,"planner-mini-portrait");
+    addSafeImage(row,match.reward.icon||state.itemReferences.get(match.reward.id)?.icon||inventoryCatalogItem(match.reward.id)?.icon,"planner-mini-portrait");
     copy.append(el("strong","",fmt(match.reward.quantity)+" · "+rewardNameFr(match.reward)),
-      el("span","row-detail",`Palier ${match.tier} · ${statusLabels[match.status]} · ${eventDate(match.endTime)}`));
-    if(match.score!==null)copy.append(el("span","row-detail",fmt(match.score)+" / "+fmt(match.goal)+" pts"));
+      el("span","row-detail",`${match.source==="objective"?"Objectif · "+(match.objectiveLabel||"Action"):"Palier "+match.tier} · ${statusLabels[match.status]} · ${eventDate(match.endTime)}`));
+    if(match.score!==null)copy.append(el("span","row-detail",fmt(match.score)+" / "+pointCount(match.goal)));
     const link=el("button","personal-event-link",match.eventName);link.type="button";link.dataset.openPersonalEvent=match.eventId;copy.append(link);
     row.append(copy);results.append(row);
   }
@@ -2640,6 +2834,7 @@ async function performOverview({refreshRoster=false}={}){
   // The explicit page refresh can refresh the in-memory roster cache. Tab
   // changes and event analysis reuse the current in-memory response.
   if(refreshRoster){
+    commandRewardAttempts.clear();
     state.personalGeneration++;state.detailRefreshEpoch++;
     state.personalRequests.clear();
     // Keep the displayed snapshot while new personal data is fetched.

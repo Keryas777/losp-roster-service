@@ -62,7 +62,8 @@ export function buildCombatPlan(analysis, { lineValue = null, isUnparsedDone = (
         mode: group.mode,
         subject: group.character ? "character" : first.subject?.type || null,
         character: group.character || null,
-        title: group.character?.name || first.label,
+        sourceAction:first,
+        title: first.label || group.character?.name,
         fights: group.status === "doable" ? group.fightsLeft : null,
         units: group.status === "resource" ? {
           remaining: Math.max(...counted.map(action => action.remainingUnits ?? action.remaining ?? 0)),

@@ -245,7 +245,9 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
       if(bucket.lineKeys.has(lineKey))continue;
       bucket.lineKeys.add(lineKey);
       const units=finiteInt(action.remainingUnits)??Math.ceil(remaining/action.pointsPerAction);
-      bucket.lines.push({eventId,pointsPerUse:action.pointsPerAction,capPoints:remaining,requiresAny:[]});
+      bucket.lines.push({eventId,pointsPerUse:action.pointsPerAction,
+        capPoints:Number.isSafeInteger(action.phasePoints)?action.phasePoints:remaining,
+        ...(Number.isSafeInteger(action.phasePoints)?{requiredUses:units,completionPoints:action.phasePoints}:{}),requiresAny:[]});
       bucket.maxUnits=Math.max(bucket.maxUnits,units);
     }
     for(const source of analysis.uncappedResources||[]){
@@ -447,7 +449,9 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
         action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):
           Math.min(action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction),
             Number.isSafeInteger(action.doablePoints)?Math.ceil(action.doablePoints/action.pointsPerAction):Infinity));
-      if(available>0)rows.push({eventId:String(event.id),eventName:event.name,endTime:event.endTime,action,available,requiresAny:[]});
+      const deadline=Number.isFinite(action.deadline)?Math.min(event.endTime,action.deadline):event.endTime;
+      if(available<=0||deadline<=now)continue;
+      rows.push({eventId:String(event.id),eventName:event.name,endTime:deadline,action,available,requiresAny:[]});
     }
   }
   return sharedCombatGroups(rows).map(group=>{
@@ -459,12 +463,13 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
         :Math.min(row.action.remaining,uses*row.action.pointsPerAction);
       if(!events.has(row.eventId))events.set(row.eventId,{id:row.eventId,name:row.eventName,endTime:row.endTime,points:0});
       events.get(row.eventId).points+=points;
+      events.get(row.eventId).endTime=Math.min(events.get(row.eventId).endTime,row.endTime);
     }
     return {uses,mode:group.modes[0]||null,characters:[...group.characters.values()],trait:group.trait,
       team:group.team,role:group.role,winRequired:group.winRequired,login:group.login,
       teamSubject:group.rows.find(row=>row.action.subject?.type==="team")?.action.subject||null,
       members:group.rows.map(row=>({action:row.action,available:row.available,
-        event:{...events.get(row.eventId),points:Number.isSafeInteger(row.action.phasePoints)
+        event:{...events.get(row.eventId),endTime:row.endTime,points:Number.isSafeInteger(row.action.phasePoints)
           ?(uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
           :Math.min(row.action.remaining,uses*row.action.pointsPerAction)}})),
       events:[...events.values()],rows:group.rows.map(row=>row.action)};

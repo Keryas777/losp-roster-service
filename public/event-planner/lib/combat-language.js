@@ -13,7 +13,7 @@ const modes=[
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
   if(/^terminer une carte d'arene dimensionnelle[.!]?$/.test(s))
-    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true};
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   const requirementText=s.match(/\s+(?:au palier d'equipement|a)\s+(\d+)\s*(etoiles? jaunes?)?$/);
   const requirements={};
   if(requirementText){
@@ -31,18 +31,21 @@ function frenchCombat(s){
     const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
     return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements};
   }
-  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense"};
+  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true};
+  if(/^(?:jouer|jouez) (?:au|a la|a l\x27) .+/.test(s)&&!modes.some(([,p])=>p.test(s)))
+    return {kind:"activity",requiresAvailability:true,unit:"activity"};
   if(/^(?:combattre|jouer|jouez|combattez)\b/.test(s)){
     const found=modes.filter(([,p])=>p.test(s)).map(([m])=>m);
-    if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found};
+    if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found,
+      ...(found.includes("dimensionArena")?{requiresAvailability:true}:{})};
   }
-  if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"]};
+  if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",requiresAvailability:true};
   return null;
 }
 export function parseCombatDescription(text){
   const s=clean(text);
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
-    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true};
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   const french=frenchCombat(s);if(french)return french;
   // Only accept an explicit action and a recognized mode.
   const verb=s.match(/^(?:use|utiliser|utilisez|fight with|battle with|combat avec|combattre avec|win (?:a |the )?battles? with)\s+(.+)$/);

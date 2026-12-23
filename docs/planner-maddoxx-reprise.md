@@ -198,3 +198,7 @@ Prochaine action, une validation Safari iPhone ciblée sur la cible 62, la proje
 ## Phase 3 — convergence et planification personnelle
 
 La continuité de la phase 3, les règles de persistance, les limites et la qualification sont décrites dans [Maddoxx phase 3](maddoxx-phase3-20261222.md). Les vues Plan solo et Plan global sont remplacées par le menu Planification de chaque fiche et le pense-bête À faire. Les choix coûteux restent explicites et isolés par compte OAuth.
+
+## Candidat V3.2
+
+Voir le [dossier V3.2](maddoxx-v32-20261223.md) pour la couverture, les limites et la reprise avant publication.

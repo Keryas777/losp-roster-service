@@ -19,6 +19,35 @@ export const ACTIONS = DATA.actions;
 export const MODES = DATA.modes;
 export const isIon = (key) => ION_KEYS.has(key);
 
+// A named expenditure remains an expenditure even when its item ID is not
+// available in the catalog. It cannot be funded or projected as a free action.
+function unnamedSpend(text) {
+    const match = text.match(/^(?:Spend|Dépenser|Dépensez)\s+(?:(?:\d[\d ,.]*)\s+)?(.+?)[.!]?$/i);
+    if (!match || /\b(?:ions?|iso-?8)\b/i.test(match[1])) return null;
+    return { kind: 'spend', resource: null, resourceLabel: match[1].trim() };
+}
+const catalogIndexes=new WeakMap();
+const resourceNameKey=value=>normalize(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase().replace(/^(?:des|les|le|la|un|une)\s+|^l'/,"").trim();
+// A textual expenditure is linked only to a unique, exact official name.
+export function catalogResourceForLabel(label,catalog,language="fr"){
+    if(!Array.isArray(catalog)||!label)return null;
+    let index=catalogIndexes.get(catalog);
+    if(!index){
+        index=new Map();
+        for(const item of catalog)for(const lang of ["fr","en"]){
+            const name=item?.names?.[lang]||item?.[lang==="fr"?"nameFr":"nameEn"];
+            if(!item?.id||!name)continue;
+            const key=lang+":"+resourceNameKey(name);
+            if(!index.has(key))index.set(key,new Map());
+            index.get(key).set(item.id,item);
+        }
+        catalogIndexes.set(catalog,index);
+    }
+    const matches=index.get(language+":"+resourceNameKey(label));
+    return matches?.size===1?[...matches.values()][0]:null;
+}
+
 // Clé de ressource d'une ligne de dépense (texte EN), ou null
 export function resourceForText(text, lang = 'en') {
     const clean = normalize(text);
@@ -108,6 +137,7 @@ export function classifyObjective(description) {
     if(/^(?:Dépenser|Dépensez)\b/i.test(text)){
         const resource=resourceForText(text,'fr');
         if(resource)return {kind:RESOURCES[resource].nature==='energy'?'spendEnergy':'spend',resource};
+        return unnamedSpend(text) || unknown('unknownResource');
     }
     if(/^Récoltez une offre gratuite[.!]?$/i.test(text))return {kind:'free'};
     if(/^(?:Obtenir|Obtenez|Récupérer)\b/i.test(text))return {kind:'earn'};
@@ -123,7 +153,7 @@ export function classifyObjective(description) {
     if (/^Spend\b/i.test(text)) {
         const resource = resourceForText(text);
         if (resource) return { kind: RESOURCES[resource].nature === 'energy' ? 'spendEnergy' : 'spend', resource };
-        return unknown(/\bIons?\b/i.test(text) ? 'unknownIon' : 'unknownResource');
+        return unnamedSpend(text) || unknown(/\bIons?\b/i.test(text) ? 'unknownIon' : 'unknownResource');
     }
     if (/^Upgrade\b/i.test(text)) return parseUpgrade(text) || unknown('unknownForm');
     if (/^(?:Earn|Collect|Gain)\b/i.test(text)) return { kind: 'earn' };

@@ -59,7 +59,7 @@ test('dépenses : stock, énergie, avec ou sans plafond', () => {
     assert.deepEqual(classifyObjective('Spend 1 Power Core'), { kind: 'spend', resource: 'CORE' });
     assert.deepEqual(classifyObjective('Spend 1 CAMPAIGN ENERGY'), { kind: 'spendEnergy', resource: 'ENERGY_CAMPAIGN' });
     assert.deepEqual(classifyObjective('Spend Gold'), { kind: 'spend', resource: 'GOLD' });
-    assert.deepEqual(classifyObjective('Spend Unobtainium'), { kind: 'unknown', reasonCode: 'unknownResource' });
+    assert.deepEqual(classifyObjective('Spend Unobtainium'), { kind: 'spend', resource: null, resourceLabel: 'Unobtainium' });
 });
 
 test('ions : uniquement la table observée, aucun calcul de correspondance', () => {
