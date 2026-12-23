@@ -645,3 +645,27 @@ test("live inventory follows provider-clamped pages to the announced total",asyn
   assert.equal(result.distinctIdCount,1424);assert.equal(calls.length,15);
   assert.equal(calls[0].size,10000);assert.equal(calls[1].size,100);
 });
+
+test("a rate limit inside a batch retains pages and the provider retry instruction",async()=>{
+  const f=await authFixture(),account=f.addConsent();let limited=true;const calls=[];
+  const fetchImpl=async url=>{
+    if(String(url)===`https://${f.domain}/cdn-cgi/access/certs`)
+      return Response.json({keys:[f.jwk]});
+    const page=Number(new URL(url).searchParams.get("page"));calls.push(page);
+    if(page===2&&limited){limited=false;return new Response(null,{status:429,headers:{"Retry-After":"17"}});}
+    return Response.json({data:[{item:"ITEM_"+page,quantity:page}],
+      meta:{page,perPage:1,perTotal:3,asOf:"same-snapshot"}});
+  };
+  const read=startPage=>f.request("/admin/api/scopely-explorer/read",{
+    playerRef:account.playerRef,endpoint:"personal-inventory",confirmed:true,
+    params:{perPage:1},batchPages:2,...(startPage?{startPage}:{})},"POST");
+  const first=await (await handleAdminScopelyExplorer(read(),f.env,fetchImpl)).json();
+  assert.equal(first.status,"partial");assert.equal(first.reason,"rate-limited");
+  assert.equal(first.providerHttpStatus,429);assert.equal(first.retryAfterSeconds,"17");
+  assert.equal(first.nextPage,2);assert.equal(first.pages.length,1);
+  const second=await (await handleAdminScopelyExplorer(read(first.nextPage),f.env,fetchImpl)).json();
+  const merged=mergeLivePages(mergeLivePages(null,first,1),second,2);
+  assert.equal(merged.complete,true);assert.equal(merged.rowCount,3);
+  assert.deepEqual(merged.pages.map(p=>p.page),[1,2,3]);
+  assert.deepEqual(calls,[1,2,2,3]);
+});
