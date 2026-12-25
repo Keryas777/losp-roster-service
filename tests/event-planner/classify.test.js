@@ -131,7 +131,7 @@ test("objectifs archivés 2026 : alias d'équipes, Fatalis, salle des dangers et
       {team:"Incroyables Avengers",characters:["Hulk","SpiderMan"]},
       {team:"Avengers IA",characters:["Vision","Ultron"]},
       {team:"Acolytes de Fatalis",characters:["Doom","MODOK"]}
-    ],characters,[{id:"AmazingAvenger"},{id:"AIAvenger"},{id:"AcolyteOfDoom"}]);
+    ],characters,[{id:"AmazingAvenger"},{id:"AIAvenger"}]);
     const resolve=createSubjectResolver({characters,traitIds:["AmazingAvenger","AIAvenger","AcolyteOfDoom"],aliases});
     for(const [text,traitId] of [
       ["Combattre avec des personnages Incroyable Avenger","AmazingAvenger"],

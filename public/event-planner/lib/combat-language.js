@@ -70,21 +70,20 @@ export function parseCombatDescription(text){
   return {kind:"fight",mode,modes:[mode],subject:{type:"named",name:subject,all},
     requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win};
 }
-// Match a localized team name to an official trait only when the complete
-// catalogue membership agrees. Broad traits shared by the same members are excluded.
-export function teamAliases(teams,characters,traits=[]){
+// Match a localized team name only when all known team members share one trait
+// with exactly the same complete membership. Broad traits are excluded.
+export function teamAliases(teams,characters,_traits=[]){
   const byId=new Map(characters.map(c=>[c.id,c])), members=new Map();
   for(const c of characters)for(const trait of c.traits||[]){
     if(!members.has(trait))members.set(trait,new Set());
     members.get(trait).add(c.id);
   }
-  const official=new Map((Array.isArray(traits)?traits:[]).map(t=>[t.id,t]));
   const aliases=[];
   for(const team of Array.isArray(teams)?teams:[]){
     const ids=[...new Set((team.characters||[]).filter(id=>byId.has(id)))];
     if(ids.length<2||ids.length!==(team.characters||[]).length||!team.team)continue;
     const common=(byId.get(ids[0])?.traits||[]).filter(t=>
-      members.get(t)?.size===ids.length&&ids.every(id=>members.get(t).has(id))&&official.has(t));
+      members.get(t)?.size===ids.length&&ids.every(id=>members.get(t).has(id)));
     if(common.length!==1)continue;
     aliases.push({name:team.team,traitId:common[0],characters:ids});
   }
