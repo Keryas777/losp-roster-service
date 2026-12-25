@@ -188,3 +188,17 @@ Le [dernier workflow navigateur](https://github.com/Keryas777/losp-roster-servic
 a réussi et conserve les captures V3.2. Le workflow général a reproduit cinq
 échecs historiques de collecte différentielle. Les suites ciblées et les
 contrôles de collecte ont réussi.
+
+## Addendum — contrôle du 25 décembre 2026
+
+Le dernier audit global conservé dans ce dossier comptait 153 lignes distinctes et 143 interprétées sur le candidat d’alors. Les tests de classification ajoutés depuis couvrent désormais les sept formulations identifiables du relevé : Incroyable Avenger, Fatalis à 7 étoiles, Acolyte de Fatalis, Avengers I.A., Héritage de Fatalis, salle des dangers et fragment d’orbe. Les traits d’équipes sont résolus par appartenance complète; les trois lignes dont la description source est vide restent indécidables. L’audit des 153 lignes n’a pas été relancé sur son corpus privé complet : aucun nouveau total interprété n’est affirmé.
+
+Le cache R2 public game-archive/v1/events-daily/current.json a été relu. Sa révision au 25 décembre 2026 (166 événements; updatedAt 00:26:44 UTC) contient des descriptions complètes pour les événements actifs Incursion dimensionnelle et Briseur de volontés. Il ne contient pas les paliers de récompenses détaillés. Le différentiel R2 des matériaux, actualisé à 13:25 UTC, ne contient pas DIMENSIONAL_ARENA_ENERGY; son illustration reste inconnue. Les informations de récompenses non présentes dans les archives ne sont pas reconstituées. Aucun appel Scopely n’a été effectué.
+
+La qualification financière séquentielle passe dans la suite ciblée : coûts débités avant les reçus, et seuls les reçus confirmés financent les étapes suivantes. Elle reste une qualification sur données synthétiques, sans solde de compte ni séquence réelle.
+
+Le contrôle CI du commit candidat 2f04cbe3467ef7b51ff5a4a8986531d7a19b8a2c donne 493/493 tests du planificateur réussis, tests mobiles Chromium/WebKit réussis et validation de fiabilité réussie. La suite générale donne 1 284/1 289 : les cinq échecs historiques portent sur les rayons DD9, la reprise d’enqueue et les budgets différentiels.
+
+La prévisualisation privée est déployée sur maddoxx-v32-preview.deliriousfan7.workers.dev, version 9a21f363-5342-4db5-9804-edd46f25838d, à 100 %. Son accès Cloudflare Access n’autorise que le propriétaire par code OTP, avec une session de quatre heures. Le Worker possède zéro binding et zéro cron; ses données de démonstration sont synthétiques, sans OAuth Scopely, inventaire ni soldes de compte. Le contrôle navigateur a atteint la page Access; le rendu authentifié et l’iPhone physique restent à valider par le propriétaire.
+
+La production n’a pas changé : V410, version 71fc040a-0d17-45f6-bd2b-23a2c9ee50ee, à 100 %, 33 bindings et quatre crons. Aucun changement de forfait ni abonnement n’a été effectué. La PR #319 et la PR MSF #804 restent ouvertes en brouillon.
