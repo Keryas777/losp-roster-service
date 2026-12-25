@@ -150,7 +150,7 @@ export function classifyObjective(description) {
     if(/^Récoltez une offre gratuite[.!]?$/i.test(text))return {kind:'free'};
     if(/^(?:Effectuez un achat|Terminer les phases supérieures en achetant)\b/i.test(text)||
        /\bdans des offres sélectionnées[.!]?$/i.test(text))return {kind:'external',reasonCode:'purchase'};
-    if(/^(?:Gagnez des points en terminant|Gagnez des points de phase .+ dans l'événement)\b/i.test(text))return {kind:'meta'};
+    if(/^(?:Gagnez des points en terminant|Gagnez des points de phase .+ dans l'événement|Progresser dans la phase\b|Progress in (?:the )?phase\b)/i.test(text))return {kind:'meta'};
     if(/^Collectionnez\b/i.test(text))return {kind:'earn'};
     if(/^(?:Obtenir|Obtenez|Récupérer)\b/i.test(text))return {kind:'earn'};
     if(/^Se connecter(?: quotidiennement)?[.!]?$/i.test(text))return {kind:"login"};

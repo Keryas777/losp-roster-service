@@ -8,7 +8,7 @@ const modes=[
   ["blitz",/\b(?:blitz|choc)\b/],["raid",/\braids?\b/],
   ["dimensionArena",/\b(?:dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
   ["arena",/\b(?:arena|arene)\b(?! dimensionnelle| en temps reel)/],["battleworld",/\bbattleworld\b/],
-  ["campaign",/\b(?:campaign|campagne)\b/]
+  ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["campaign",/\b(?:campaign|campagne)\b/]
 ];
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
@@ -44,6 +44,11 @@ function frenchCombat(s){
 }
 export function parseCombatDescription(text){
   const s=clean(text);
+  const passage=s.match(/^(?:terminer|terminez|complete|finish)\s+(?:un|une|the|a|an)\s+(?:passage|run|round|stage)\s+(?:dans|in)\s+(.+)$/);
+  if(passage){
+    const mode=modes.find(([,pattern])=>pattern.test(passage[1]))?.[0];
+    if(mode)return {kind:"mode",mode,modes:[mode],requiresAvailability:true,unit:"run"};
+  }
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   const french=frenchCombat(s);if(french)return french;

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RESOURCES, classifyObjective, createSubjectResolver, isIon, resourceForText } from '../../public/event-planner/lib/index.js';
+import { RESOURCES, classifyObjective, createSubjectResolver, isIon, resourceForText, teamAliases } from '../../public/event-planner/lib/index.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/objectives.json', import.meta.url), 'utf8'));
 
@@ -108,4 +108,38 @@ test("French-only archived upgrade and external sources retain their meaning",()
       {kind:"upgrade",target:"level",threshold:100});
     assert.equal(classifyObjective("Effectuez un achat dans la boutique du web.").kind,"external");
     assert.equal(classifyObjective("Gagnez des points en terminant les phases quotidiennes").kind,"meta");
+});
+
+test("objectifs archivés 2026 : alias d'équipes, Fatalis, salle des dangers et phase",()=>{
+    const fatalis=classifyObjective("Combattre avec Fatalis à 7 étoiles jaunes");
+    assert.equal(fatalis.kind,"fight");
+    assert.deepEqual(fatalis.requirements,{yellowStars:7});
+    assert.equal(classifyObjective("Progresser dans la phase Héritage de Fatalis").kind,"meta");
+    assert.equal(classifyObjective("Obtenir 1 fragment d'orbe de ravitaillement allié XIII").kind,"earn");
+    assert.deepEqual(classifyObjective("Terminer un passage dans la salle des dangers"),
+      {kind:"mode",mode:"dangerRoom",modes:["dangerRoom"],requiresAvailability:true,unit:"run"});
+
+    const characters=[
+      {id:"Hulk",nameEn:"Hulk",traits:["AmazingAvenger"]},
+      {id:"SpiderMan",nameEn:"Spider-Man",traits:["AmazingAvenger"]},
+      {id:"Vision",nameEn:"Vision",traits:["AIAvenger"]},
+      {id:"Ultron",nameEn:"Ultron",traits:["AIAvenger"]},
+      {id:"Doom",nameEn:"Doom",traits:["AcolyteOfDoom"]},
+      {id:"MODOK",nameEn:"MODOK",traits:["AcolyteOfDoom"]}
+    ];
+    const aliases=teamAliases([
+      {team:"Incroyables Avengers",characters:["Hulk","SpiderMan"]},
+      {team:"Avengers IA",characters:["Vision","Ultron"]},
+      {team:"Acolytes de Fatalis",characters:["Doom","MODOK"]}
+    ],characters,[{id:"AmazingAvenger"},{id:"AIAvenger"},{id:"AcolyteOfDoom"}]);
+    const resolve=createSubjectResolver({characters,traitIds:["AmazingAvenger","AIAvenger","AcolyteOfDoom"],aliases});
+    for(const [text,traitId] of [
+      ["Combattre avec des personnages Incroyable Avenger","AmazingAvenger"],
+      ["Combattre avec tous les personnages Avengers I.A.","AIAvenger"],
+      ["Combattre avec des personnages Acolyte de Fatalis","AcolyteOfDoom"]
+    ]){
+      const parsed=classifyObjective(text);
+      assert.equal(parsed.kind,"fight",text);
+      assert.equal(resolve(parsed.subject).traitId,traitId,text);
+    }
 });
