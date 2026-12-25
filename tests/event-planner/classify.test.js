@@ -117,7 +117,7 @@ test("objectifs archivés 2026 : alias d'équipes, Fatalis, salle des dangers et
     assert.equal(classifyObjective("Progresser dans la phase Héritage de Fatalis").kind,"meta");
     assert.equal(classifyObjective("Obtenir 1 fragment d'orbe de ravitaillement allié XIII").kind,"earn");
     assert.deepEqual(classifyObjective("Terminer un passage dans la salle des dangers"),
-      {kind:"mode",mode:"dangerRoom",modes:["dangerRoom"],requiresAvailability:true,unit:"run"});
+      {kind:"mode",mode:"dangerRoom",modes:["dangerRoom"],requiresAvailability:true,unit:"activity"});
 
     const characters=[
       {id:"Hulk",nameEn:"Hulk",traits:["AmazingAvenger"]},

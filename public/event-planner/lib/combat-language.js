@@ -47,7 +47,7 @@ export function parseCombatDescription(text){
   const passage=s.match(/^(?:terminer|terminez|complete|finish)\s+(?:un|une|the|a|an)\s+(?:passage|run|round|stage)\s+(?:dans|in)\s+(.+)$/);
   if(passage){
     const mode=modes.find(([,pattern])=>pattern.test(passage[1]))?.[0];
-    if(mode)return {kind:"mode",mode,modes:[mode],requiresAvailability:true,unit:"run"};
+    if(mode)return {kind:"mode",mode,modes:[mode],requiresAvailability:true,unit:"activity"};
   }
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
