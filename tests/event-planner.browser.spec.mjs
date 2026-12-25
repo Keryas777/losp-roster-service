@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as v31 from "./fixtures/maddoxx-v31-browser.mjs";
+import {commandFixture,extraCharacters} from "./fixtures/maddoxx-v32-browser.mjs";
 import {createServer} from "node:http";
 import {mkdir,readFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
@@ -286,7 +287,7 @@ const productionRoster=()=>[
 ];
 let currentNamespace="a".repeat(64),currentConnected=true;
 const fixtureBalances=new Map();
-let regressionEnabled=false,regressionUpgrade=false,v31Enabled=false;
+let regressionEnabled=false,regressionUpgrade=false,v31Enabled=false,v32Enabled=false;
 let xpFixtureEnabled=false;
 let optimizerFixtureEnabled=false,phase3Completed=false;
 let holdOptimizerCostResponse=false,releaseOptimizerCostResponse=null;
@@ -308,6 +309,7 @@ const server=createServer(async(req,res)=>{
   if(pathname==="/__test/roster"){const params=new URL(req.url,"http://localhost").searchParams;failRoster=params.get("missing")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/regression"){const params=new URL(req.url,"http://localhost").searchParams;
     regressionEnabled=params.get("enabled")==="true";regressionUpgrade=params.get("variant")==="upgrade";res.writeHead(204);res.end();return;}
+  if(pathname==="/__test/v32"){v32Enabled=new URL(req.url,"http://localhost").searchParams.get("enabled")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/v31"){v31Enabled=new URL(req.url,"http://localhost").searchParams.get("enabled")==="true";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/phase3"){phase3Completed=new URL(req.url,"http://localhost").searchParams.get("completed")==="1";res.writeHead(204);res.end();return;}
   if(pathname==="/__test/optimizer"){const params=new URL(req.url,"http://localhost").searchParams;optimizerFixtureEnabled=params.get("enabled")==="true";holdOptimizerCostResponse=params.get("holdCosts")==="true";res.writeHead(204);res.end();return;}
@@ -344,6 +346,7 @@ const server=createServer(async(req,res)=>{
       {id:"CaptainAmerica",nameEn:"Captain America"},{id:"AbsorbingMan",nameEn:"Absorbing Man",yellowStarShardItemId:"SHARD_ABSORBING_MAN"}]};
     else if(!currentConnected){res.writeHead(403,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"disconnected"}));return;}
     else if(resource==="events"&&failEvents){res.writeHead(502,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",upstreamStatus:502,diagnostic:{endpoint:"/player/v1/events",httpStatus:502,providerCode:"event-list-unavailable",error:"provider-error",lang:params.get("lang"),page:1}}));return;}
+    else if(resource==="events"&&v32Enabled)body={status:"ok",data:commandFixture(now)};
     else if(resource==="events"&&v31Enabled)body={status:"ok",data:v31.events(now)};
     else if(resource==="events")body=wave26Step!==null?{status:"ok",data:[wave26Event(params.get("lang"))]}:wave25Step!==null?{status:"ok",data:[wave25Event(params.get("lang"))]}:phase2Enabled?{status:"ok",data:[params.get("lang")==="fr"?phase2Event:phase2EventEn]}:regressionEnabled?{status:"ok",data:[regressionEvent]}:qualificationEnabled?{status:"ok",data:qualificationEvents}:optimizerFixtureEnabled?{status:"ok",data:params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn}:
       {status:"ok",data:[...privateById.values()].map(item=>
@@ -351,7 +354,8 @@ const server=createServer(async(req,res)=>{
           item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:
             item.id===commandFeeder.id&&params.get("lang")==="fr"?commandFeederFr:item)};
     else if(resource==="roster"&&failRoster){res.writeHead(503,{"Content-Type":"application/json"});res.end(JSON.stringify({error:"provider-error",diagnostic:{error:"temporary-roster-read-failed"}}));return;}
-    else if(resource==="roster"&&v31Enabled)body={status:"ok",retrievedAt:new Date().toISOString(),data:v31.roster};
+    else if(resource==="roster"&&v31Enabled)body={status:"ok",retrievedAt:new Date().toISOString(),data:v32Enabled?
+      [...v31.roster,{id:"Ultron",gearTier:21,level:110}]:v31.roster};
     else if(resource==="roster")body={status:"ok",retrievedAt:new Date().toISOString(),data:wave26Step!==null?[
       {id:"MoleMan",activeYellow:7,gearTier:wave26Step===0?20:21,level:110},
       {id:"DoctorDoom",activeYellow:7,gearTier:wave26Step===0?20:21,level:110}
@@ -402,7 +406,7 @@ const server=createServer(async(req,res)=>{
     else if(resource==="inventory"&&qualificationEnabled&&params.get("itemType")==="CONSUMABLE")body={status:"ok",retrievedAt:new Date().toISOString(),data:[
       {item:"SC",quantity:100000000},{item:"HC",quantity:100},{item:"CONSUMABLE_XPLVL80",quantity:5000},{item:"MAT_UPGRADE_TEST",quantity:1000}]};
     else if(resource==="inventory")body={status:"ok",retrievedAt:new Date().toISOString(),upstream:{asOf:"inventory-test"},data:params.get("itemType")==="SHARD"?[{item:"SHARD_ABSORBING_MAN",quantity:25}]:params.get("itemType")==="ISOITEM"?[{item:"ISO8-TIER-0-CURRENCY",quantity:0},{item:"ISO8-TIER-1-A-CURRENCY",quantity:125},{item:"ISOITEM_ORANGE_BLASTER_HEALTH_16",quantity:16},{item:"ISOITEM_ORANGE_BLASTER_DAMAGE_16",quantity:26},{item:"ISOITEM_ORANGE_BLASTER_ARMOR_16",quantity:17},{item:"ISOITEM_ORANGE_BLASTER_FOCUS_16",quantity:42},{item:"ISOITEM_ORANGE_BLASTER_RESIST_16",quantity:16}]:[{item:"SC",quantity:0},{item:"CONSUMABLE_XPLVL80",quantity:24},{item:"MAT_UPGRADE_TEST",quantity:2},{item:"UNMAPPED_ITEM",name:"English Technical Name",icon:art}]};
-    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=(v31Enabled?v31.events(now).find(e=>e.id===id):null)||detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
+    else if(resource==="detail"){await new Promise(resolve=>setTimeout(resolve,180));const id=params.get("eventId"),item=(v32Enabled?commandFixture(now,true).find(e=>e.id===id):null)||(v31Enabled?v31.events(now).find(e=>e.id===id):null)||detailsById.get(id)||privateById.get(id)||enEvent;body={status:"ok",data:
       wave26Step!==null?wave26Event(params.get("lang")):wave25Step!==null?wave25Event(params.get("lang"),true):phase2Enabled?params.get("lang")==="fr"?phase2Event:phase2EventEn:regressionEnabled?regressionEvent:qualificationEnabled?qualificationEvents.find(event=>event.id===id)||item:optimizerFixtureEnabled?(params.get("lang")==="fr"?optimizerEventsFr:optimizerEventsEn).find(event=>event.id===id)||item:
         xpFixtureEnabled&&id===enEvent.id?(params.get("lang")==="fr"?xpEventFr:xpEventEn):item.id===enEvent.id&&params.get("lang")==="fr"?frEvent:item};}
     else {res.writeHead(400);res.end("{}");return;}
@@ -466,11 +470,11 @@ try{
   await page.route("https://keryas777.github.io/msf/data/**",route=>{
     const url=route.request().url();let body;
     if(v31Enabled){
-      if(url.endsWith("msf-characters.json"))body=v31.characters;
+      if(url.endsWith("msf-characters.json"))body=v32Enabled?[...v31.characters,...extraCharacters]:v31.characters;
       else if(url.endsWith("dd-character-traits.json"))body={characters:v31.characterTraits};
       else if(url.endsWith("dd-official-traits.json"))body={traits:v31.traits};
       else if(url.endsWith("teams.json"))body=v31.teams;
-      else if(url.endsWith("evenements-snapshot.json"))body={...snapshot,events:v31.events(now)};
+      else if(url.endsWith("evenements-snapshot.json"))body={...snapshot,events:v32Enabled?commandFixture(now):v31.events(now)};
     }
     if(body!==undefined)return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(body),headers:{"Access-Control-Allow-Origin":"*"}});
     if(url.endsWith("msf-characters.json"))body=[
@@ -512,7 +516,7 @@ try{
   await page.route("https://assets.marvelstrikeforce.com/**",async route=>{
     const url=route.request().url();
     if(v31Enabled&&imagesRoot){
-      const person=v31.characters.find(c=>c.portraitUrl===url);
+      const person=[...v31.characters,...extraCharacters].find(c=>c.portraitUrl===url);
       const asset=person?.id||(url.includes("ICON_SC_")?"gold":url.includes("ICON_HC_")?"cores":null);
       if(asset)return route.fulfill({status:200,contentType:"image/png",body:await readFile(join(imagesRoot,asset+".png"))});
     }
@@ -640,6 +644,60 @@ try{
     assert.equal(await page.locator("#selected-event .planner-summary").count(),0);
     await capture("analyse-alliance");
     await page.evaluate(()=>fetch("/__test/v31?enabled=false"));
+  }
+  {
+    await navigate(base);
+    await page.evaluate(async()=>{await fetch("/__test/v31?enabled=true");await fetch("/__test/v32?enabled=true");});
+    await navigate(base);
+    const dir=resolve("artifacts","planner-v32");
+    const capture=async name=>{
+      if(!captureScreenshots)return;
+      await mkdir(dir,{recursive:true});
+      await page.screenshot({path:join(dir,browserName+"-"+name+".png"),fullPage:true,animations:"disabled"});
+    };
+    await page.getByRole("tab",{name:"Événements"}).click();
+    const card=page.locator('[data-event-id="cc3200000000000000000001"][data-action=select]');
+    await card.click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    if(process.env.V32_CAPTURE_BEFORE){
+      await capture("avant-analyse");
+      await browser.close();await new Promise(r=>server.close(r));process.exit(0);
+    }
+    const today=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
+    await today.locator(":scope > summary").click();
+    await today.getByText("Combattre dans l’arène dimensionnelle",{exact:true}).waitFor();
+    await today.getByText("10 Noyaux d’énergie",{exact:true}).waitFor();
+    await capture("analyse-objectifs");
+    const week=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Cette semaine"})}).first();
+    await week.locator(":scope > summary").click();
+    await week.getByText("Dépenser des jetons d’arène dimensionnelle",{exact:true}).first().waitFor();
+    assert.equal(await week.getByText("Dépenser des jetons d’arène dimensionnelle",{exact:true}).count(),3);
+    await capture("seuils-et-recompenses");
+    const plan=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
+    await plan.locator(":scope > summary").click();
+    await plan.locator("[data-personal-target]").waitFor();
+    for(const width of [320,375,390,430]){
+      await page.setViewportSize({width,height:844});
+      const layout=await plan.locator("[data-personal-target]").evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth,doc:document.documentElement.scrollWidth}));
+      assert.ok(layout.doc<=width+1&&layout.scroll<=layout.width+1,JSON.stringify(layout));
+    }
+    await page.setViewportSize({width:390,height:844});
+    await capture("planification");
+    await page.getByRole("tab",{name:"Récompenses"}).click();
+    await page.locator("#reward-query").fill("Noyaux");
+    await page.locator("#reward-results").getByText(/Objectif · Combattre/).first().waitFor();
+    await capture("recherche-recompenses");
+    await page.getByRole("tab",{name:"Événements"}).click();
+    await page.locator('[data-event-id="cc3200000000000000000004"][data-action=select]').click();
+    await page.locator("#selected-event .planner-summary").waitFor();
+    const secondDay=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
+    await secondDay.locator(":scope > summary").click();
+    await secondDay.getByText("Combattre avec Ultron",{exact:true}).waitFor();
+    await capture("briseur-volontes");
+    await page.getByRole("tab",{name:"À faire"}).click();
+    await page.locator("#todo-view .personal-action").first().waitFor();
+    await capture("a-faire");
+    await page.evaluate(async()=>{await fetch("/__test/v32?enabled=false");await fetch("/__test/v31?enabled=false");});
   }
   {
     await navigate(base);

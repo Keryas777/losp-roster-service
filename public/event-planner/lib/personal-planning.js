@@ -70,8 +70,21 @@ export function rewardSearchRows(analyses,{query="",now=Math.floor(Date.now()/10
   const rows=[];
   for(const analysis of analyses){
     const event=analysis?.event;
-    if(!event||!Number.isFinite(event.endTime)||event.endTime<=now)continue;
-    for(const tier of analysis.tiers||[])for(const reward of tier.rewards||[]){
+    if(!event||!Number.isFinite(event.endTime)||event.endTime<=now||
+      Number.isFinite(event.startTime)&&event.startTime>now)continue;
+    for(const objective of analysis.objectiveRewards||[]){
+    if(!Number.isFinite(objective.deadline)||objective.deadline<=now)continue;
+    for(const reward of objective.rewards||[]){
+      if(!reward||!integer(reward.quantity)||!reward.id)continue;
+      if(needle&&![reward.id,reward.name,reward.nameFr,objective.label,event.name].some(v=>normalize(v).includes(needle)))continue;
+      const status=objective.claimed===true?"earned":objective.claimable===true?"claimable":
+        objective.completed===true?"completed":objective.completed===false?"conditional":"unknown";
+      rows.push({eventId:String(event.id),eventName:event.name,endTime:objective.deadline,startTime:event.startTime,
+        source:"objective",objectiveId:objective.id,objectiveLabel:objective.label,progress:objective.progress,
+        cap:objective.cap,tier:null,goal:null,score:null,status,reward});
+    }
+  }
+  for(const tier of analysis.tiers||[])for(const reward of tier.rewards||[]){
       if(!reward||!integer(reward.quantity)||!reward.id&&!reward.name&&!reward.characterId)continue;
       if(needle&&![reward.id,reward.name,reward.nameFr,reward.characterId,event.name].some(v=>normalize(v).includes(needle)))continue;
       const score=event.points,goal=tier.goal,claims=event.claimableTiers;
@@ -85,10 +98,10 @@ export function rewardSearchRows(analyses,{query="",now=Math.floor(Date.now()/10
         else status="available";
       }
       rows.push({eventId:String(event.id),eventName:event.name,endTime:event.endTime,startTime:event.startTime,
-        tier:tier.tier,goal,score:integer(score)?score:null,status,reward});
+        source:"tier",tier:tier.tier,goal,score:integer(score)?score:null,status,reward});
     }
   }
-  return rows.sort((a,b)=>a.endTime-b.endTime||a.eventName.localeCompare(b.eventName)||a.tier-b.tier);
+  return rows.sort((a,b)=>a.endTime-b.endTime||a.eventName.localeCompare(b.eventName)||(a.tier??0)-(b.tier??0));
 }
 export function possibleUpgradeOption(lever,{target,cost,stockFor=()=>null}={}){
   if(!target||cost?.status!=="known"||!Array.isArray(cost.costs)||
@@ -120,7 +133,8 @@ export function personalProjectedScores(rows,freeGroups,choices,identityFor){
         const source=(row.analysis.actions||[]).find(a=>a.index===action.index);
         const limit=Number.isSafeInteger(source?.fightsLeft)&&Number.isSafeInteger(source?.pointsPerAction)
           ?source.fightsLeft*source.pointsPerAction:action.points;
-        add(id,Math.min(action.points,limit));
+        if(Number.isSafeInteger(source?.phasePoints))add(id,source.phasePoints);
+        else if(!Object.hasOwn(source||{},"phasePoints"))add(id,Math.min(action.points,limit));
       }
     }
   }

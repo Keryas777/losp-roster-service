@@ -582,3 +582,8 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 .personal-action > .planner-compact-copy:only-child,.personal-action:not(:has(> img,> .team-portraits)) > .planner-compact-copy{grid-column:1 / -1}
 .personal-action:has(> .team-portraits){grid-template-columns:minmax(0,1fr)}
 .personal-action:has(> .team-portraits) > .planner-compact-copy{grid-column:1}
+
+/* Keep the selected tier readable on narrow screens. */
+.planner-target{min-width:0}
+.planner-target .strategy-target-select{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+.cc-plan-rewards{min-width:0}

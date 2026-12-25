@@ -1,3 +1,4 @@
+import {catalogResourceForLabel} from "./classify.js";
 import * as msfEventLibrary from './index.js';
 
 const DAY_SECONDS = 24 * 3600;
@@ -108,14 +109,16 @@ function tierRewards(tier) {
     return items.map((reward) => {
         const item = reward.item || reward;
         return { id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
-            quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium) };
+            quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium),
+            choice:!Array.isArray(tier?.rewards?.allOf)&&Array.isArray(tier?.rewards?.anyOf) };
     });
 }
 
 // Plusieurs méthodes sous un même plafond : acceptées seulement si aucune n'est liée au roster
 function mergeClassified(list) {
     if (list.length === 1) return list[0];
-    if (list.length > 1 && list.every((item) => item.kind === 'spend' && item.resource === list[0].resource)) return list[0];
+    if (list.length > 1 && list.every((item) => item.kind === 'spend' &&
+      item.resource === list[0].resource && (item.resource || item.resourceLabel === list[0].resourceLabel))) return list[0];
     if (list.length > 1 && list.every((item) => ['free', 'login'].includes(item.kind))) return { kind: 'free' };
     return { kind: 'unknown', reasonCode: list.length > 1 ? 'multiMethod' : 'noText' };
 }
@@ -126,7 +129,7 @@ function uniqueScoringRows(rows) {
         const identity = entry?.id ?? entry?.scoringId ?? entry?.key ?? entry?.objectiveId;
         // A shared scoring ID can contain distinct counters. Only collapse
         // identical records, including their methods and progress.
-        const signature = JSON.stringify([identity, entry?.soFar, entry?.cap, entry?.target, entry?.method,
+        const signature = JSON.stringify([identity, entry?.rewardTier, entry?.soFar, entry?.cap, entry?.target, entry?.method,
             entry?.methods?.map((method) => [method?.description, method?.points])]);
         if (seen.has(signature)) return false;
         seen.add(signature);
@@ -221,7 +224,7 @@ export function withPersonalScoring(event, sources=[], {preferSources=false}={})
  * (/player/v1/roster), le catalogue [{ id, nameEn, nameFr, portrait, traits }], l'heure courante (secondes) et le module
  * lib/msf-events déjà chargé, le stock connu (facultatif). Sortie { supported: false } si l'événement n'a ni progression ni sources de points.
  */
-export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], traitCatalog = [], teamAliases = [], now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null, combatAvailability = null }) {
+export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKnown = true, characters = [], traitCatalog = [], teamAliases = [], resourceCatalog = null, now = Math.floor(Date.now() / 1000), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', msfEvents = msfEventLibrary, stock = null, combatAvailability = null }) {
     const milestone = eventEn?.milestone;
     const scoring = milestone?.scoring || {};
     const bracketIndex = (milestone?.brackets || []).findIndex((bracket) => bracket?.objective && typeof bracket.objective === 'object');
@@ -272,17 +275,28 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         const entryMethods = entry.methods || [];
         const labelEn = entryMethods.map((method) => cleanText(method.description)).join(' / ');
         const frEntry=correspondingRow(scoring.cappedScorings||[],frScoring.cappedScorings||[],index);
-        const label = (frEntry?.methods || []).map((method) => cleanText(method.description)).join(' / ') || labelEn;
+        const label = (frEntry?.methods || []).map((method) =>
+          String(method.description||"").replace(/<[^>]*>/g,"").trim()).join(' / ') || labelEn;
         const capKnown = typeof entry.cap === 'number' && Number.isFinite(entry.cap) && entry.cap > 0;
         const progressKnown = !collective && Number.isSafeInteger(entry.soFar) && entry.soFar >= 0;
         const cap = capKnown ? entry.cap : null;
         const progressSoFar = progressKnown ? entry.soFar : null;
         const remaining = capKnown && progressKnown ? Math.max(0, cap - progressSoFar) : null;
-        const parsed = mergeClassified(entryMethods.map((method,index) => {
+        let parsed = mergeClassified(entryMethods.map((method,index) => {
             const primary=classifyObjective(method.description);
             const translated=frEntry?.methods?.[index]?.description;
-            return primary.kind==='unknown'&&translated?classifyObjective(translated):primary;
+          if(translated&&(primary.kind==='unknown'||primary.kind==='spend'&&!primary.resource)){
+            const localized=classifyObjective(translated);
+            if(localized.kind!=='unknown')return localized;
+          }
+          return primary;
         }));
+        if(parsed.kind==='spend'&&!parsed.resource){
+          const item=catalogResourceForLabel(parsed.resourceLabel,resourceCatalog,
+            /^(?:des|les|le|la|un|une|l')\b/i.test(parsed.resourceLabel||"")?"fr":"en")||
+            catalogResourceForLabel(parsed.resourceLabel,resourceCatalog,"fr");
+          if(item)parsed={...parsed,resource:item.id,resourceLabel:item.names?.fr||item.nameFr||parsed.resourceLabel};
+        }
         const pointsPerAction = Math.max(0, ...entryMethods.map((method) => Number(method.points) || 0));
         const remainingActions = parsed.kind === 'login' && remaining !== null && pointsPerAction > 0 ? Math.ceil(remaining / pointsPerAction) : null;
         // Without a published reset schedule, count at most remaining 24-hour
@@ -372,13 +386,13 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             else if(available===0)unmet={code:'combatUnavailable'};
         }
         if(!unmet&&parsed.requiresAvailability){
-            const available=combatAvailability?.[parsed.mode]?.complete;
+            const available=combatAvailability?.[parsed.mode]?.[parsed.combatRole||"complete"];
             if(!Number.isSafeInteger(available)||available<0)unmet={code:'combatAvailabilityUnknown'};
             else if(available===0)unmet={code:'combatUnavailable'};
         }
         const status = remaining === 0 ? 'done' : remaining === null || ['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code) || (parsed.kind === 'login' && loginResetWindows === 0) || (parsed.kind === 'login' && loginResetWindows == null) ? 'unknown' : isSpend ? 'resource' : unmet ? 'blocked' : 'doable';
         const availableCombats=parsed.combatRole?combatAvailability?.[parsed.mode]?.[parsed.combatRole]:
-            parsed.requiresAvailability?combatAvailability?.[parsed.mode]?.complete:null;
+            parsed.requiresAvailability?combatAvailability?.[parsed.mode]?.[parsed.combatRole||"complete"]:null;
         const doablePoints = status !== 'doable' ? 0
             : parsed.kind === 'login' ? Math.min(remaining, loginResetWindows * pointsPerAction)
             : Number.isSafeInteger(availableCombats)?Math.min(remaining,availableCombats*pointsPerAction):remaining;
@@ -390,7 +404,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             interpretationState:'recognized',completionState:remaining===null?'unknown':'incomplete',
             eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
-            requirements: parsed.requirements || {}, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
+            requirements: parsed.requirements || {}, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), resourceLabel: RESOURCES[parsed.resource]?.label?.fr || parsed.resourceLabel || null,
+            unit: parsed.unit || (isSpend ? 'resource' : parsed.kind === 'login' ? 'login' : 'combat'), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
             remainingActions, loginResetWindows,
             fightsLeft: parsed.kind !== 'login' && remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,
             doablePoints, status, reason: ['blocked', 'unknown'].includes(status) ? unmet : null,
@@ -401,8 +416,11 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     // Groupes : un combat fait avancer toutes les lignes faisables qu'il remplit (même personnage ou trait, même mode)
     const groupsByKey = new Map();
     actions.forEach((action) => {
-        const key = action.character ? `${action.character.id}|${action.mode}`
-            : action.subject?.type === 'trait' ? `trait:${action.subject.traitId}|${action.mode}` : `${action.kind}|${action.index}`;
+        const key = action.character ? `${action.character.id}|${action.mode}|${action.combatRole||''}|${Boolean(action.winRequired)}`
+            : action.kind==='spend'||action.kind==='spendEnergy' ? `spend|${action.resource||action.resourceLabel||action.index}`
+            : action.subject?.type === 'trait' ? `trait:${action.subject.traitId}|${action.mode}`
+            : action.kind==='mode' ? `mode|${action.mode}|${action.unit}|${action.combatRole||''}|${Boolean(action.winRequired)}`
+            : `${action.kind}|${action.index}`;
         if (!groupsByKey.has(key)) {
             const rosterEntry = action.character && rosterById.get(action.character.id);
             const stats = rosterEntry ? Object.fromEntries(Object.entries(ROSTER_FIELDS).map(([code, field]) => [code, rosterValue(code,rosterEntry)])) : null;
@@ -444,7 +462,11 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         index, points: Number(method.points) || 0,
         label: cleanText(correspondingRow(methods,frScoring.methods||[],index)?.description || method.description),
         labelEn: cleanText(method.description),
-        parsed: classifyObjective(method.description)
+        parsed: (() => {
+            const primary=classifyObjective(method.description);
+            const translated=correspondingRow(methods,frScoring.methods||[],index)?.description;
+            return primary.kind==='unknown'&&translated?classifyObjective(translated):primary;
+        })()
     }));
     uncapped.filter((method) => method.parsed.kind === 'unknown')
         .forEach((method) => unparsed.push({ source: 'uncapped', index: method.index, label: method.label, labelEn: method.labelEn, reason: method.parsed.reasonCode }));
@@ -545,7 +567,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         .map(({ index, parsed, points:pointsPerAction }) => ({ index, ...parsed, pointsPerAction }));
     // Hors roster : achats, orbes, battle pass, gains, sous-événements, et formes liées au roster sans plafond (rares)
     const offRoster = uncapped.filter((method) => !['unknown', 'upgrade', 'spend', 'spendEnergy'].includes(method.parsed.kind))
-        .map(({ label, points: methodPoints }) => ({ label, points: methodPoints }));
+        .map(({ index, label, points: methodPoints }) => ({ index, label, points: methodPoints }));
 
     const result = {
         supported: true,
@@ -567,6 +589,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         strategyLevers,
         strategyCandidateOverflow: 0,
         uncappedResources,
+        uncappedSources:uncapped.map(({index,label,points,parsed})=>({index,label,points,kind:parsed.kind})),
         upgradeSources,
         offRoster,
         unparsed,

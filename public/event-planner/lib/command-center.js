@@ -1,6 +1,7 @@
 // Fonctions pures de regroupement des séries du poste de commandement.
 // Les événements sont déjà chargés par le parcours Maddoxx existant; ce module ne déclenche aucun appel réseau.
 import { buildCombatPlan } from "./combat-plan.js";
+import {objectiveRewardRows,objectiveDeadline,objectivePeriod,observedRecurrence,futureOccurrences} from "./objective-ledger.js";
 const WRAPPER_HINT = "lohub_wrapper";
 const FEEDER_HINT = "lohub_feeder";
 const DAY_SECONDS = 24 * 60 * 60;
@@ -22,7 +23,12 @@ export function commandCenterPeriod(event) {
 }
 
 export function commandCenterPeriodLabel(event) {
-  return ({ day: "Objectif quotidien", week: "Objectif hebdomadaire", event: "Objectif de l’événement", unknown: "Période inconnue" })[commandCenterPeriod(event)];
+  const explicit=String(event?.period?.type||event?.periodType||"").toLowerCase();
+  const labels={daily:"Objectifs quotidiens",weekly:"Objectifs hebdomadaires",
+    monthly:"Objectifs mensuels",event:"Objectifs de l’événement",once:"Objectifs non récurrents",
+    custom:"Objectifs de la période"};
+  if(labels[explicit])return labels[explicit];
+  return commandCenterPeriod(event)==="unknown"?"Période inconnue":"Objectifs de la série";
 }
 
 // Sélection prudente des séries d’un wrapper : même nom nettoyé, période incluse avec 1 h de tolérance,
@@ -106,18 +112,25 @@ export function commandCenterTiersFromDetail(detail) {
   if (!objective?.tiers || typeof objective.tiers !== "object" || Array.isArray(objective.tiers)) return null;
   return Object.fromEntries(Object.entries(objective.tiers).map(([tierId, tier]) => [tierId, {
     goal: finiteNonNegative(tier?.goal) ? tier.goal : null,
+    choice: !Array.isArray(tier?.rewards?.allOf) && Array.isArray(tier?.rewards?.anyOf),
+    unknownRewardCount: (validRewardList(tier)||[]).filter(row=>{
+      const item=row?.item&&typeof row.item==="object"?row.item:row;
+      return typeof item?.id!=="string"||!finiteNonNegative(row?.quantity);
+    }).length,
     rewards: validRewardList(tier)?.map(row => {
       const item = row?.item && typeof row.item === "object" ? row.item : row;
       const id = typeof item?.id === "string" ? item.id : null;
-      return id ? { id, name: typeof item.name === "string" ? item.name : null,
+      return id ? { id, characterId: typeof item.characterId === "string" ? item.characterId : null,
+        name: typeof item.name === "string" ? item.name : null,
         icon: typeof item.icon === "string" ? item.icon : null,
+        premium:Boolean(row?.isPremium||item.isPremium),
         quantity: finiteNonNegative(row?.quantity) ? row.quantity : null } : null;
     }).filter(Boolean) ?? null,
   }]));
 }
 
 export function splitCommandCenterRewards(tier) {
-  if (!tier || !Array.isArray(tier.rewards)) return { points: null, items: null };
+  if (!tier || tier.choice || !Array.isArray(tier.rewards)) return { points: null, items: null };
   const meta = tier.rewards.filter(reward => reward.id.startsWith("EVTA_META_"));
   const items = tier.rewards.filter(reward => !reward.id.startsWith("EVTA_META_"));
   const points = meta.every(reward => finiteNonNegative(reward.quantity))
@@ -173,6 +186,8 @@ function missionOf(feeder, tiers, feederFr = null) {
       premium: Boolean(entry?.isPremium),
       points: reward.points,
       rewards: reward.items,
+      unknownRewardCount: tier?.unknownRewardCount??null,
+      deadline: objectiveDeadline(feeder,entry),
     };
   });
   const lineStatus = lines.length === 0 || lines.every(line => !line.progressKnown) ? "unknown"
@@ -262,7 +277,7 @@ export function buildCommandCenter(wrapper, feeders, tiersById = {}, nowSeconds 
 
 // Les points du poste sont attribués à la fin d’une ligne de série. Les points
 // personnels de cette série ne représentent jamais des points de phase.
-export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now=Date.now()/1000}) {
+export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},occurrences=[],now=Date.now()/1000}) {
   const parentProgress=progressOf(wrapper);
   const points=finiteNonNegative(parentProgress?.points)?parentProgress.points:null;
   const offset=finiteNonNegative(parentProgress?.completionOffset)?parentProgress.completionOffset:0;
@@ -271,7 +286,7 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now
     .map(([id,tier])=>({tier:Number(id)+offset,goal:tier.goal,
       rewards:(splitCommandCenterRewards(tier).items||[]).filter(item=>!item.id.startsWith("EVTA_META_"))}))
     .filter(tier=>Number.isFinite(tier.tier)).sort((a,b)=>a.tier-b.tier);
-  const actions=[],groups=[],strategyLevers=[],unparsed=[];
+  const actions=[],groups=[],strategyLevers=[],unparsed=[],objectiveRewards=[],recurringProjections=[],uncappedSources=[];
   for(const {feeder,analysis} of series){
     if(!analysis?.supported||Number(feeder?.startTime)>now||!(Number(feeder?.endTime)>now))continue;
     const raw=feeder.milestone?.scoring?.cappedScorings||[];
@@ -279,6 +294,19 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now
     for(const line of raw)if(finiteNonNegative(line?.rewardTier))
       rewardTierCounts.set(line.rewardTier,(rewardTierCounts.get(line.rewardTier)||0)+1);
     const indexMap=new Map();
+    const rewardRows=objectiveRewardRows(feeder,tiersById[feeder.id],wrapper);
+    const labels=new Map([...(analysis.actions||[]),...(analysis.unparsed||[])]
+      .map(row=>[row.index,row.label]));
+    for(const row of rewardRows)if(labels.get(row.index))row.label=labels.get(row.index);
+    objectiveRewards.push(...rewardRows);
+    const observed=observedRecurrence(feeder,occurrences,wrapper);
+    for(const row of rewardRows){
+      const recurrence=row.period.recurrence||observed;
+      const windows=futureOccurrences({recurrence},now,Number(wrapper.endTime));
+      if(Number.isSafeInteger(row.points)&&windows.count>0)
+        recurringProjections.push({id:row.id,label:row.label,occurrences:windows.count,
+          points:row.points*windows.count,certainty:windows.certainty});
+    }
     for(const action of analysis.actions||[]){
       const line=raw[action.index],rewardTier=finiteNonNegative(line?.rewardTier)?line.rewardTier-1:null;
       const reward=rewardTier===null?null:splitCommandCenterRewards(tiersById[feeder.id]?.[String(rewardTier)]);
@@ -286,8 +314,13 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now
       indexMap.set(action.index,index);
       // Plusieurs lignes peuvent référencer le même palier. Sans preuve du
       // seuil commun atteint, aucune ne reçoit seule la totalité du gain.
-      actions.push({...action,index,phasePoints:rewardTierCounts.get(line?.rewardTier)===1?reward?.points??null:null,period:commandCenterPeriod(feeder),
-        deadline:feeder.endTime,seriesId:String(feeder.id)});
+      const rowReward=rewardRows[action.index];
+      const period=objectivePeriod(feeder,line);
+      actions.push({...action,index,phasePoints:rewardTierCounts.get(line?.rewardTier)===1?reward?.points??null:null,
+        directRewards:rewardTierCounts.get(line?.rewardTier)===1?rowReward?.rewards??null:null,
+        unknownRewardCount:rowReward?.unknownRewardCount??null,
+        objectiveRewardId:rowReward?.id,period:period.kind,periodInfo:period,
+        deadline:objectiveDeadline(feeder,line),seriesId:String(feeder.id)});
     }
     for(const group of analysis.groups||[]){
       const indexes=group.actions.map(index=>indexMap.get(index)).filter(index=>index!==undefined);
@@ -295,13 +328,39 @@ export function buildCommandPlanningAnalysis({wrapper,series=[],tiersById={},now
     }
     for(const lever of analysis.strategyLevers||analysis.levers||[]){
       const unlockedActions=(lever.unlockedActions||[]).filter(item=>indexMap.has(item.index))
-        .map(item=>({...item,index:indexMap.get(item.index)}));
+        .map(item=>{
+          const row=rewardRows[item.index];
+          return {...item,index:indexMap.get(item.index),points:row?.points??null};
+        });
       if(unlockedActions.length)strategyLevers.push({...lever,uncappedPoints:0,unlockedActions});
     }
-    unparsed.push(...(analysis.unparsed||[]));
+    for(const source of analysis.uncappedSources||[]){
+      // These points belong to the feeder score, not necessarily the parent phase.
+      uncappedSources.push({...source,seriesId:String(feeder.id)});
+    }
+    for(const entry of analysis.unparsed||[]){
+      if(entry.source==="uncapped"){
+        unparsed.push({...entry,seriesId:String(feeder.id),period:"unknown",deadline:objectiveDeadline(feeder)});
+        continue;
+      }
+      const line=raw[entry.index],row=rewardRows[entry.index],period=objectivePeriod(feeder,line);
+      unparsed.push({...entry,seriesId:String(feeder.id),period:period.kind,periodInfo:period,
+        deadline:objectiveDeadline(feeder,line),phasePoints:row?.points??null,
+        directRewards:row?.rewards??null,unknownRewardCount:row?.unknownRewardCount??null});
+    }
   }
   return {supported:true,event:{id:String(wrapper.id),name:wrapper.name,points,
     progressState:points===null?"unknown":"available",endTime:Number(wrapper.endTime),
     currentTier:finiteNonNegative(parentProgress?.completedTier)?parentProgress.completedTier+offset:null},
-    tiers,actions,groups,strategyLevers,levers:strategyLevers,uncappedResources:[],unparsed};
+    tiers,actions,groups,strategyLevers,levers:strategyLevers,uncappedResources:[],unparsed,objectiveRewards,recurringProjections,uncappedSources};
+}
+
+// List responses commonly contain just one tier. Presence of that tier does
+// not establish that rewards for every scoring line have been loaded.
+export function hasAllObjectiveRewards(event) {
+  const lines=event?.milestone?.scoring?.cappedScorings;
+  const tiers=commandCenterTiersFromDetail(event);
+  return Array.isArray(lines)&&lines.length>0&&lines.every(line=>
+    finiteNonNegative(line?.rewardTier)&&line.rewardTier>0&&
+    Array.isArray(tiers?.[String(line.rewardTier-1)]?.rewards));
 }
