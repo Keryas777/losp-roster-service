@@ -320,7 +320,7 @@ const server=createServer(async(req,res)=>{
     if(resource==="upgrade-costs")upgradeCostCalls.push({targets:params.get("targets")});
     else apiCalls.push({resource,lang:params.get("lang"),itemType:params.get("itemType"),eventId:params.get("eventId"),refresh:params.get("refresh")});
     let body;
-    if(resource==="balances"){
+    if(resource==="balances"||resource==="balances-v32"){
       if(req.method==="PUT"){
         let raw="";for await(const chunk of req)raw+=chunk;
         const [field,quantity]=Object.entries(JSON.parse(raw))[0];
