@@ -28,6 +28,18 @@ test("verified identities persist across sessions and isolate accounts",async()=
   await handlePlannerBalances(request("PUT",{SC:null}),env,{sessionKey:key});
   assert.equal((await (await handlePlannerBalances(request(),env,{sessionKey:key})).json()).balances.SC,undefined);
 });
+test("experimental V3.2 manual balances use a separate R2 key from production",async()=>{
+  const b=bucket(),subject="1".repeat(64),env={CAPTAIN_BUCKET:b},grant={sessionKey:key};
+  await b.put(evidence(key),JSON.stringify({version:1,evidence:"validated-oidc-issuer-subject",subjectTag:subject}));
+  await handlePlannerBalances(request("PUT",{SC:100}),env,grant,1000);
+  await handlePlannerBalances(request("PUT",{SC:25}),env,grant,2000,"experimental-v32");
+  const production=await (await handlePlannerBalances(request(),env,grant,3000)).json();
+  const experimental=await (await handlePlannerBalances(request(),env,grant,3000,"experimental-v32")).json();
+  assert.equal(production.balances.SC.quantity,100);
+  assert.equal(experimental.balances.SC.quantity,25);
+  assert.ok(b.data.has("maddoxx-personal-balances/v1/"+subject+".json"));
+  assert.ok(b.data.has("maddoxx-personal-balances/experimental-v32/v1/"+subject+".json"));
+});
 test("unverified identity, cross-origin and invalid writes are rejected",async()=>{
   const b=bucket(),env={CAPTAIN_BUCKET:b};
   assert.equal(await balanceSubject(b,key),null);
