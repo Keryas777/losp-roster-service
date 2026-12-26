@@ -156,7 +156,8 @@ async function loadResource(input,fetchImpl){
     return {data,calls:result.requests,pages:result.pages,asOf:result.asOf};
   }
   if(resource==="events"){
-    const result=await fetchPaged(input.token,"/player/v1/events",{lang,eventInfo:"full"},fetchImpl,8);
+    const listParams={lang,eventInfo:"full",...(lang==="fr"?{objRewards:"full"}:{})};
+    const result=await fetchPaged(input.token,"/player/v1/events",listParams,fetchImpl,8);
     if(result.error)return result;
     return {data:result.data,calls:result.calls,pages:result.pages,total:result.total,
       totalVerified:result.totalVerified,asOf:result.asOf};

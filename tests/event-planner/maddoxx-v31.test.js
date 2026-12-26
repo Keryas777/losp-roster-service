@@ -13,7 +13,8 @@ const shadow=["Executioner","HighEvolutionary","Malekith","Sylvie","Thanos"];
 const characters=[...daring.map(id=>({id,traits:["Hero","DaringWarrior"]})),
   ...shadow.map(id=>({id,traits:["Villain","ShadowConclave"]})),
   {id:"Vision",nameFr:"Vision",nameEn:"Vision",traits:[]},
-  {id:"HawkeyeRobot",nameFr:"Hawkeye (Robot)",nameEn:"Hawkeye (Robot)",traits:[]}];
+  {id:"HawkeyeRobot",nameFr:"Hawkeye (Robot)",nameEn:"Hawkeye (Robot)",traits:[]},
+  {id:"OtherHero",traits:["Hero"]},{id:"OtherVillain",traits:["Villain"]}];
 const aliases=teamAliases([{team:"Guerriers audacieux",characters:daring},{team:"Conclave de l'Ombre",characters:shadow}],
   characters,[{id:"DaringWarrior"},{id:"ShadowConclave"}]);
 const roster=characters.map(c=>({id:c.id,gearTier:21,activeYellow:7}));
