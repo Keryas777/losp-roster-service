@@ -446,7 +446,7 @@ test("production-shaped full event pages without asOf reach the shared eligibili
     const query=new URL(url).searchParams;
     assert.equal(query.get("page"),"1");assert.equal(query.get("perPage"),"10000");
     assert.equal(query.get("eventInfo"),"full");
-    assert.equal(query.get("objRewards"),lang==="fr"?"full":null);
+    assert.equal(query.get("objRewards"),query.get("lang")==="fr"?"full":null);
     return Response.json({data:rows,meta:{version:1,hashes:{events:"synthetic"},page:1,perPage:10000,perTotal:109}});
   });
   const now=Date.now();
