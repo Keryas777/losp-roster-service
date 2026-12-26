@@ -18,7 +18,7 @@ const $=id=>document.getElementById(id);
 const API="/admin/api/event-planner";
 const CATALOG_BASE="https://keryas777.github.io/msf/data/";
 const RESOURCE_CATALOG_URL="/admin/events-planner/data/msf-resource-catalog.json";
-const STORAGE_KEY="losp-event-planner-v1";
+const STORAGE_KEY="losp-event-planner-v32";
 const DETAIL_BUDGET_KEY="losp-event-planner-detail-budget-v2";
 const ROSTER_SESSION_PREFIX="losp-event-planner-roster-session-v1:";
 const ROSTER_SESSION_ACTIVE_KEY=ROSTER_SESSION_PREFIX+"active-namespace";
@@ -2692,7 +2692,7 @@ async function saveBalance(field,quantity,feedback){
   if(!namespace||state.balanceStatus!=="ready")return;
   feedback.textContent="Enregistrement…";
   try{
-    const response=await fetch(API+"?resource=balances",{method:"PUT",credentials:"same-origin",cache:"no-store",
+    const response=await fetch(API+"?resource=balances-v32",{method:"PUT",credentials:"same-origin",cache:"no-store",
       headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({[field]:quantity})});
     const body=await response.json();
     if(!response.ok)throw Error(response.status===409?"conflict":"unavailable");
