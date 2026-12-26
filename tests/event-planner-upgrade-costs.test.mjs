@@ -290,3 +290,16 @@ test("planner item references require matching verified archive IDs and never in
   const mismatched=fixture({id:"OTHER",name:"Wrong"},{path:"/game/v1/items/49"});
   assert.equal((await (await readPlannerItemReferences(mismatched.bucket,["49"],now)).json()).items[0].status,"unknown");
 });
+
+test("a translated resource without an image can use its verified archived illustration",async()=>{
+  const {readPlannerItemReferences}=await import("../src/event-planner-item-references.js");
+  const source=fixture({id:"SC",name:"Gold",icon:"https://assets.marvelstrikeforce.com/imgs/gold.png"},
+    {path:"/game/v1/items/SC"});
+  const assets={fetch:async request=>{
+    const name=new URL(request.url).pathname.split("/").at(-1);
+    return Response.json(name==="progression-index.json"?{}:{SC:{id:"SC",names:{fr:"Or",en:"Gold"},image:null}});
+  }};
+  const result=await (await readPlannerItemReferences(source.bucket,["SC"],now,assets)).json();
+  assert.equal(result.items[0].name,"Or");
+  assert.equal(result.items[0].icon,"https://assets.marvelstrikeforce.com/imgs/gold.png");
+});

@@ -1,0 +1,86 @@
+{
+  "scope": "Sequential local Node, anonymized historical scoring, no roster, no production load",
+  "limitations": "Not Cloudflare CPU, memory, concurrency, quotas or authenticated provider latency.",
+  "reports": [
+    {
+      "users": 50,
+      "wallMs": 135.468,
+      "cpuMs": 198.134,
+      "perUserWallMs": {
+        "p50": 1.713,
+        "p95": 7.186,
+        "p99": 12.341,
+        "max": 12.341
+      },
+      "memoryRssMiB": 61.695,
+      "networkCalls": 0,
+      "r2Reads": 0,
+      "r2Writes": 0,
+      "scopelyCalls": 0
+    },
+    {
+      "users": 100,
+      "wallMs": 218.088,
+      "cpuMs": 273.916,
+      "perUserWallMs": {
+        "p50": 1.336,
+        "p95": 8.235,
+        "p99": 9.35,
+        "max": 14.703
+      },
+      "memoryRssMiB": 65.195,
+      "networkCalls": 0,
+      "r2Reads": 0,
+      "r2Writes": 0,
+      "scopelyCalls": 0
+    },
+    {
+      "users": 300,
+      "wallMs": 458.62,
+      "cpuMs": 497.7,
+      "perUserWallMs": {
+        "p50": 1.036,
+        "p95": 3.427,
+        "p99": 6.772,
+        "max": 8.337
+      },
+      "memoryRssMiB": 65.82,
+      "networkCalls": 0,
+      "r2Reads": 0,
+      "r2Writes": 0,
+      "scopelyCalls": 0
+    },
+    {
+      "users": 500,
+      "wallMs": 665.284,
+      "cpuMs": 898,
+      "perUserWallMs": {
+        "p50": 0.897,
+        "p95": 3.544,
+        "p99": 7.187,
+        "max": 11.115
+      },
+      "memoryRssMiB": 66.648,
+      "networkCalls": 0,
+      "r2Reads": 0,
+      "r2Writes": 0,
+      "scopelyCalls": 0
+    },
+    {
+      "users": 1000,
+      "wallMs": 1362.739,
+      "cpuMs": 1773.283,
+      "perUserWallMs": {
+        "p50": 0.866,
+        "p95": 3.924,
+        "p99": 6.324,
+        "max": 39.856
+      },
+      "memoryRssMiB": 66.965,
+      "networkCalls": 0,
+      "r2Reads": 0,
+      "r2Writes": 0,
+      "scopelyCalls": 0
+    }
+  ]
+}

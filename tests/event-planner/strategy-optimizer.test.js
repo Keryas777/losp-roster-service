@@ -130,3 +130,67 @@ test("large scenario stays within deterministic search bounds",()=>{
   assert.ok(result.strategies.length<=5);
   assert.ok(elapsed<5000,`bounded 300-option scenario should finish quickly, got ${elapsed.toFixed(1)} ms`);
 });
+
+test("des seuils cumulatifs partagent une seule dépense de 500 unités",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one",[{tier:1,goal:15,rewards:[]}])],
+    targets:{one:1},stock:{TOKEN:500},options:[{id:"spend",kind:"spend",maxUses:500,
+      costsPerUse:[{resource:"TOKEN",quantity:1}],gainRows:[60,240,500].map(requiredUses=>({
+        eventId:"one",pointsPerUse:1,requiredUses,completionPoints:5,capPoints:5}))}]});
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.deepEqual(result.strategies[0].costs.map(c=>[c.resource,c.quantity]),[["TOKEN",500]]);
+});
+
+test("a confirmed objective receipt can fund a later upgrade only after its action",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],targets:{one:1},stock:{SC:5},options:[
+    {id:"a-unlock",kind:"upgrade",maxUses:1,gains:{},enables:["fight"],costs:[{resource:"SC",quantity:5}]},
+    {id:"fight",kind:"action",maxUses:1,gainRows:[{eventId:"one",pointsPerUse:1,capPoints:1,requiresAny:[["a-unlock"]]}],
+      receiptRows:[{key:"objective:1",resource:"SC",quantity:5,requiredUses:1,requiresAny:[["a-unlock"]]}]},
+    {id:"z-upgrade",kind:"upgrade",maxUses:1,gains:{one:9},costs:[{resource:"SC",quantity:5}]}
+  ]});
+  const best=result.strategies[0];
+  assert.equal(best.events[0].targetReached,true);
+  assert.deepEqual(best.selected.map(row=>row.id),["a-unlock","fight","z-upgrade"]);
+  assert.deepEqual(best.costs.map(row=>[row.resource,row.quantity]),[["SC",10]]);
+  assert.deepEqual(best.receipts,[{resource:"SC",quantity:5}]);
+  assert.deepEqual(best.netCosts,[{resource:"SC",quantity:5}]);
+});
+
+test("future or duplicate receipts cannot fund an initial purchase",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one")],stock:{SC:4},options:[
+    {id:"a",kind:"upgrade",maxUses:1,gains:{one:10},costs:[{resource:"SC",quantity:5}],
+      receiptRows:[{key:"same",resource:"SC",quantity:100,requiredUses:1}]}
+  ]});
+  assert.equal(result.strategies.length,0);
+  const duplicate=optimizeStrategicPlan({now,events:[event("one")],stock:{SC:1},options:[
+    {id:"a",kind:"action",maxUses:1,gains:{one:4},receiptRows:[{key:"same",resource:"SC",quantity:2,requiredUses:1}]},
+    {id:"b",kind:"action",maxUses:1,gains:{one:6},receiptRows:[{key:"same",resource:"SC",quantity:2,requiredUses:1}]}
+  ]});
+  assert.equal(duplicate.strategies[0].receipts[0].quantity,2);
+});
+
+test("only newly crossed tiers yield receipts, after the triggering action",()=>{
+  const result=optimizeStrategicPlan({now,events:[event("one",[
+    {tier:1,goal:5,rewards:[{id:"SC",quantity:3}]},{tier:2,goal:10,rewards:[{id:"SC",quantity:4}]}
+  ])],targets:{one:2},stock:{SC:0},options:[
+    {id:"free",kind:"action",maxUses:1,gains:{one:5}},
+    {id:"upgrade",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:3}]}
+  ]});
+  assert.equal(result.strategies[0].events[0].targetReached,true);
+  assert.equal(result.strategies[0].receipts[0].quantity,7);
+});
+
+test("projected baseline points and premium or choice tiers cannot fund an upgrade",()=>{
+  const tier={tier:1,goal:5,rewards:[{id:"SC",quantity:20}]};
+  const result=optimizeStrategicPlan({now,events:[{...event("one",[tier,{tier:2,goal:10,rewards:[]}]),freePoints:5}],
+    targets:{one:2},stock:{SC:0},options:[
+      {id:"upgrade",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:1}]}
+    ]});
+  assert.ok(result.strategies.every(plan=>!plan.selected.some(row=>row.id==="upgrade")));
+  const premium=optimizeStrategicPlan({now,events:[event("one",[
+    {tier:1,goal:5,rewards:[{id:"SC",quantity:20,choice:true}]},{tier:2,goal:10,rewards:[]}
+  ])],targets:{one:2},stock:{SC:0},options:[
+    {id:"free",kind:"action",maxUses:1,gains:{one:5}},
+    {id:"upgrade",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:1}]}
+  ]});
+  assert.ok(premium.strategies.every(plan=>!plan.selected.some(row=>row.id==="upgrade")));
+});

@@ -39,7 +39,12 @@ function sanitizeOption(option, eventIds, now) {
   const costsPerUse=(Array.isArray(option.costsPerUse)?option.costsPerUse:[]).map(item=>({resource:String(item?.resource||""),quantity:safeQty(item?.quantity)}));
   if([...costs,...costsPerUse].some(item=>!item.resource||item.quantity===null))return null;
   if(option.kind==="upgrade"&&maxUses!==1)return null;
-  return {id:option.id,kind:option.kind,category:option.kind==="upgrade"?
+  const receiptRows=(Array.isArray(option.receiptRows)?option.receiptRows:[]).filter(row=>
+    typeof row?.key==="string"&&typeof row.resource==="string"&&safeQty(row.quantity)!==null&&
+    safeQty(row.requiredUses)!==null&&row.requiredUses>0)
+    .map(row=>({key:row.key,resource:row.resource,quantity:row.quantity,requiredUses:row.requiredUses,
+      requiresAny:Array.isArray(row.requiresAny)?row.requiresAny.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==="string")):[]}));
+  return {id:option.id,kind:option.kind,receiptRows,category:option.kind==="upgrade"?
     "upgrade:"+(option.presentation?.kind||"other"):option.kind==="spend"?
     "spend:"+(costsPerUse[0]?.resource||"other"):"action:"+(option.presentation?.login?"login":option.presentation?.mode||"other"),
     maxUses,gains,gainRows,costs,costsPerUse,baseline:option.baseline===true&&option.kind==="action",
@@ -123,13 +128,16 @@ function protectedResources(resourceMeta){
 }
 
 function dominates(a,b,eventIds,resourceIds){
-  if(stateSignature(a)!==stateSignature(b))return false;
+  if(stateSignature(a)!==stateSignature(b)||a.receiptKeys.size!==b.receiptKeys.size||
+    [...a.receiptKeys].some(key=>!b.receiptKeys.has(key)))return false;
   let strict=false;
   for(const id of eventIds){
     if((a.effectivePoints[id]||0)<(b.effectivePoints[id]||0))return false;
     if((a.effectivePoints[id]||0)>(b.effectivePoints[id]||0))strict=true;
   }
   for(const id of resourceIds){
+    if((a.receipts[id]||0)<(b.receipts[id]||0))return false;
+    if((a.receipts[id]||0)>(b.receipts[id]||0))strict=true;
     if((a.spent[id]||0)>(b.spent[id]||0))return false;
     if((a.spent[id]||0)<(b.spent[id]||0))strict=true;
   }
@@ -149,7 +157,8 @@ function statePressure(state,resourceMeta){
     pressureCache.set(state,null);return null;
   }
   const stock=Object.fromEntries(Object.keys(state.spent).map(id=>[id,resourceMeta[id]?.availableQuantity]));
-  const pressure=resourcePressure(Object.entries(state.spent).map(([resource,quantity])=>({resource,quantity})),stock);
+  const pressure=resourcePressure(Object.entries(state.spent).map(([resource,quantity])=>
+    ({resource,quantity:Math.max(0,quantity-(state.receipts[resource]||0))})),stock);
   pressureCache.set(state,pressure);return pressure;
 }
 function dominatesOutcome(a,b,eventIds,resourceIds,policy,events){
@@ -160,6 +169,8 @@ function dominatesOutcome(a,b,eventIds,resourceIds,policy,events){
     if((a.effectivePoints[id]||0)>(b.effectivePoints[id]||0))strict=true;
   }
   for(const id of resourceIds){
+    if((a.receipts[id]||0)<(b.receipts[id]||0))return false;
+    if((a.receipts[id]||0)>(b.receipts[id]||0))strict=true;
     if((a.spent[id]||0)>(b.spent[id]||0))return false;
     if((a.spent[id]||0)<(b.spent[id]||0))strict=true;
   }
@@ -235,10 +246,10 @@ function rankState(a,b,{criterion,priorityEventId,strategicPolicy},events,target
   }
   // Once equivalent tiers are reached, prefer less spending before excess points.
   if(criterion==="gold"){
-    order=cmp(a.spent.SC||0,b.spent.SC||0);
+    order=cmp((a.spent.SC||0)-(a.receipts.SC||0),(b.spent.SC||0)-(b.receipts.SC||0));
   }else if(criterion==="training"||criterion==="rare"){
     for(const id of protectedResources(resourceMeta)[criterion]){
-      order=cmp(a.spent[id]||0,b.spent[id]||0);if(order)break;
+      order=cmp((a.spent[id]||0)-(a.receipts[id]||0),(b.spent[id]||0)-(b.receipts[id]||0));if(order)break;
     }
   }
   if(order)return order;
@@ -297,13 +308,14 @@ function boundedQuantities(option,state,events,targets,selected){
 
 function applyChoice(state,option,uses,selected,stock,eventById,targetGoals){
   const next={points:{...state.points},effectivePoints:{...state.effectivePoints},spent:{...state.spent},
+    receipts:{...state.receipts},receiptKeys:new Set(state.receiptKeys),confirmedPoints:{...state.confirmedPoints},
     choices:new Map(state.choices),selectedUpgrades:new Set(state.selectedUpgrades),strategicChars:new Map(state.strategicChars),priorityEventId:state.priorityEventId};
   if(uses===0)return next;
   const costs=[...option.costs,...option.costsPerUse.map(item=>({...item,quantity:item.quantity*uses}))];
   for(const item of costs){
     if(!Object.hasOwn(stock,item.resource)||stock[item.resource]===null)return null;
     const total=(next.spent[item.resource]||0)+item.quantity;
-    if(total>stock[item.resource])return null;
+    if(total>stock[item.resource]+(next.receipts[item.resource]||0))return null;
     next.spent[item.resource]=total;
   }
   const gains=optionGains(option,uses,selected);
@@ -311,6 +323,27 @@ function applyChoice(state,option,uses,selected,stock,eventById,targetGoals){
     next.points[eventId]=(next.points[eventId]||0)+points;
     const event=eventById.get(eventId),cap=event?Math.max(0,(targetGoals[eventId]??event.currentPoints)-event.currentPoints):0;
     next.effectivePoints[eventId]=Math.min(cap,(next.effectivePoints[eventId]||0)+points);
+  }
+  // Credits become available only after paying for and completing this step.
+  const credit=(key,resource,quantity)=>{
+    if(!key||!resource||safeQty(quantity)===null||next.receiptKeys.has(key))return;
+    next.receiptKeys.add(key);
+    next.receipts[resource]=(next.receipts[resource]||0)+quantity;
+  };
+  for(const row of option.receiptRows)if(uses>=row.requiredUses&&rowRequirementsMet(selected,row.requiresAny))
+    credit(row.key,row.resource,row.quantity);
+  for(const [eventId,points] of Object.entries(gains)){
+    const event=eventById.get(eventId);
+    if(!event)continue;
+    // Baseline free points may include future occurrences. Only actions
+    // explicitly simulated in this sequence can unlock a spendable tier.
+    const before=event.currentPoints+(state.confirmedPoints[eventId]||0);
+    next.confirmedPoints[eventId]=(state.confirmedPoints[eventId]||0)+points;
+    const after=event.currentPoints+next.confirmedPoints[eventId];
+    for(const tier of event.tiers)if(tier.goal>before&&tier.goal<=after)
+      for(const [index,reward] of (Array.isArray(tier.rewards)?tier.rewards:[]).entries())
+        if(reward?.id&&safeQty(reward.quantity)!==null&&!reward.premium&&!reward.choice&&!reward.isPremium)
+          credit("tier:"+eventId+":"+tier.tier+":"+index,reward.id,reward.quantity);
   }
   next.choices.set(option.id,uses);
   if(option.kind==="upgrade"){
@@ -326,7 +359,8 @@ function applyChoice(state,option,uses,selected,stock,eventById,targetGoals){
 function prune(states,eventIds,resourceIds,limit,rank){
   const unique=new Map();
   for(const state of states){
-    const key=[stateSignature(state),eventIds.map(id=>state.effectivePoints[id]||0).join(";"),resourceIds.map(id=>state.spent[id]||0).join(";")].join("|");
+    const key=[stateSignature(state),eventIds.map(id=>state.effectivePoints[id]||0).join(";"),resourceIds.map(id=>state.spent[id]||0).join(";"),
+      JSON.stringify([...state.receiptKeys].sort())].join("|");
     const previous=unique.get(key);
     if(!previous||rank(state,previous)<0)unique.set(key,state);
   }
@@ -355,7 +389,7 @@ function targetMap(events,requested){
 
 // Remove plans with a choice that can be dropped without reducing useful progress.
 function hasRedundantChoice(state,optionById,events,targets){
-  if(state.choices.size<2)return false;
+  if(state.choices.size<2||state.receiptKeys.size)return false;
   const goals=Object.fromEntries(events.map(event=>[event.id,
     (event.tiers.find(tier=>tier.tier===targets[event.id])?.goal??event.currentPoints)-event.currentPoints]));
   for(const [removed] of state.choices){
@@ -379,7 +413,7 @@ function hasRedundantChoice(state,optionById,events,targets){
 }
 
 function evaluateStrategies(states,events,targets,config,resourceMeta,search){
-  const eventIds=events.map(event=>event.id),resourceIds=[...new Set([...Object.keys(resourceMeta),...states.flatMap(state=>Object.keys(state.spent))])].sort();
+  const eventIds=events.map(event=>event.id),resourceIds=[...new Set([...Object.keys(resourceMeta),...states.flatMap(state=>[...Object.keys(state.spent),...Object.keys(state.receipts)])])].sort();
   const optionById=new Map(search.options.map(option=>[option.id,option]));
   const unique=new Map();
   for(const state of states){
@@ -387,7 +421,8 @@ function evaluateStrategies(states,events,targets,config,resourceMeta,search){
     if(config.strategicPolicy&&hasRedundantChoice(state,optionById,events,targets))continue;
     const key=[eventIds.map(id=>state.effectivePoints[id]||0).join(";"),
       events.map(event=>event.tiers.filter(t=>t.goal<=event.currentPoints+(state.points[event.id]||0)).length).join(";"),
-      resourceIds.map(id=>state.spent[id]||0).join(";")].join("|");
+      resourceIds.map(id=>state.spent[id]||0).join(";"),
+      JSON.stringify([...state.receiptKeys].sort())].join("|");
     const previous=unique.get(key);
     const representativeOrder=previous?rankState(state,previous,config,events,targets,resourceMeta):-1;
     if(!previous||representativeOrder<0)unique.set(key,state);
@@ -429,7 +464,10 @@ function evaluateStrategies(states,events,targets,config,resourceMeta,search){
       knownCharacters:[...state.strategicChars.values()].filter(Number.isFinite).length,
       totalCharacters:state.strategicChars.size,
       finalScore:strategicEconomicScore(strategicScore??0,pressure,reference,config.strategicPolicy.economicCoefficient)}:null;
-    return {rank:index+1,selected,costs,arbitration,events:Object.values(metrics.byEvent),
+    const receipts=sortedEntries(state.receipts).map(([resource,quantity])=>({resource,quantity}));
+    const netCosts=[...new Set([...Object.keys(state.spent),...Object.keys(state.receipts)])].sort()
+      .map(resource=>({resource,quantity:(state.spent[resource]||0)-(state.receipts[resource]||0)}));
+    return {rank:index+1,selected,costs,receipts,netCosts,arbitration,events:Object.values(metrics.byEvent),
       tiersReached:metrics.tiers,targetsReached:metrics.targetsReached,eventsWithTiers:metrics.eventsWithTiers,eventsBenefited:metrics.eventsBenefited,
       priorityTiers:metrics.priorityTiers,searchMode:search.mode};
   });
@@ -474,12 +512,13 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
   // Score free actions and resource spends before upgrades. Dependent actions
   // follow their prerequisites regardless of roster or API response order.
   const ordered=[],remaining=new Map(normalizedOptions.map(option=>[option.id,option]));
-  const readyRank=option=>option.kind==="action"&&!option.requires.length&&!option.requiresAny.length&&
-    !option.gainRows.some(row=>row.requiresAny.length)?0:option.kind==="spend"?1:option.kind==="upgrade"?2:3;
+  const readyRank=option=>option.kind==="action"?0:option.kind==="spend"?1:2;
+  const dependencies=option=>[...option.requiresAny,...option.gainRows.flatMap(row=>row.requiresAny),
+    ...option.receiptRows.flatMap(row=>row.requiresAny)].flat();
   while(remaining.size){
     const ready=[...remaining.values()].filter(option=>
       !option.requires.some(id=>remaining.has(id))&&
-      (!option.requiresAny.length||option.requiresAny.some(group=>group.every(id=>!remaining.has(id)))))
+      !dependencies(option).some(id=>remaining.has(id)))
       .sort((a,b)=>readyRank(a)-readyRank(b)||a.id.localeCompare(b.id));
     if(!ready.length)break;
     // Re-evaluate readiness after each option to keep gated actions behind
@@ -495,12 +534,12 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
   const exact=possible<=exactCombinations&&normalizedOptions.length<=24;
   const mode=exact?"exhaustive":"bounded";
   const resourceIds=Object.keys(resourceMeta).sort();
-  for(const item of normalizedOptions.flatMap(option=>[...option.costs,...option.costsPerUse]))if(!resourceIds.includes(item.resource))resourceIds.push(item.resource);
+  for(const item of normalizedOptions.flatMap(option=>[...option.costs,...option.costsPerUse,...option.receiptRows]))if(!resourceIds.includes(item.resource))resourceIds.push(item.resource);
   resourceIds.sort();
   resourceMeta=Object.fromEntries(resourceIds.map(id=>[id,{...(resourceMeta[id]||{}),
     ...(Object.hasOwn(knownStock,id)?{availableQuantity:knownStock[id]}:{})}]));
   const freePoints=Object.fromEntries(validEvents.map(event=>[event.id,event.freePoints]));
-  const initial={points:{...freePoints},effectivePoints:Object.fromEntries(validEvents.map(event=>[event.id,Math.min(event.freePoints,Math.max(0,targetGoals[event.id]-event.currentPoints))])),spent:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
+  const initial={points:{...freePoints},effectivePoints:Object.fromEntries(validEvents.map(event=>[event.id,Math.min(event.freePoints,Math.max(0,targetGoals[event.id]-event.currentPoints))])),spent:{},receipts:{},receiptKeys:new Set(),confirmedPoints:{},choices:new Map(),selectedUpgrades:new Set(),strategicChars:new Map(),signature:"",priorityEventId};
   // Baseline actions are mandatory and already included in freePoints.
   // Retain them in the displayed plan without scoring them twice.
   for(const option of normalizedOptions)if(option.baseline&&!option.requires.length&&!option.requiresAny.length)

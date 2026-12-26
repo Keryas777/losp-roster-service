@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RESOURCES, classifyObjective, createSubjectResolver, isIon, resourceForText } from '../../public/event-planner/lib/index.js';
+import { RESOURCES, classifyObjective, createSubjectResolver, isIon, resourceForText, teamAliases } from '../../public/event-planner/lib/index.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/objectives.json', import.meta.url), 'utf8'));
 
@@ -59,7 +59,7 @@ test('dépenses : stock, énergie, avec ou sans plafond', () => {
     assert.deepEqual(classifyObjective('Spend 1 Power Core'), { kind: 'spend', resource: 'CORE' });
     assert.deepEqual(classifyObjective('Spend 1 CAMPAIGN ENERGY'), { kind: 'spendEnergy', resource: 'ENERGY_CAMPAIGN' });
     assert.deepEqual(classifyObjective('Spend Gold'), { kind: 'spend', resource: 'GOLD' });
-    assert.deepEqual(classifyObjective('Spend Unobtainium'), { kind: 'unknown', reasonCode: 'unknownResource' });
+    assert.deepEqual(classifyObjective('Spend Unobtainium'), { kind: 'spend', resource: null, resourceLabel: 'Unobtainium' });
 });
 
 test('ions : uniquement la table observée, aucun calcul de correspondance', () => {
@@ -97,4 +97,49 @@ test('résolution : personnage, nom ambigu, traits (pluriel, chiffres romains, p
     assert.deepEqual(resolve({ type: 'trait', name: 'Tower Challenger IV' }), { type: 'trait', traitId: 'TowerChallenger4', team: false });
     assert.deepEqual(resolve({ type: 'named', name: 'Daring Warriors' }), { type: 'trait', traitId: 'DaringWarrior', team: false });
     assert.deepEqual(resolve({ type: 'any' }), { type: 'any' });
+});
+
+test("French-only archived upgrade and external sources retain their meaning",()=>{
+    assert.deepEqual(classifyObjective("Faire monter n'importe quel personnage au palier d’équipement\u00a021"),
+      {kind:"upgrade",target:"gearTier",threshold:21});
+    assert.deepEqual(classifyObjective("Améliorer n'importe quel personnage à l’iso-8 P4 niveau 3"),
+      {kind:"upgrade",target:"iso",isoTier:4,isoLevel:3});
+    assert.deepEqual(classifyObjective("Faire monter n'importe quel personnage au niveau 100"),
+      {kind:"upgrade",target:"level",threshold:100});
+    assert.equal(classifyObjective("Effectuez un achat dans la boutique du web.").kind,"external");
+    assert.equal(classifyObjective("Gagnez des points en terminant les phases quotidiennes").kind,"meta");
+});
+
+test("objectifs archivés 2026 : alias d'équipes, Fatalis, salle des dangers et phase",()=>{
+    const fatalis=classifyObjective("Combattre avec Fatalis à 7 étoiles jaunes");
+    assert.equal(fatalis.kind,"fight");
+    assert.deepEqual(fatalis.requirements,{yellowStars:7});
+    assert.equal(classifyObjective("Progresser dans la phase Héritage de Fatalis").kind,"meta");
+    assert.equal(classifyObjective("Obtenir 1 fragment d'orbe de ravitaillement allié XIII").kind,"earn");
+    assert.deepEqual(classifyObjective("Terminer un passage dans la salle des dangers"),
+      {kind:"mode",mode:"dangerRoom",modes:["dangerRoom"],requiresAvailability:true,unit:"activity"});
+
+    const characters=[
+      {id:"Hulk",nameEn:"Hulk",traits:["AmazingAvenger"]},
+      {id:"SpiderMan",nameEn:"Spider-Man",traits:["AmazingAvenger"]},
+      {id:"Vision",nameEn:"Vision",traits:["AIAvenger"]},
+      {id:"Ultron",nameEn:"Ultron",traits:["AIAvenger"]},
+      {id:"Doom",nameEn:"Doom",traits:["AcolyteOfDoom"]},
+      {id:"MODOK",nameEn:"MODOK",traits:["AcolyteOfDoom"]}
+    ];
+    const aliases=teamAliases([
+      {team:"Incroyables Avengers",characters:["Hulk","SpiderMan"]},
+      {team:"Avengers IA",characters:["Vision","Ultron"]},
+      {team:"Acolytes de Fatalis",characters:["Doom","MODOK"]}
+    ],characters,[{id:"AmazingAvenger"},{id:"AIAvenger"}]);
+    const resolve=createSubjectResolver({characters,traitIds:["AmazingAvenger","AIAvenger","AcolyteOfDoom"],aliases});
+    for(const [text,traitId] of [
+      ["Combattre avec des personnages Incroyable Avenger","AmazingAvenger"],
+      ["Combattre avec tous les personnages Avengers I.A.","AIAvenger"],
+      ["Combattre avec des personnages Acolyte de Fatalis","AcolyteOfDoom"]
+    ]){
+      const parsed=classifyObjective(text);
+      assert.equal(parsed.kind,"fight",text);
+      assert.equal(resolve(parsed.subject).traitId,traitId,text);
+    }
 });

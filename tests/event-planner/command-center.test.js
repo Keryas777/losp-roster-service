@@ -186,3 +186,14 @@ test("a shared reward tier is not attributed independently to each line",()=>{
     groups:[{key:"a",actions:[0,1]}]}}],tiersById:{daily:{0:{rewards:[{id:"EVTA_META_PARENT",quantity:6}]}}},now:NOW});
   assert.deepEqual(analysis.actions.map(action=>action.phasePoints),[null,null]);
 });
+
+test("uncapped sources retain their localized label without acquiring parent phase rewards",()=>{
+  const feeder={id:"f",startTime:1,endTime:100,milestone:{scoring:{methods:[{description:"Earn tokens",points:2}]}}};
+  const analysis={supported:true,actions:[],groups:[],unparsed:[{source:"uncapped",index:0,label:"Gagner des jetons"}],
+    uncappedSources:[{index:0,label:"Gagner des jetons",points:2,kind:"earn"}]};
+  const wrapper={id:"w",startTime:1,endTime:100,milestone:{brackets:[{objective:{progress:{points:0},tiers:{}}}]}};
+  const result=buildCommandPlanningAnalysis({wrapper,series:[{feeder,analysis}],now:10});
+  assert.equal(result.uncappedSources[0].label,"Gagner des jetons");
+  assert.equal(result.unparsed[0].source,"uncapped");
+  assert.equal(result.unparsed[0].phasePoints,undefined);
+});

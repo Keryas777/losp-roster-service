@@ -3,6 +3,10 @@ import { cleanText } from './classify.js';
 import {combatNameKey} from './combat-language.js';
 
 const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+// Official localized team names can differ by punctuation and number from objective text.
+// Singularize each word only for validated aliases produced from exact team membership.
+const teamAliasKey = (name) => combatNameKey(name).replace(/\./g, "").replace(/[^a-z0-9]+/g, " ").trim()
+    .split(/\s+/).map((word) => word.length > 3 && word.endsWith("s") ? word.slice(0, -1) : word).join(" ");
 
 // « A.I. Avenger » → AIAvenger · « Tower Challenger IV » → TowerChallenger4 · « Daring Warriors » → DaringWarrior
 function traitCandidates(name) {
@@ -42,7 +46,7 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
 
     const aliasIndex=new Map();
     for(const alias of aliases){
-      const key=combatNameKey(alias.name);
+      const key=teamAliasKey(alias.name);
       if(!aliasIndex.has(key))aliasIndex.set(key,alias);
       else if(aliasIndex.get(key)?.traitId!==alias.traitId)aliasIndex.set(key,null);
     }
@@ -53,7 +57,7 @@ export function createSubjectResolver({ characters = [], traitIds = [], traits =
       normalizedNames.get(key).add(c.id);
     }
     return function resolveSubject(subject) {
-        const alias=aliasIndex.get(combatNameKey(subject.name));
+        const alias=aliasIndex.get(teamAliasKey(subject.name));
         if(alias)return {type:'team',name:alias.name,traitId:alias.traitId,characters:alias.characters,all:subject.type==='team'||subject.all===true};
         if (subject.type === 'any') return { type: 'any' };
         if (subject.type === 'team' || subject.type === 'trait') {

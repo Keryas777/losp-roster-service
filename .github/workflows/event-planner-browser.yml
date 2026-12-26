@@ -8,6 +8,7 @@ on:
       - "tests/event-planner/**"
       - "tests/event-planner.browser.spec.mjs"
       - "tests/fixtures/maddoxx-v31-*"
+      - "tests/fixtures/maddoxx-v32-*"
       - "tests/admin-scopely-explorer.browser.spec.mjs"
       - "tests/event-reference.browser.spec.mjs"
       - "public/admin-scopely-explorer.*"
@@ -56,5 +57,6 @@ jobs:
           path: |
             artifacts/planner-tabs/*
             artifacts/planner-v31/*
+            artifacts/planner-v32/*
           if-no-files-found: warn
           retention-days: 14

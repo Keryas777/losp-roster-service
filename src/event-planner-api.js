@@ -14,7 +14,7 @@ const json=(value,status=200)=>Response.json(value,{status,headers:HEADERS});
 const requiredScope={events:"m3p.f.pr.act",detail:"m3p.f.pr.act",roster:"m3p.f.pr.ros",inventory:"m3p.f.pr.inv"};
 async function localStorageNamespace(key){
   if(typeof key!=="string"||!key)return null;
-  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("losp-event-planner-local-v1:"+key));
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("losp-event-planner-v32-local-v1:"+key));
   return [...new Uint8Array(digest)].map(value=>value.toString(16).padStart(2,"0")).join("");
 }
 function plannerStub(env,key){
@@ -59,9 +59,10 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
   if(access!=="allowed")return eventPlannerAccessResponse(access);
   const url=new URL(request.url);
   const resource=url.searchParams.get("resource");
-  if(request.method!=="GET"&&!(request.method==="PUT"&&resource==="balances"))return json({error:"method-not-allowed"},405);
+  const balanceResource=resource==="balances"||resource==="balances-v32";
+  if(request.method!=="GET"&&!(request.method==="PUT"&&balanceResource))return json({error:"method-not-allowed"},405);
   if(url.origin!==ORIGIN||(request.headers.get("Origin")&&request.headers.get("Origin")!==ORIGIN))return json({error:"forbidden"},403);
-  const allowed=resource==="balances"?new Set(["resource"]):resource==="status"?new Set(["resource"]):resource==="events"?new Set(["resource","lang","refresh"]):
+  const allowed=balanceResource?new Set(["resource"]):resource==="status"?new Set(["resource"]):resource==="events"?new Set(["resource","lang","refresh"]):
     resource==="detail"?new Set(["resource","lang","eventId","refresh"]):resource==="roster"?new Set(["resource","lang","refresh"]):
     resource==="diagnostics"?new Set(["resource"]):
     resource==="inventory"?new Set(["resource","itemType","lang","refresh"]):
@@ -72,6 +73,7 @@ export async function handleEventPlannerApi(request,env,fetchImpl=fetch,now=Date
   const grant=await getPersonalEventGrant(request,env,null);
   if(grant.error)return json({status:"disconnected",reason:grant.error},grant.status);
   if(resource==="balances")return handlePlannerBalances(request,env,grant,now);
+  if(resource==="balances-v32")return handlePlannerBalances(request,env,grant,now,"experimental-v32");
   if(resource==="item-references"){
     let ids;
     try{const raw=url.searchParams.get("ids");if(!raw||raw.length>1500)throw Error();ids=JSON.parse(raw);}

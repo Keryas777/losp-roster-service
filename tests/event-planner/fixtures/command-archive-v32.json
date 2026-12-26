@@ -1,0 +1,540 @@
+{
+  "note": "Public objective descriptions and reward fields from archived lists. Player counters removed. Partial tier data is intentional.",
+  "events": [
+    {
+      "id": "6b298fcdef2f52abeb9614f5",
+      "name": "Incursion dimensionnelle",
+      "startTime": 1797886800,
+      "endTime": 1797973200,
+      "locationHints": [
+        "lohub_feeder"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [
+            {
+              "cap": 3,
+              "rewardTier": 2,
+              "methods": [
+                {
+                  "description": "Combattre dans l'arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            }
+          ],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "1": {
+                  "goal": 1,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 10,
+                        "item": {
+                          "id": "HC",
+                          "name": "Noyaux d’énergie",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png"
+                        }
+                      },
+                      {
+                        "quantity": 10,
+                        "item": {
+                          "id": "DIMENSIONAL_ARENA_ENERGY",
+                          "name": "Énergie d’arène dimensionnelle"
+                        }
+                      },
+                      {
+                        "quantity": 1,
+                        "item": {
+                          "id": "EVTA_META_DEC_I",
+                          "name": "Points de phase Incursion dimensionnelle",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/DimensionalArena_CommanderCenter_Icon_6b2891d64b324b950f9afdb51c34c0c66b9a.png"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "6b2ae14d673e3566cac9cf72",
+      "name": "Briseur de volontés - Plan de bataille du mois 2",
+      "startTime": 1797973200,
+      "endTime": 1798059600,
+      "locationHints": [
+        "lohub_feeder"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [
+            {
+              "cap": 1,
+              "rewardTier": 2,
+              "methods": [
+                {
+                  "description": "Combattre avec Ultron",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 3,
+              "methods": [
+                {
+                  "description": "Combattre avec Yellowjacket",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 4,
+              "methods": [
+                {
+                  "description": "Combattre avec des personnages Incroyable Avenger",
+                  "points": 1
+                }
+              ]
+            }
+          ],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "1": {
+                  "goal": 1,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 20,
+                        "item": {
+                          "id": "BP_POINTS_STANDARD",
+                          "name": "Jetons du S.T.R.I.K.E.",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_BP_POINTS_STANDARD_6cd8eb16.png"
+                        }
+                      },
+                      {
+                        "quantity": 250000,
+                        "item": {
+                          "id": "SC",
+                          "name": "Or",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png"
+                        }
+                      },
+                      {
+                        "quantity": 1,
+                        "item": {
+                          "id": "EVTA_META_DEC_A",
+                          "name": "Points de phase Briseur de volontés",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/CommandCenter_AOF_Chapter3_Month2_Icon_6b07a569c6c8e10b5bda7b415fce19477f9f.png"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "6b298fccef2f52abeb9614e8",
+      "name": "Briseur de volontés - Plan de bataille du mois 2",
+      "startTime": 1797886800,
+      "endTime": 1798491600,
+      "locationHints": [
+        "lohub_feeder"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [
+            {
+              "cap": 1,
+              "rewardTier": 2,
+              "methods": [
+                {
+                  "description": "Éliminer des vagues sur Battleworld",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 10,
+              "rewardTier": 3,
+              "methods": [
+                {
+                  "description": "Jouer au Compte à rebours de Groël",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 4,
+              "methods": [
+                {
+                  "description": "Combattre avec Hawkeye (Robot) au palier d'équipement 19",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 5,
+              "methods": [
+                {
+                  "description": "Combattre avec Iron Monger au palier d’équipement 19",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 6,
+              "methods": [
+                {
+                  "description": "Combattre avec Hawkeye (Robot) au palier d'équipement 20",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 7,
+              "methods": [
+                {
+                  "description": "Combattre avec Iron Monger au palier d’équipement 20",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 8,
+              "isPremium": true,
+              "methods": [
+                {
+                  "description": "Combattre avec Hawkeye (Robot) au palier d'équipement 21",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 9,
+              "isPremium": true,
+              "methods": [
+                {
+                  "description": "Combattre avec Iron Monger au palier d’équipement 21",
+                  "points": 1
+                }
+              ]
+            }
+          ],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "8": {
+                  "goal": 8,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 50000,
+                        "item": {
+                          "id": "ISO8-TIER-3-A-CURRENCY",
+                          "name": "Ions P4 niveau 1",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_ISO8-TIER-3-A-CURRENCY_d5b046b6.png"
+                        }
+                      },
+                      {
+                        "quantity": 1000000,
+                        "item": {
+                          "id": "SC",
+                          "name": "Or",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png"
+                        }
+                      },
+                      {
+                        "quantity": 1,
+                        "item": {
+                          "id": "EVTA_META_DEC_A",
+                          "name": "Points de phase Briseur de volontés",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/CommandCenter_AOF_Chapter3_Month2_Icon_6b07a569c6c8e10b5bda7b415fce19477f9f.png"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "6b298fcdef2f52abeb9614f6",
+      "name": "Incursion dimensionnelle",
+      "startTime": 1797886800,
+      "endTime": 1799096400,
+      "locationHints": [
+        "lohub_feeder"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [
+            {
+              "cap": 3,
+              "rewardTier": 2,
+              "methods": [
+                {
+                  "description": "Défendre dans l'arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 5,
+              "rewardTier": 3,
+              "methods": [
+                {
+                  "description": "Défendre dans l'arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 60,
+              "rewardTier": 4,
+              "methods": [
+                {
+                  "description": "Dépenser des jetons d’arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 240,
+              "rewardTier": 5,
+              "methods": [
+                {
+                  "description": "Dépenser des jetons d’arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 500,
+              "rewardTier": 6,
+              "methods": [
+                {
+                  "description": "Dépenser des jetons d’arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 1,
+              "rewardTier": 7,
+              "methods": [
+                {
+                  "description": "Terminer une carte d’arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            },
+            {
+              "cap": 2,
+              "rewardTier": 8,
+              "methods": [
+                {
+                  "description": "Terminer une carte d’arène dimensionnelle",
+                  "points": 1
+                }
+              ]
+            }
+          ],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "1": {
+                  "goal": 1,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 20,
+                        "item": {
+                          "id": "ABILITY_MATERIAL_GREEN_ABILITY_MAT",
+                          "name": "Composant de capacité N1",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_ABILITY_MATERIAL_GREEN_ABILITY_MAT_b4780c94.png"
+                        }
+                      },
+                      {
+                        "quantity": 10,
+                        "item": {
+                          "id": "DIMENSIONAL_ARENA_ENERGY",
+                          "name": "Énergie d’arène dimensionnelle"
+                        }
+                      },
+                      {
+                        "quantity": 5,
+                        "item": {
+                          "id": "EVTA_META_DEC_I",
+                          "name": "Points de phase Incursion dimensionnelle",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/DimensionalArena_CommanderCenter_Icon_6b2891d64b324b950f9afdb51c34c0c66b9a.png"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "6b298fcdef2f52abeb9614f4",
+      "name": "Incursion dimensionnelle",
+      "startTime": 1797886800,
+      "endTime": 1799096400,
+      "locationHints": [
+        "lohub_wrapper"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "1": {
+                  "goal": 1,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 40000,
+                        "item": {
+                          "id": "CHAPTER_CUR7",
+                          "name": "Marques d’effroi",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/Icon_Store_SaberToothBreaker_Currency_6ad909348a81da0acf8d4bce7bbb478d29e1.png"
+                        }
+                      },
+                      {
+                        "quantity": 200,
+                        "item": {
+                          "id": "CONSUMABLE_XPLVL60",
+                          "name": "Module d’entraînement N 3",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_CONSUMABLE_XPLVL60_94cb6207.png"
+                        }
+                      },
+                      {
+                        "quantity": 20,
+                        "item": null
+                      },
+                      {
+                        "quantity": 300,
+                        "item": {
+                          "id": "HEAL-DA-CUR",
+                          "name": "Pack de recharge de l'arène dimensionnelle"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "6b0de04cec4478b1650d35d0",
+      "name": "Briseur de volontés - Plan de bataille du mois 2",
+      "startTime": 1796072400,
+      "endTime": 1799096400,
+      "locationHints": [
+        "lohub_wrapper"
+      ],
+      "milestone": {
+        "type": "solo",
+        "scoring": {
+          "cappedScorings": [],
+          "methods": []
+        },
+        "brackets": [
+          {
+            "objective": {
+              "tiers": {
+                "1": {
+                  "goal": 5,
+                  "rewards": {
+                    "allOf": [
+                      {
+                        "quantity": 15000,
+                        "item": {
+                          "id": "CHAPTER_CUR7",
+                          "name": "Marques d’effroi",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/Icon_Store_SaberToothBreaker_Currency_6ad909348a81da0acf8d4bce7bbb478d29e1.png"
+                        }
+                      },
+                      {
+                        "quantity": 300000,
+                        "item": {
+                          "id": "ISO8-TIER-0-CURRENCY",
+                          "name": "Ions P1",
+                          "icon": "https://assets.marvelstrikeforce.com/imgs/ICON_ISO8-TIER-0-CURRENCY_8b27678b.png"
+                        }
+                      },
+                      {
+                        "quantity": 1000,
+                        "item": {
+                          "id": "GACHA_CRATE_GOLD_LV_TOKEN_3001b6fe",
+                          "name": "Fragments d'orbe d'or de niveau supérieur",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/mOrb4_6a29e7ae12da2fbc2932b843468dd995282e.png"
+                        }
+                      },
+                      {
+                        "quantity": 300000,
+                        "item": {
+                          "id": "EVENT_CUR20",
+                          "name": "Essence commune",
+                          "icon": "https://assets.marvelstrikeforce.com/key_art/icn_currency_spb_common_6a23200457fbf412782feb087dd730cfcd81.png"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
