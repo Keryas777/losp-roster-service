@@ -292,7 +292,7 @@ test("event list follows provider pagination and caches the result",async()=>{
   const f=setup(url=>{
     const parsed=new URL(url);assert.equal(parsed.pathname,"/player/v1/events");
     assert.equal(parsed.searchParams.get("lang"),"fr");assert.equal(parsed.searchParams.get("eventInfo"),"full");
-    assert.equal(parsed.searchParams.get("objRewards"),"full");
+    assert.equal(parsed.searchParams.has("objRewards"),false);
     if(f.calls.length===1){assert.equal(parsed.searchParams.get("page"),"1");assert.equal(parsed.searchParams.get("perPage"),"10000");
       return payload([{...event,id:"000000000000000000000001"},{...event,id:"000000000000000000000002"}],{perPage:2,perTotal:3});}
     assert.equal(parsed.searchParams.get("page"),"2");assert.equal(parsed.searchParams.get("perPage"),"2");
@@ -342,9 +342,14 @@ test("event errors return safe provider diagnostics",async()=>{
   }finally{console.warn=originalWarn;}
 });
 
-test("nested event details are unwrapped only after selecting the event",async()=>{
-  const f=setup(url=>new URL(url).pathname==="/player/v1/events/event-1"
-    ?Response.json({data:{data:event},meta:{asOf:"detail"}}):new Response("not found",{status:404}));
+test("nested selected event details request full rewards",async()=>{
+  const f=setup(url=>{
+    const parsed=new URL(url);
+    assert.equal(parsed.pathname,"/player/v1/events/event-1");
+    assert.equal(parsed.searchParams.get("lang"),"fr");
+    assert.equal(parsed.searchParams.get("objRewards"),"full");
+    return Response.json({data:{data:event},meta:{asOf:"detail"}});
+  });
   const response=await handleEventPlannerApi(f.request("/admin/api/event-planner?resource=detail&eventId=event-1&lang=fr"),f.env);
   assert.deepEqual((await response.json()).data,event);assert.equal(f.calls.length,1);
 });
@@ -446,7 +451,7 @@ test("production-shaped full event pages without asOf reach the shared eligibili
     const query=new URL(url).searchParams;
     assert.equal(query.get("page"),"1");assert.equal(query.get("perPage"),"10000");
     assert.equal(query.get("eventInfo"),"full");
-    assert.equal(query.get("objRewards"),query.get("lang")==="fr"?"full":null);
+    assert.equal(query.has("objRewards"),false);
     return Response.json({data:rows,meta:{version:1,hashes:{events:"synthetic"},page:1,perPage:10000,perTotal:109}});
   });
   const now=Date.now();
