@@ -31,11 +31,11 @@ export async function balanceSubject(bucket,sessionKey){
       ?evidence.subjectTag:null;
   }catch{return null;}
 }
-export async function handlePlannerBalances(request,env,grant,now=Date.now()){
+export async function handlePlannerBalances(request,env,grant,now=Date.now(),storageNamespace="production"){
   const bucket=env?.CAPTAIN_BUCKET;
   const subject=await balanceSubject(bucket,grant.sessionKey);
   if(!subject||!bucket?.put)return response({status:"unavailable",reason:"verified-identity-required"},503);
-  const key="maddoxx-personal-balances/v1/"+subject+".json";
+  const key=(storageNamespace==="experimental-v32"?"maddoxx-personal-balances/experimental-v32/v1/":"maddoxx-personal-balances/v1/")+subject+".json";
   if(!["GET","PUT"].includes(request.method))return response({error:"method-not-allowed"},405);
   let update;
   if(request.method==="PUT"){
