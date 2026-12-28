@@ -1,4 +1,4 @@
-import { optimizeStrategicPlan } from "./strategy-optimizer.js";
+import { optimizeStrategicPlan, optimizeDynamicStrategicPlan } from "./strategy-optimizer.js";
 
 const finiteInt=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const leverId=lever=>`${lever.character?.id||""}|${lever.kind}|${lever.ability||""}|${lever.from}|${lever.to}`;
@@ -47,7 +47,9 @@ function candidateLevers(analyses){
       const id=leverId(lever);
       if(!candidates.has(id))candidates.set(id,{id,lever:{...lever},characterId:String(lever.character?.id||""),
         conflictKey:conflictId(lever),gains:{},eventIds:new Set(),unlocks:[],enables:[],kind:lever.kind,cost:null,available:true});
-      const candidate=candidates.get(id);candidate.eventIds.add(eventId);
+      const candidate=candidates.get(id);
+      candidate.endTime=Math.min(Number.isFinite(candidate.endTime)?candidate.endTime:analysis.event.endTime,analysis.event.endTime);
+      candidate.eventIds.add(eventId);
       const direct=finiteInt(lever.uncappedPoints)||0;
       if(direct)candidate.gains[eventId]=(candidate.gains[eventId]||0)+direct;
       for(const action of lever.unlockedActions||[])candidate.unlocks.push(`${eventId}:${action.index}`);
@@ -74,7 +76,7 @@ function addPrerequisiteLevers(candidates,getCost){
         item.lever.from===current&&item.lever.to<=required))for(const [eventId,points] of Object.entries(level.gains))
           gains[eventId]=Math.max(gains[eventId]||0,points);
       const synthetic={id,lever,characterId:candidate.characterId,conflictKey:conflictId(lever),gains,unlocks:[],
-        enables:[],kind:"level",cost:null,costVariants:null,availableOptionIds:[],available:true,synthetic:true};
+        enables:[],kind:"level",cost:null,costVariants:null,availableOptionIds:[],available:true,synthetic:true,endTime:candidate.endTime};
       byId.set(id,synthetic);candidates.push(synthetic);
     }
     const prerequisite=byId.get(id);
@@ -135,7 +137,7 @@ function costOptions(candidate,candidates,strategicFor){
       presentation:{character:candidate.lever.character,kind:candidate.kind,from:candidate.lever.from,to:candidate.lever.to,ability:candidate.lever.ability,isoClass:candidate.lever.isoClass||candidate.lever.classId,events:[...(candidate.eventIds||[])]},
       strategic:strategicFor(candidate.characterId),
       costQuality:variant.costQuality,conflictKey:candidate.conflictKey,requiresAny:dependency.requiresAny,
-      enables:[...candidate.unlocks,...dependentOptions]};
+      enables:[...candidate.unlocks,...dependentOptions],endTime:candidate.endTime};
   });
 }
 
@@ -218,7 +220,9 @@ function combatOption(group,index){
     baseline:group.rows.every(row=>row.action.status==="doable"&&!row.action.assumedUnknownProgress),
     maxUses:Math.max(...group.rows.map(row=>row.available)),
     presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
-      events:[...new Set(group.rows.map(row=>row.eventId))]},
+      events:[...new Set(group.rows.map(row=>row.eventId))],sourceKeys:group.rows.map(row=>String(row.eventId)+":"+row.action.index).sort()},
+     endTime:Math.min(...group.rows.map(row=>Number.isFinite(row.action.deadline)?Math.min(row.action.deadline,row.endTime):row.endTime)),
+    timePerUseSeconds:group.login?86400:0,
     receiptRows:group.rows.flatMap(row=>actionReceipts(row.action,row.available,row.requiresAny)),
     gainRows:group.rows.map(row=>({eventId:row.eventId,pointsPerUse:row.action.pointsPerAction,
       capPoints:row.action.phasePoints??Math.min(row.action.remaining,row.available*row.action.pointsPerAction),
@@ -249,7 +253,7 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
           finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
         if(available<=0)continue;
         available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
-        combatRows.push({eventId,action,available,requiresAny});
+        combatRows.push({eventId,action,available,requiresAny,endTime:analysis.event.endTime});
       }
     }
     for(const action of analysis.actions||[]){
@@ -301,7 +305,8 @@ export function missingStrategicPrerequisiteLevers(analyses,getCost){
 }
 
 export function buildStrategicOptimization({analyses=[],targets={},now=Math.floor(Date.now()/1000),getCost=()=>null,
-  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true,strategicFor=()=>null,strategicPolicy=null,assumedStockIds=new Set()}={}){
+  stockFor=()=>null,resourceFor=()=>null,resourceMeta={},criterion="balanced",priorityEventId=null,budgets={},includeConditional=true,strategicFor=()=>null,strategicPolicy=null,assumedStockIds=new Set(),
+  discoverOnly=false,dynamicRoster=null,dynamicDiscover=null,dynamicLimits={}}={}){
   const originalStock=stockFor;
   stockFor=(id,kind)=>{
     const value=originalStock(id,kind),budget=finiteInt(budgets[id]);
@@ -316,6 +321,8 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   const events=included.map(analysis=>({id:String(analysis.event.id),name:String(analysis.event.name||analysis.event.id),
     currentPoints:analysis.event.points,currentTier:Number.isSafeInteger(analysis.event.currentTier)?analysis.event.currentTier:0,
     endTime:analysis.event.endTime,tiers:analysis.tiers,
+    claimableTiers:Array.isArray(analysis.event.claimableTiers)?analysis.event.claimableTiers.map(Number).filter(Number.isSafeInteger):null,
+    claimableTiersKnown:analysis.event.claimableTiersKnown===true,claimMode:analysis.event.claimMode||null,
     freePoints:summarizePlayableActions(analysis).filter(group=>!group.conditionalProgress).reduce((sum,group)=>sum+group.points,0)}));
   if(!events.length)return {status:"unavailable",reason:"select-an-event-with-known-progress",strategies:[],options:[],
     unknown:{cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0}};
@@ -340,6 +347,7 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
   unknownStock+=actionOptions.filter(option=>option.available===false&&option.reason==="unknown-stock").length;
   options.push(...actionOptions);
   const optionResourceIds=new Set(options.flatMap(option=>[...(option.costs||[]),...(option.costsPerUse||[])].map(item=>item.resource)));
+  if(Array.isArray(dynamicRoster))for(const id of Object.keys(resourceMeta||{}))optionResourceIds.add(id);
   const relevantResourceMeta=Object.fromEntries([...optionResourceIds].filter(id=>resourceMeta[id]).map(id=>[id,resourceMeta[id]]));
   const stock={};
   for(const [id,meta] of Object.entries(relevantResourceMeta)){
@@ -353,6 +361,17 @@ export function buildStrategicOptimization({analyses=[],targets={},now=Math.floo
     }
   }
   for(const id of assumedStockIds)relevantResourceMeta[id]={...(relevantResourceMeta[id]||{}),stockUnconfirmed:true};
+  if(discoverOnly)return {status:"available",events,options,stock,resourceMeta:relevantResourceMeta,targets};
+  if(Array.isArray(dynamicRoster)&&typeof dynamicDiscover==="function"){
+    const dynamicResourceMeta=Object.fromEntries(Object.entries(relevantResourceMeta).map(([id,meta])=>[id,
+      {...meta,...(Number.isSafeInteger(stock[id])?{availableQuantity:stock[id]}:{})}]));
+    const dynamic=optimizeDynamicStrategicPlan({events:events.map(event=>({...event,freePoints:0})),targets,stock,resourceMeta:dynamicResourceMeta,
+      initialState:{roster:dynamicRoster},discoverOptions:dynamicDiscover,now,priorityEventId,criterion,strategicPolicy,
+      maxStates:dynamicLimits.maxStates||64,maxNodes:dynamicLimits.maxNodes||12000,maxDepth:dynamicLimits.maxDepth||32,
+      maxAlternatives:dynamicLimits.maxAlternatives||5});
+    dynamic.unknown={cost:unknownCost,stock:unknownStock,prerequisite:unknownPrerequisite,insufficientStock,upperBoundShortfall};
+    return dynamic;
+  }
   const result=optimizeStrategicPlan({events,options,stock,resourceMeta:relevantResourceMeta,targets,now,criterion,priorityEventId,
     strategicPolicy,maxAlternatives:5,maxStates:192,maxNodes:50_000,exactCombinations:3_000});
   // Unknown stock is explored separately, using a search ceiling only. It never
