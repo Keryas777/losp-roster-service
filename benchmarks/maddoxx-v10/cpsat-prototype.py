@@ -17,6 +17,7 @@ NOW = 1_800_000_000
 HORIZON = 32
 WARMUPS = int(os.environ.get("MADDOXX_CPSAT_WARMUPS", "2"))
 REPEATS = int(os.environ.get("MADDOXX_CPSAT_REPEATS", "5"))
+WORKERS = max(1, int(os.environ.get("MADDOXX_CPSAT_WORKERS", str(min(4, os.cpu_count() or 1)))))
 
 
 def event_row(event_id, tier_count, rewards=False):
@@ -81,7 +82,7 @@ def scenarios():
     return [case_a, case_b, case_d]
 
 
-def build_and_solve(case):
+def build_and_solve(case, worker_count=WORKERS):
     model = cp_model.CpModel()
     actions = case["actions"]
     events = case["events"]
@@ -219,7 +220,7 @@ def build_and_solve(case):
     build_ms = (time.perf_counter() - build_start) * 1000
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 10.0
-    solver.parameters.num_search_workers = min(4, os.cpu_count() or 1)
+    solver.parameters.num_search_workers = worker_count
     solver.parameters.random_seed = 17
     solve_start = time.perf_counter()
     status = solver.Solve(model)
@@ -270,10 +271,10 @@ def build_and_solve(case):
     }
 
 
-def solve_once(case):
+def solve_once(case, worker_count=WORKERS):
     global build_start
     build_start = time.perf_counter()
-    return build_and_solve(case)
+    return build_and_solve(case, worker_count)
 
 
 def percentile(values, fraction):
@@ -385,7 +386,7 @@ if __name__ == "__main__":
                 "cpuCount": os.cpu_count()
             },
             "horizon": HORIZON,
-            "parallelWorkers": min(4, os.cpu_count() or 1),
+            "parallelWorkers": WORKERS,
             "repeats": REPEATS,
             "warmups": WARMUPS,
             "personalDataUsed": False,
