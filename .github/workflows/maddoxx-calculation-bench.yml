@@ -1,6 +1,12 @@
 name: Maddoxx calculation engine benchmarks
 
 on:
+  push:
+    branches:
+      - work/maddoxx-calculation-engine-v10-20261228
+    paths:
+      - "benchmarks/maddoxx-v10/**"
+      - ".github/workflows/maddoxx-calculation-bench.yml"
   pull_request:
     branches:
       - work/maddoxx-v34-dynamic-planner
