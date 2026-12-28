@@ -76,7 +76,9 @@ export function rewardSearchRows(analyses,{query="",now=Math.floor(Date.now()/10
     if(!Number.isFinite(objective.deadline)||objective.deadline<=now)continue;
     for(const reward of objective.rewards||[]){
       if(!reward||!integer(reward.quantity)||!reward.id)continue;
-      if(needle&&![reward.id,reward.name,reward.nameFr,objective.label,event.name].some(v=>normalize(v).includes(needle)))continue;
+      if(needle&&![reward.id,reward.name,reward.nameFr,objective.label,event.name,
+        ...(Array.isArray(reward.aliases)?reward.aliases:[]),reward.names?.fr,reward.names?.en]
+        .some(v=>normalize(v).includes(needle)))continue;
       const status=objective.claimed===true?"earned":objective.claimable===true?"claimable":
         objective.completed===true?"completed":objective.completed===false?"conditional":"unknown";
       rows.push({eventId:String(event.id),eventName:event.name,endTime:objective.deadline,startTime:event.startTime,
@@ -86,7 +88,9 @@ export function rewardSearchRows(analyses,{query="",now=Math.floor(Date.now()/10
   }
   for(const tier of analysis.tiers||[])for(const reward of tier.rewards||[]){
       if(!reward||!integer(reward.quantity)||!reward.id&&!reward.name&&!reward.characterId)continue;
-      if(needle&&![reward.id,reward.name,reward.nameFr,reward.characterId,event.name].some(v=>normalize(v).includes(needle)))continue;
+      if(needle&&![reward.id,reward.name,reward.nameFr,reward.characterId,event.name,
+        ...(Array.isArray(reward.aliases)?reward.aliases:[]),reward.names?.fr,reward.names?.en]
+        .some(v=>normalize(v).includes(needle)))continue;
       const score=event.points,goal=tier.goal,claims=event.claimableTiers;
       let status="unknown";
       if(Array.isArray(event.claimedTiers)&&event.claimedTiers.includes(tier.tier))status="earned";
@@ -102,6 +106,29 @@ export function rewardSearchRows(analyses,{query="",now=Math.floor(Date.now()/10
     }
   }
   return rows.sort((a,b)=>a.endTime-b.endTime||a.eventName.localeCompare(b.eventName)||(a.tier??0)-(b.tier??0));
+}
+
+const rewardIdentityFields=["id","characterId","kind","type","stars","yellowStars","redStars",
+  "diamonds","diamondLevel","isoTier","isoLevel","classId","rarity","tier","level","fragmentType","variant"];
+export function rewardSearchIdentity(reward){
+  return JSON.stringify(rewardIdentityFields.map(key=>[key,reward?.[key]??null]));
+}
+export function groupRewardSearchRows(rows,{filter="remaining"}={}){
+  const groups=new Map();
+  for(const row of Array.isArray(rows)?rows:[]){
+    if(filter!=="all"&&row?.status==="earned")continue;
+    const key=rewardSearchIdentity(row?.reward);
+    if(!groups.has(key))groups.set(key,{key,reward:row.reward,sources:[],claimableQuantity:0});
+    const group=groups.get(key);
+    const sourceKey=JSON.stringify([row.eventId,row.source,row.objectiveId??null,row.tier??null,key]);
+    if(group.sources.some(source=>source.sourceKey===sourceKey))continue;
+    group.sources.push({...row,sourceKey});
+    if(row.status==="claimable"&&integer(row.reward?.quantity))
+      group.claimableQuantity+=row.reward.quantity;
+  }
+  return [...groups.values()].sort((a,b)=>
+    String(a.reward?.nameFr||a.reward?.name||a.reward?.id||"").localeCompare(
+      String(b.reward?.nameFr||b.reward?.name||b.reward?.id||"")));
 }
 export function possibleUpgradeOption(lever,{target,cost,stockFor=()=>null}={}){
   if(!target||cost?.status!=="known"||!Array.isArray(cost.costs)||

@@ -143,7 +143,7 @@ const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"
 const modeLabel=mode=>modeNames[mode]||"Combat";
 function actionModes(action){
   const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
-    .filter(mode=>typeof mode==="string"&&mode!=="multi"&&mode!=="any");
+    .filter(mode=>typeof mode==="string"&&mode!=="multi");
   return [...new Set(modes)].sort();
 }
 function requirementsEmpty(action){return !Object.values(action.requirements||{}).some(value=>Number.isFinite(value)&&value>0);}
@@ -169,7 +169,11 @@ function sharedCombatGroups(rows){
       if(login||group.login)return login&&group.login;
       if(!fight||!group.fight)return false;
       if((action.combatRole||null)!==group.role||Boolean(action.winRequired)!==group.winRequired)return false;
-      if(modes.length&&group.modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
+      // An unscoped "any combat" action is not evidence that a specific mode
+      // (Battleworld, arena, raid…) satisfies the same objective.
+      if((modes.length===0)!==(group.modes.length===0))return false;
+      if(modes.length&&!modes.some(mode=>group.modes.includes(mode)))return false;
+      if((action.unit||"combat")!==group.unit)return false;
       if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
         Boolean(action.subject?.team||action.subject?.all)===group.team&&
         JSON.stringify(action.requirements||{})===group.requirements);
@@ -182,7 +186,7 @@ function sharedCombatGroups(rows){
     };
     let group=groups.find(canJoin);
     if(!group){
-      group={login,fight,modes,trait,team:Boolean(action.subject?.team||action.subject?.all),
+      group={login,fight,modes,trait,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
         role:action.combatRole||null,winRequired:Boolean(action.winRequired),
         requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
       groups.push(group);
@@ -489,4 +493,21 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
           :Math.min(row.action.remaining,uses*row.action.pointsPerAction)}})),
       events:[...events.values()],rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>Math.min(...a.events.map(e=>e.endTime))-Math.min(...b.events.map(e=>e.endTime)));
+}
+export function summarizeConditionalActions(analyses,now=Math.floor(Date.now()/1000)){
+  const rows=[];
+  const reasons=new Set(["combatAvailabilityUnknown","combatUnavailable"]);
+  for(const analysis of analyses||[]){
+    const event=analysis?.event;
+    if(!event||!Number.isFinite(event.endTime)||event.endTime<=now)continue;
+    for(const action of analysis.actions||[]){
+      const reason=action?.reason?.code;
+      if(action.status!=="unknown"||!reasons.has(reason)||action.remaining===0)continue;
+      const deadline=Number.isFinite(action.deadline)?Math.min(action.deadline,event.endTime):event.endTime;
+      if(deadline<=now)continue;
+      rows.push({eventId:String(event.id),eventName:String(event.name||event.id),deadline,reason,action});
+    }
+  }
+  return rows.sort((a,b)=>a.deadline-b.deadline||a.eventName.localeCompare(b.eventName)||
+    (a.action.index||0)-(b.action.index||0));
 }

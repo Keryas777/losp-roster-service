@@ -639,7 +639,10 @@ try{
     assert.equal(await page.locator("#event-list-view").isVisible(),true);
     await page.waitForFunction(y=>Math.abs(scrollY-y)<5,savedScroll);
     await capture("retour-liste");
-    await page.locator('[data-event-id="aaa000000000000000000004"][data-action=select]').click();
+    const allianceGroup=page.locator("details.ev-alliance-group");
+    assert.equal(await allianceGroup.getAttribute("open"),null,"alliance events are collapsed by default");
+    await allianceGroup.locator(":scope > summary").click();
+    await allianceGroup.locator('[data-event-id="aaa000000000000000000004"][data-action=select]').click();
     await page.locator("#selected-event .alliance-progress-unavailable").waitFor();
     assert.equal(await page.locator("#selected-event .planner-summary").count(),0);
     await capture("analyse-alliance");
@@ -685,6 +688,9 @@ try{
     await capture("planification");
     await page.getByRole("tab",{name:"Récompenses"}).click();
     await page.locator("#reward-query").fill("Noyaux");
+    const firstRewardGroup=page.locator("#reward-results details").first();
+    assert.equal(await firstRewardGroup.getAttribute("open"),null,"resource groups are collapsed by default");
+    await firstRewardGroup.locator(":scope > summary").click();
     await page.locator("#reward-results").getByText(/Objectif · Combattre/).first().waitFor();
     await capture("recherche-recompenses");
     await page.getByRole("tab",{name:"Événements"}).click();
@@ -713,7 +719,10 @@ try{
     await page.locator("#reward-query").fill("Récompense");
     await page.getByText("Consulter les récompenses d’un événement").click();
     await page.locator("#load-reward-event").click();
-    await page.locator("#reward-results .planner-result-row").first().waitFor();
+    const loadedRewardGroup=page.locator("#reward-results details").first();
+    assert.equal(await loadedRewardGroup.getAttribute("open"),null,"loaded resource groups are collapsed by default");
+    await loadedRewardGroup.locator(":scope > summary").click();
+    await page.locator("#reward-results .reward-source").first().waitFor();
     await page.getByRole("tab",{name:"Événements"}).click();
     await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();

@@ -163,3 +163,21 @@ test("incompatible modes and unverified trait squads are kept separate",()=>{
   const result=buildStrategicOptimization({analyses:[a,b,c],targets:{alpha:1,beta:1,gamma:1},now});
   assert.equal(result.options.filter(option=>option.kind==="action").length,3);
 });
+
+test("an unscoped character fight never inherits Battleworld rewards, while Battleworld objectives still share one wave",()=>{
+  const a=event("tornado"),b=event("battleworld-one"),c=event("battleworld-two");
+  const generic={kind:"fight",mode:"any",modes:["any"],unit:"combat",status:"doable",pointsPerAction:5,
+    remaining:5,fightsLeft:1,character:{id:"Tornado",name:"Tornade (Puissante)"},
+    subject:{type:"character"},requirements:{}};
+  const wave={kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",status:"doable",
+    pointsPerAction:1,remaining:1,fightsLeft:1,subject:{type:"any"},requirements:{}};
+  a.actions=[{...generic,index:0}];b.actions=[{...wave,index:0}];c.actions=[{...wave,index:0}];
+  for(const row of [a,b,c])row.groups=[{key:row.id,actions:[0]}];
+  const result=buildStrategicOptimization({analyses:[a,b,c],targets:{tornado:1,"battleworld-one":1,"battleworld-two":1},now});
+  const actions=result.options.filter(option=>option.kind==="action");
+  assert.equal(actions.length,2);
+  const tornadoAction=actions.find(option=>option.presentation.characters.some(person=>person.id==="Tornado"));
+  const battleworldAction=actions.find(option=>option.presentation.mode==="battleworld");
+  assert.deepEqual(tornadoAction.gainRows.map(row=>row.eventId),["tornado"]);
+  assert.deepEqual(battleworldAction.gainRows.map(row=>row.eventId),["battleworld-one","battleworld-two"]);
+});

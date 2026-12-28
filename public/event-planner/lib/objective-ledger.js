@@ -157,16 +157,22 @@ export function upgradeRewardPreview(analysis, selected) {
 }
 // Only tiers crossed after the selected actions are added. A tier already
 // reachable with free actions is excluded from the investment benefit.
-export function projectedTierRewards(rows, before, after) {
-  const rewards=[];
+export function projectedTierRewardSources(rows, before, after) {
+  const sources=[];
   for(const row of rows||[]){
     const analysis=row?.analysis,event=analysis?.event,id=String(event?.id);
     if(!integer(before?.[id])||!integer(after?.[id])||after[id]<=before[id])continue;
     for(const tier of analysis.tiers||[]){
       if(!integer(tier.goal)||tier.goal<=before[id]||tier.goal>after[id])continue;
       for(const [index,reward] of (tier.rewards||[]).entries())
-        if(reward?.id&&integer(reward.quantity))rewards.push({...reward,key:id+":"+tier.tier+":"+index});
+        if(reward?.id&&integer(reward.quantity))sources.push({
+          eventId:id,eventName:String(event.name||row.name||id),tier:tier.tier,goal:tier.goal,score:after[id],
+          reward:{...reward,key:id+":"+tier.tier+":"+index}
+        });
     }
   }
-  return rewards;
+  return sources;
+}
+export function projectedTierRewards(rows, before, after) {
+  return projectedTierRewardSources(rows,before,after).map(source=>source.reward);
 }

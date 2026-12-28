@@ -74,7 +74,7 @@ function isoValue(rosterEntry) {
     return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-const ROSTER_FIELDS = { yellowStars: 'activeYellow', redStars: 'activeRed', gearTier: 'gearTier', level: 'level' };
+const ROSTER_FIELDS = { yellowStars: 'activeYellow', redStars: 'activeRed', gearTier: 'gearTier', level: 'level', iso: 'iso8' };
 const rosterValue = (kind, rosterEntry, abilityType = null) => {
     if (kind === 'iso') return isoValue(rosterEntry);
     const field = kind === 'ability' ? abilityType : ROSTER_FIELDS[kind];
@@ -329,40 +329,44 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         let unmet = null;
         const assumptions = [];
         let requirementDetails=[];
+        const requirements={...(parsed.requirements||{})};
+        if(Number.isSafeInteger(requirements.isoTier)&&Number.isSafeInteger(requirements.isoLevel)&&
+          requirements.isoTier>=1&&requirements.isoTier<=4&&requirements.isoLevel>=1&&requirements.isoLevel<=5)
+            requirements.iso=isoThreshold(requirements.isoTier,requirements.isoLevel);
         if (parsed.kind === 'fight') {
             const resolved = resolveSubject(parsed.subject);
             if (resolved.type === 'unknown') return skip(resolved.reasonCode);
             if (resolved.type === 'character') {
                 character = characterRef(resolved.id);
                 subject = { type: 'character' };
-                requirementDetails=requirementFacts(rosterById.get(resolved.id),parsed.requirements,rosterKnown);
-                unmet = rosterKnown ? unmetRequirement(rosterById.get(resolved.id), parsed.requirements) : { code: 'rosterUnavailable' };
+                requirementDetails=requirementFacts(rosterById.get(resolved.id),requirements,rosterKnown);
+                unmet = rosterKnown ? unmetRequirement(rosterById.get(resolved.id), requirements) : { code: 'rosterUnavailable' };
             } else if (resolved.type === 'team') {
                 const members=resolved.characters.map(characterRef);
                 subject={type:'team',name:resolved.name,traitId:resolved.traitId,characters:members,all:resolved.all};
-                const eligible=resolved.characters.filter(id=>rosterById.has(id)&&!unmetRequirement(rosterById.get(id),parsed.requirements));
+                const eligible=resolved.characters.filter(id=>rosterById.has(id)&&!unmetRequirement(rosterById.get(id),requirements));
                 if(!rosterKnown)unmet={code:'rosterUnavailable'};
                 else if(resolved.all&&eligible.length!==members.length)unmet={code:'traitShort',have:eligible.length,traitId:resolved.traitId};
                 else if(!eligible.length)unmet={code:'traitShort',have:0,traitId:resolved.traitId};
                 else character=null;
             } else if (resolved.type === 'characters') {
                 subject = {type:'characters',characters:resolved.ids.map(characterRef)};
-                requirementDetails=resolved.ids.map(id=>({character:characterRef(id),facts:requirementFacts(rosterById.get(id),parsed.requirements,rosterKnown)}));
+                requirementDetails=resolved.ids.map(id=>({character:characterRef(id),facts:requirementFacts(rosterById.get(id),requirements,rosterKnown)}));
                 const missing=resolved.ids.find(id=>!rosterById.has(id));
                 if(!rosterKnown)unmet={code:'rosterUnavailable'};
                 else if(missing)unmet={code:'notOwned'};
-                else unmet=resolved.ids.map(id=>unmetRequirement(rosterById.get(id),parsed.requirements)).find(Boolean)||null;
+                else unmet=resolved.ids.map(id=>unmetRequirement(rosterById.get(id),requirements)).find(Boolean)||null;
             } else if (resolved.type === 'any') {
                 subject = { type: 'any' };
-                const fits = [...rosterById.values()].some((rosterEntry) => !unmetRequirement(rosterEntry, parsed.requirements));
+                const fits = [...rosterById.values()].some((rosterEntry) => !unmetRequirement(rosterEntry, requirements));
                 if (!rosterKnown) unmet = { code: 'rosterUnavailable' };
-                else if (!fits) unmet = { code: 'noCharacter', need: parsed.requirements };
+                else if (!fits) unmet = { code: 'noCharacter', need: requirements };
             } else {
                 subject = { type: 'trait', traitId: resolved.traitId, team: resolved.team };
                 assumptions.push(HYPOTHESES.traitFightFullSquad);
                 const entries=[...rosterById.values()];
                 const have=entries.filter(entry=>(charactersById.get(entry.id)?.traits||[]).includes(resolved.traitId)
-                    && !unmetRequirement(entry,parsed.requirements)).length;
+                    && !unmetRequirement(entry,requirements)).length;
                 const incomplete=entries.some(entry=>{
                     const character=charactersById.get(entry.id);
                     return !character||character.traitsKnown===false||!Array.isArray(character.traits);
@@ -404,7 +408,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
             interpretationState:'recognized',completionState:remaining===null?'unknown':'incomplete',
             eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
-            requirements: parsed.requirements || {}, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), resourceLabel: RESOURCES[parsed.resource]?.label?.fr || parsed.resourceLabel || null,
+            requirements, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), resourceLabel: RESOURCES[parsed.resource]?.label?.fr || parsed.resourceLabel || null,
             unit: parsed.unit || (isSpend ? 'resource' : parsed.kind === 'login' ? 'login' : 'combat'), pointsPerAction, cap, progress: progressSoFar, remaining, ...units,
             remainingActions, loginResetWindows,
             fightsLeft: parsed.kind !== 'login' && remaining !== null && pointsPerAction > 0 && !isSpend ? Math.ceil((status === 'doable' ? doablePoints : remaining) / pointsPerAction) : null,

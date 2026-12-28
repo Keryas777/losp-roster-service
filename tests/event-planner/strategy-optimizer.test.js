@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+import { projectedTierRewardSources } from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
 const event=(id,tiers=[{tier:1,goal:10,rewards:[{name:`Reward ${id}`}]}])=>({id,name:id,
@@ -193,4 +194,100 @@ test("projected baseline points and premium or choice tiers cannot fund an upgra
     {id:"upgrade",kind:"upgrade",maxUses:1,gains:{one:5},costs:[{resource:"SC",quantity:1}]}
   ]});
   assert.ok(premium.strategies.every(plan=>!plan.selected.some(row=>row.id==="upgrade")));
+});
+
+test("a tier reward from one event can fund a later upgrade in another event",()=>{
+  const cascadeEvents=[
+    event("annihilus",[{tier:1,goal:10,rewards:[{id:"G21_MATERIAL",quantity:5}]}]),
+    event("emerald")
+  ];
+  const result=optimizeStrategicPlan({now,events:cascadeEvents,targets:{annihilus:1,emerald:1},
+    stock:{G21_MATERIAL:0},options:[
+      {id:"level-110-upgrade",kind:"upgrade",maxUses:1,gains:{annihilus:0},costs:[],
+        enables:["qualifying-battles"]},
+      {id:"qualifying-battles",kind:"action",maxUses:1,
+        gainRows:[{eventId:"annihilus",pointsPerUse:10,capPoints:10,requiresAny:[["level-110-upgrade"]]}]},
+      {id:"gear-21-upgrade",kind:"upgrade",maxUses:1,gains:{emerald:10},
+        costs:[{resource:"G21_MATERIAL",quantity:5}]}
+    ]});
+  const strategy=result.strategies[0];
+  assert.ok(strategy,"the tier reward should be usable after the qualifying action");
+  assert.deepEqual(strategy.selected.map(row=>row.id),
+    ["level-110-upgrade","qualifying-battles","gear-21-upgrade"]);
+  assert.deepEqual(strategy.receipts,[{resource:"G21_MATERIAL",quantity:5}]);
+  assert.deepEqual(strategy.netCosts,[{resource:"G21_MATERIAL",quantity:0}]);
+  assert.equal(strategy.events.find(row=>row.id==="annihilus").targetReached,true);
+  assert.equal(strategy.events.find(row=>row.id==="emerald").targetReached,true);
+});
+
+
+test("cascade multi-étape entre trois événements réinvestit chaque palier après son action",()=>{
+  const result=optimizeStrategicPlan({now,events:[
+    event("annihilus",[{tier:1,goal:10,rewards:[{id:"G21_MATERIAL",quantity:5}]}]),
+    event("battle-plan",[{tier:1,goal:10,rewards:[{id:"ISO_MATERIAL",quantity:2}]}]),
+    event("emerald",[
+      {tier:1,goal:10,rewards:[{id:"SC",quantity:4}]},
+      {tier:2,goal:20,rewards:[]}
+    ])
+  ],targets:{annihilus:1,"battle-plan":1,emerald:2},
+  stock:{SC:3,G21_MATERIAL:0,ISO_MATERIAL:0},options:[
+    {id:"level-110",kind:"upgrade",maxUses:1,gains:{},costs:[{resource:"SC",quantity:3}],enables:["battleworld"]},
+    {id:"battleworld",kind:"action",maxUses:1,
+      gainRows:[{eventId:"annihilus",pointsPerUse:10,capPoints:10,requiresAny:[["level-110"]]}]},
+    {id:"gear-21",kind:"upgrade",maxUses:1,gains:{},costs:[{resource:"G21_MATERIAL",quantity:5}],enables:["arena"]},
+    {id:"arena",kind:"action",maxUses:1,
+      gainRows:[{eventId:"battle-plan",pointsPerUse:10,capPoints:10,requiresAny:[["gear-21"]]}]},
+    {id:"iso-p4",kind:"upgrade",maxUses:1,gains:{},costs:[{resource:"ISO_MATERIAL",quantity:2}],enables:["iso-objective"]},
+    {id:"iso-objective",kind:"action",maxUses:1,
+      gainRows:[{eventId:"emerald",pointsPerUse:10,capPoints:10,requiresAny:[["iso-p4"]]}]},
+    {id:"next-upgrade",kind:"upgrade",maxUses:1,gains:{emerald:10},costs:[{resource:"SC",quantity:4}]}
+  ]});
+  const strategy=result.strategies[0];
+  assert.ok(strategy,"each later upgrade is funded only by the earlier completed objective or tier");
+  assert.deepEqual(strategy.selected.map(row=>row.id),
+    ["level-110","battleworld","gear-21","arena","iso-p4","iso-objective","next-upgrade"]);
+  assert.deepEqual(strategy.receipts,[
+    {resource:"G21_MATERIAL",quantity:5},
+    {resource:"ISO_MATERIAL",quantity:2},
+    {resource:"SC",quantity:4}
+  ]);
+  assert.deepEqual(strategy.costs,[
+    {resource:"G21_MATERIAL",quantity:5},
+    {resource:"ISO_MATERIAL",quantity:2},
+    {resource:"SC",quantity:7}
+  ]);
+  assert.deepEqual(strategy.netCosts,[
+    {resource:"G21_MATERIAL",quantity:0},
+    {resource:"ISO_MATERIAL",quantity:0},
+    {resource:"SC",quantity:3}
+  ]);
+  assert.ok(strategy.events.every(row=>row.targetReached));
+  assert.equal(strategy.events.find(row=>row.id==="emerald").tiersReached.length,2);
+
+  const underfunded=optimizeStrategicPlan({now,events:[event("annihilus",[
+    {tier:1,goal:10,rewards:[{id:"G21_MATERIAL",quantity:5}]}
+  ])],targets:{annihilus:1},stock:{SC:2,G21_MATERIAL:0},options:[
+    {id:"level-110",kind:"upgrade",maxUses:1,gains:{},costs:[{resource:"SC",quantity:3}],enables:["battleworld"]},
+    {id:"battleworld",kind:"action",maxUses:1,
+      gainRows:[{eventId:"annihilus",pointsPerUse:10,capPoints:10,requiresAny:[["level-110"]]}]}
+  ]});
+  assert.equal(underfunded.strategies.length,0,"a future tier reward cannot fund the first upgrade");
+});
+
+test("free-action tier previews show only newly crossed reward thresholds",()=>{
+  const rows=[{analysis:{event:{id:"emerald",name:"Tyrannie d’émeraude"},tiers:[
+    {tier:31,goal:350_000,rewards:[{id:"JUBILEE_DIAMOND",nameFr:"Jubilé · 2 losanges",quantity:1}]},
+    {tier:32,goal:375_000,rewards:[{id:"SC",nameFr:"Or",quantity:5_000_000}]},
+    {tier:33,goal:400_000,rewards:[{id:"Cull Obsidian",quantity:1}]}
+  ]}}];
+  const before={emerald:343_000};
+  const twoBattles=projectedTierRewardSources(rows,before,{emerald:367_000});
+  assert.deepEqual(twoBattles.map(source=>source.tier),[31]);
+  assert.equal(twoBattles[0].eventName,"Tyrannie d’émeraude");
+  assert.equal(twoBattles[0].goal,350_000);
+  assert.equal(twoBattles[0].reward.nameFr,"Jubilé · 2 losanges");
+  const freeMaximum=projectedTierRewardSources(rows,before,{emerald:385_000});
+  assert.deepEqual(freeMaximum.map(source=>source.tier),[31,32]);
+  assert.equal(freeMaximum.some(source=>source.tier===33),false);
+  assert.deepEqual(projectedTierRewardSources(rows,before,{emerald:343_000}),[]);
 });

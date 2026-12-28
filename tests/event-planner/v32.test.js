@@ -5,7 +5,7 @@ import {classifyObjective,catalogResourceForLabel} from "../../public/event-plan
 import {parseCombatDescription} from "../../public/event-planner/lib/combat-language.js";
 import {analyzeMilestoneEvent} from "../../public/event-planner/lib/event-analysis.js";
 import {buildCommandPlanningAnalysis,commandCenterTiersFromDetail,hasAllObjectiveRewards} from "../../public/event-planner/lib/command-center.js";
-import {rewardSearchRows} from "../../public/event-planner/lib/personal-planning.js";
+import {rewardSearchRows,groupRewardSearchRows} from "../../public/event-planner/lib/personal-planning.js";
 import {objectiveDeadline,objectivePeriod,futureOccurrences,objectiveRewardRows,mergeRewardItems,
   rewardsForCompletedObjectives,investmentSequence,frenchCount,observedRecurrence,upgradeRewardPreview,projectedTierRewards}
   from "../../public/event-planner/lib/objective-ledger.js";
@@ -154,4 +154,41 @@ test("la recherche exclut les événements futurs et expirés",()=>{
   const analyses=[NOW-1,NOW+10].map((end,i)=>({event:{id:String(i),name:"Test",startTime:i?NOW+1:NOW-10,endTime:end},
     tiers:[{tier:1,goal:1,rewards:[{id:"SC",quantity:1}]}]}));
   assert.equal(rewardSearchRows(analyses,{now:NOW}).length,0);
+});
+
+test("les formulations ISO-8 P4 niveau 3 sont reconnues sans dépendre du personnage",()=>{
+  const names=["Maestro","Blue Marvel","Tornade (Puissante)","Morph","Angel","Wolverine","Jubilé",
+    "Surfer d’argent (Briseur)","Ronan l’Accusateur","Minn-Erva","Cull Obsidian","Ebony Maw"];
+  for(const name of names){
+    const parsed=parseCombatDescription(`Jouer avec ${name} à l’ISO-8 P4 niveau 3`);
+    assert.equal(parsed?.kind,"fight",name);
+    assert.equal(parsed.requirements.isoTier,4,name);
+    assert.equal(parsed.requirements.isoLevel,3,name);
+  }
+  const english=parseCombatDescription("Play with Angel at ISO-8 P4 level 3");
+  assert.equal(english?.requirements.isoTier,4);
+  assert.equal(english?.requirements.isoLevel,3);
+});
+test("P4 niveau 3 utilise le rang ISO cumulatif existant 18",()=>{
+  const e=sample([row("Jouer avec Angel à l’ISO-8 P4 niveau 3",1)]);
+  const characters=[{id:"Angel",name:"Angel"}];
+  const make=iso=>analyzeMilestoneEvent({eventEn:e,eventFr:e,characters,
+    roster:[{id:"Angel",iso8:{active:"raider",raider:iso}}],rosterKnown:true,now:NOW});
+  const blocked=make(17).actions[0],ready=make(18).actions[0];
+  assert.equal(blocked.requirements.iso,18);
+  assert.equal(blocked.reason.code,"iso");
+  assert.equal(blocked.status,"blocked");
+  assert.equal(ready.status,"doable");
+});
+test("le regroupement des récompenses conserve l’identité technique et filtre seulement les gains confirmés",()=>{
+  const rows=[
+    {eventId:"a",source:"tier",tier:1,status:"claimable",reward:{id:"CHAR_JUBILE",characterId:"Jubilee",diamonds:2,quantity:1,nameFr:"Jubilé"}},
+    {eventId:"b",source:"tier",tier:2,status:"available",reward:{id:"CHAR_JUBILE",characterId:"Jubilee",diamonds:2,quantity:1,nameFr:"Jubilé"}},
+    {eventId:"c",source:"tier",tier:3,status:"earned",reward:{id:"CHAR_JUBILE",characterId:"Jubilee",diamonds:3,quantity:1,nameFr:"Jubilé"}}
+  ];
+  const remaining=groupRewardSearchRows(rows);
+  assert.equal(remaining.length,1);
+  assert.equal(remaining.find(group=>group.reward.diamonds===2).sources.length,2);
+  assert.equal(remaining.find(group=>group.reward.diamonds===2).claimableQuantity,1);
+  assert.equal(groupRewardSearchRows(rows,{filter:"all"}).length,2);
 });
