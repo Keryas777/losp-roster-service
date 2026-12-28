@@ -236,7 +236,8 @@ function runOne(scenario) {
     selectedSteps: best?.steps?.length ?? null,
     oracle,
     heapDeltaBytes: after.heapUsed - before.heapUsed,
-    rssDeltaBytes: after.rss - before.rss
+    rssDeltaBytes: after.rss - before.rss,
+    processMaxRssBytes: process.resourceUsage().maxRSS * 1024
   };
 }
 
@@ -312,8 +313,9 @@ for (const scenario of selectedScenarios) {
     transitionsPerSecond: Number((result.warm.transitionAttempts / (result.warm.wall.medianMs / 1000)).toFixed(1)),
     medianDiscoveryCallbackMs: Number(result.warm.discovery.medianMs.toFixed(3)),
     medianNonDiscoveryMs: Number(result.warm.nonDiscovery.medianMs.toFixed(3)),
-    medianHeapDeltaBytes: result.warm.heapDeltaBytes.medianMs,
-    medianRssDeltaBytes: result.warm.rssDeltaBytes.medianMs,
+    medianHeapDeltaAtReturnBytes: result.warm.heapDeltaBytes.medianMs,
+    medianRssDeltaAtReturnBytes: result.warm.rssDeltaBytes.medianMs,
+    coldProcessMaxRssBytes: cold.processMaxRssBytes,
     states: result.warm.statesExplored,
     depth: result.warm.depthLayers,
     tiers: result.warm.tiersReached,

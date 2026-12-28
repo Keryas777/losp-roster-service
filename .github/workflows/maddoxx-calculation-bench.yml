@@ -18,67 +18,42 @@ permissions:
   contents: read
 
 jobs:
-  synthetic-js-v34-reference:
-    name: V3.4 JavaScript reference — scenario ${{ matrix.scenario }}
+  matched-js:
+    name: Matched V3.4 / JavaScript candidate benchmark
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [A, B, C, D, E]
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
           ref: 251c6e1dff15b03a9589f6d97adc32d10f7b40fe
           path: baseline-source
-      - name: Restore V3.4 optimizer source
-        run: cp baseline-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+      - name: Save candidate optimizer source
+        run: cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/maddoxx-candidate-optimizer.js"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run matched V3.4 reference
-        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/v34-js-reference-${{ matrix.scenario }}.json
+      - name: Run matched variants serially on one runner
+        run: |
+          for scenario in A B C D E; do
+            cp baseline-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/v34-js-reference-$scenario.json"
+            cp "$RUNNER_TEMP/maddoxx-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-$scenario.json"
+          done
         env:
-          MADDOXX_BENCH_SCENARIOS: ${{ matrix.scenario }}
-          MADDOXX_BENCH_REPEATS: "3"
+          MADDOXX_BENCH_REPEATS: "9"
           MADDOXX_BENCH_WARMUPS: "1"
       - name: Upload raw benchmark results
         uses: actions/upload-artifact@v4
         with:
-          name: maddoxx-v10-v34-js-reference-${{ matrix.scenario }}
-          path: artifacts/maddoxx-v10/v34-js-reference-${{ matrix.scenario }}.json
-          if-no-files-found: error
-          retention-days: 14
-
-  synthetic-js-candidate:
-    name: JavaScript optimizer candidate — scenario ${{ matrix.scenario }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario: [A, B, C, D, E]
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Run reproducible baseline
-        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/js-candidate-${{ matrix.scenario }}.json
-        env:
-          MADDOXX_BENCH_SCENARIOS: ${{ matrix.scenario }}
-          MADDOXX_BENCH_REPEATS: "3"
-          MADDOXX_BENCH_WARMUPS: "1"
-      - name: Upload raw benchmark results
-        uses: actions/upload-artifact@v4
-        with:
-          name: maddoxx-v10-js-candidate-${{ matrix.scenario }}
-          path: artifacts/maddoxx-v10/js-candidate-${{ matrix.scenario }}.json
+          name: maddoxx-v10-matched-js-serial
+          path: artifacts/maddoxx-v10/*.json
           if-no-files-found: error
           retention-days: 14
 
   synthetic-cpsat:
+    needs: matched-js
     name: CP-SAT prototype on matched synthetic scenarios
     runs-on: ubuntu-latest
     timeout-minutes: 20
