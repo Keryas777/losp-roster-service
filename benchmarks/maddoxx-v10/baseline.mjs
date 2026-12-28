@@ -3,7 +3,7 @@ import { performance } from "node:perf_hooks";
 import { optimizeDynamicStrategicPlan, optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
 
 const NOW = 1_800_000_000;
-const LIMITS = Object.freeze({ maxStates: 24, maxNodes: 1_200, maxDepth: 32, maxAlternatives: 5 });
+const LIMITS = Object.freeze({ maxStates: 24, maxNodes: Number(process.env.MADDOXX_BENCH_MAX_NODES || 1_200), maxDepth: 32, maxAlternatives: 5 });
 const REPEATS = Number(process.env.MADDOXX_BENCH_REPEATS || 9);
 const WARMUPS = Number(process.env.MADDOXX_BENCH_WARMUPS || 2);
 
