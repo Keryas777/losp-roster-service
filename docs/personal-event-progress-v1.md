@@ -54,7 +54,7 @@ La documentation API consultée décrit `startTime` et `endTime`, mais ne docume
 
 ## Compte des appels
 
-Une lecture sans cache appelle la route globale une fois par page (`perPage=100`, paramètres `lang=fr`, `eventInfo=full`, `objRewards=full`), jusqu’à 8 pages. Le détail appelle une fois `/player/v1/events/{eventId}`. Le nombre exact est renvoyé dans `upstream.calls`; une erreur renvoie les appels déjà effectués. Une réponse de cache en fait zéro.
+Une lecture sans cache appelle la route globale une fois par page (`perPage=100`, paramètres `lang=fr` et `eventInfo=full`), jusqu’à 8 pages; elle n’envoie pas `objRewards=full`. Le détail ciblé appelle une fois `/player/v1/events/{eventId}` avec `lang=fr` et `objRewards=full`. Le nombre exact est renvoyé dans `upstream.calls`; une erreur renvoie les appels déjà effectués. Une réponse de cache en fait zéro.
 
 ## Comparaison Maddoxx — ZIP du 21 novembre 2026
 
@@ -62,8 +62,8 @@ Le ZIP contient un extrait backend Express, une page React et la bibliothèque p
 
 | Fonction | Implémentation Maddoxx | PR LoSP |
 |---|---|---|
-| Liste événements | `GET /player/v1/events`, `msfGet` ajoute `lang=fr`; pagination suivante avec `page` et `perPage` | liste globale avec `lang=fr`, `eventInfo=full`, `objRewards=full`, `page`, `perPage` |
-| Détail | Pour l’événement sélectionné, l’analyse demande `/player/v1/events/{id}` en anglais et en français, puis ne conserve pas ces appels comme archive | détail à la demande en un appel, paramètres `lang=fr`, `objRewards=full` |
+| Liste événements | `GET /player/v1/events`, `msfGet` ajoute `lang=fr`; pagination suivante avec `page` et `perPage` | liste globale légère avec `lang=fr`, `eventInfo=full`, `page` et `perPage`; `objRewards` est omis |
+| Détail | Pour l’événement sélectionné, l’analyse demande `/player/v1/events/{id}` en anglais et en français, puis ne conserve pas ces appels comme archive | détail ciblé à la demande en un appel, paramètres `lang=fr`, `objRewards=full` |
 | Roster | `/player/v1/roster` appelé en parallèle des détails pour analyser un événement | non lu par le service d’événements v1 |
 | Inventaire | `/player/v1/inventory` avec `itemType=CONSUMABLE` et `ISOITEM`, `lang=none`, et `since=<meta.asOf>` quand disponible; deux types sont lus séquentiellement dans le service | non lu par le service d’événements v1 |
 | Scopes | `openid offline m3p.f.pr.pro m3p.f.pr.ros m3p.f.pr.inv m3p.f.pr.act m3p.f.ar.pro`; l’inventaire est facultatif dans son intégration | consentement événements minimal `openid m3p.f.pr.pro m3p.f.pr.act offline`; les scopes roster/inventaire ne sont pas requis par le service de progression |
