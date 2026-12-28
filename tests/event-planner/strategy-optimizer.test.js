@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+import { projectedTierRewardSources } from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
 const event=(id,tiers=[{tier:1,goal:10,rewards:[{name:`Reward ${id}`}]}])=>({id,name:id,
@@ -271,4 +272,22 @@ test("cascade multi-étape entre trois événements réinvestit chaque palier ap
       gainRows:[{eventId:"annihilus",pointsPerUse:10,capPoints:10,requiresAny:[["level-110"]]}]}
   ]});
   assert.equal(underfunded.strategies.length,0,"a future tier reward cannot fund the first upgrade");
+});
+
+test("free-action tier previews show only newly crossed reward thresholds",()=>{
+  const rows=[{analysis:{event:{id:"emerald",name:"Tyrannie d’émeraude"},tiers:[
+    {tier:31,goal:350_000,rewards:[{id:"JUBILEE_DIAMOND",nameFr:"Jubilé · 2 losanges",quantity:1}]},
+    {tier:32,goal:375_000,rewards:[{id:"SC",nameFr:"Or",quantity:5_000_000}]},
+    {tier:33,goal:400_000,rewards:[{id:"Cull Obsidian",quantity:1}]}
+  ]}}];
+  const before={emerald:343_000};
+  const twoBattles=projectedTierRewardSources(rows,before,{emerald:367_000});
+  assert.deepEqual(twoBattles.map(source=>source.tier),[31]);
+  assert.equal(twoBattles[0].eventName,"Tyrannie d’émeraude");
+  assert.equal(twoBattles[0].goal,350_000);
+  assert.equal(twoBattles[0].reward.nameFr,"Jubilé · 2 losanges");
+  const freeMaximum=projectedTierRewardSources(rows,before,{emerald:385_000});
+  assert.deepEqual(freeMaximum.map(source=>source.tier),[31,32]);
+  assert.equal(freeMaximum.some(source=>source.tier===33),false);
+  assert.deepEqual(projectedTierRewardSources(rows,before,{emerald:343_000}),[]);
 });
