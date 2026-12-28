@@ -1,0 +1,37 @@
+name: Maddoxx calculation engine benchmarks
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "benchmarks/maddoxx-v10/**"
+      - "public/event-planner/lib/strategy-optimizer.js"
+      - ".github/workflows/maddoxx-calculation-bench.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-js-baseline:
+    name: V3.4 JavaScript baseline on synthetic scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run reproducible baseline
+        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/v34-js-baseline.json
+        env:
+          MADDOXX_BENCH_REPEATS: "9"
+          MADDOXX_BENCH_WARMUPS: "2"
+      - name: Upload raw benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v10-v34-js-baseline
+          path: artifacts/maddoxx-v10/v34-js-baseline.json
+          if-no-files-found: error
+          retention-days: 14
