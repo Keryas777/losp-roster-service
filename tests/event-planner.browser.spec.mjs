@@ -639,7 +639,10 @@ try{
     assert.equal(await page.locator("#event-list-view").isVisible(),true);
     await page.waitForFunction(y=>Math.abs(scrollY-y)<5,savedScroll);
     await capture("retour-liste");
-    await page.locator('[data-event-id="aaa000000000000000000004"][data-action=select]').click();
+    const allianceGroup=page.locator("details.ev-alliance-group");
+    assert.equal(await allianceGroup.getAttribute("open"),null,"alliance events are collapsed by default");
+    await allianceGroup.locator(":scope > summary").click();
+    await allianceGroup.locator('[data-event-id="aaa000000000000000000004"][data-action=select]').click();
     await page.locator("#selected-event .alliance-progress-unavailable").waitFor();
     assert.equal(await page.locator("#selected-event .planner-summary").count(),0);
     await capture("analyse-alliance");
