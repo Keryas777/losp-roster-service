@@ -35,7 +35,13 @@
     <section id="panel-rewards" class="tab-panel" role="tabpanel" aria-labelledby="tab-rewards" hidden>
       <h2>Rechercher une récompense</h2>
       <label class="planner-search-label">Récompense ou événement
-        <input id="reward-query" type="search" placeholder="Nom de la récompense" autocomplete="off">
+        <input id="reward-query" type="search" placeholder="Nom de la récompense ou de l’événement" autocomplete="off">
+      </label>
+      <label class="planner-search-label">Afficher
+        <select id="reward-filter">
+          <option value="remaining" selected>À obtenir</option>
+          <option value="all">Toutes</option>
+        </select>
       </label>
       <div id="reward-results" aria-live="polite"></div>
       <details class="skipped-wrap"><summary>Consulter les récompenses d’un événement</summary>

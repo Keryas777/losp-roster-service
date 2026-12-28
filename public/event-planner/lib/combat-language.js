@@ -16,6 +16,12 @@ function frenchCombat(s){
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   const requirementText=s.match(/\s+(?:au palier d'equipement|a)\s+(\d+)\s*(etoiles? jaunes?)?$/);
   const requirements={};
+  const isoRequirement=s.match(/\\s+(?:a l'?iso-?8|a iso-?8)\\s+p(\\d+)\\s+niveau\\s+(\\d+)$/);
+  if(isoRequirement){
+    requirements.isoTier=Number(isoRequirement[1]);
+    requirements.isoLevel=Number(isoRequirement[2]);
+    s=s.slice(0,isoRequirement.index);
+  }
   if(requirementText){
     requirements[requirementText[2]?"yellowStars":"gearTier"]=Number(requirementText[1]);
     s=s.slice(0,requirementText.index);
@@ -52,6 +58,9 @@ export function parseCombatDescription(text){
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   const french=frenchCombat(s);if(french)return french;
+  const isoFight=s.match(/^(?:play|fight|battle)\\s+with\\s+(.+?)\\s+at\\s+iso-?8\\s+(?:p|tier\\s*)(\\d+)\\s+(?:level|lvl)\\s*(\\d+)[.!]?$/);
+  if(isoFight)return {kind:"fight",mode:"any",modes:["any"],
+    subject:{type:"named",name:isoFight[1].trim()},requirements:{isoTier:Number(isoFight[2]),isoLevel:Number(isoFight[3])}};
   // Only accept an explicit action and a recognized mode.
   const verb=s.match(/^(?:use|utiliser|utilisez|fight with|battle with|combat avec|combattre avec|win (?:a |the )?battles? with)\s+(.+)$/);
   if(!verb)return null;
