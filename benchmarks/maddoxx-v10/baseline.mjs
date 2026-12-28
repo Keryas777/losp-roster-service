@@ -210,6 +210,7 @@ function runOne(scenario) {
   }
   return {
     wallMs,
+    firstResultMs: wallMs,
     discoveryMs,
     nonDiscoveryMs: Math.max(0, wallMs - discoveryMs),
     discoveryCalls,
@@ -304,8 +305,10 @@ for (const scenario of scenarios) {
 }
 }
 
+if (process.argv[2] !== "--single") {
 const output = process.argv[2] || "artifacts/maddoxx-v10/v34-js-baseline.json";
 await import("node:fs/promises").then(async fs => {
   await fs.mkdir(output.slice(0, Math.max(0, output.lastIndexOf("/"))) || ".", { recursive: true });
   await fs.writeFile(output, JSON.stringify(report, null, 2) + "\n");
 });
+}
