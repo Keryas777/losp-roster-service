@@ -509,21 +509,49 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
     if(missingStock){skipped.unknownStock++;continue;}
     normalizedOptions.push(option);
   }
-  // Score free actions and resource spends before upgrades. Dependent actions
-  // follow their prerequisites regardless of roster or API response order.
+  // Score free actions and resource spends before upgrades. When an upgrade
+  // costs a resource that can be earned from an objective or tier, place it
+  // after candidate earning actions so the bounded search can see that cascade.
   const ordered=[],remaining=new Map(normalizedOptions.map(option=>[option.id,option]));
   const readyRank=option=>option.kind==="action"?0:option.kind==="spend"?1:2;
   const dependencies=option=>[...option.requiresAny,...option.gainRows.flatMap(row=>row.requiresAny),
     ...option.receiptRows.flatMap(row=>row.requiresAny)].flat();
+  const orderAfter=new Map(normalizedOptions.map(option=>[option.id,new Set()]));
+  const directProviders=new Map(),tierProviders=new Map();
+  const addProvider=(map,resource,optionId)=>{
+    if(!map.has(resource))map.set(resource,new Set());
+    map.get(resource).add(optionId);
+  };
+  for(const option of normalizedOptions)for(const receipt of option.receiptRows)
+    addProvider(directProviders,receipt.resource,option.id);
+  for(const event of validEvents)for(const tier of event.tiers)for(const reward of tier.rewards||[])
+    if(reward?.id&&safeQty(reward.quantity)>0&&!reward.premium&&!reward.choice&&!reward.isPremium)
+      for(const option of normalizedOptions)
+        if((option.gains[event.id]||0)>0||option.gainRows.some(row=>row.eventId===event.id))
+          addProvider(tierProviders,reward.id,option.id);
+  for(const option of normalizedOptions){
+    const firstUse=new Map();
+    for(const item of option.costs)firstUse.set(item.resource,(firstUse.get(item.resource)||0)+item.quantity);
+    for(const item of option.costsPerUse)firstUse.set(item.resource,(firstUse.get(item.resource)||0)+item.quantity);
+    for(const [resource,quantity] of firstUse){
+      if((knownStock[resource]||0)>=quantity)continue;
+      for(const provider of [...(directProviders.get(resource)||[]),...(tierProviders.get(resource)||[])])
+        if(provider!==option.id)orderAfter.get(option.id).add(provider);
+    }
+  }
+  const explicitReady=option=>!option.requires.some(id=>remaining.has(id))&&
+    !dependencies(option).some(id=>remaining.has(id));
   while(remaining.size){
-    const ready=[...remaining.values()].filter(option=>
-      !option.requires.some(id=>remaining.has(id))&&
-      !dependencies(option).some(id=>remaining.has(id)))
+    const ready=[...remaining.values()].filter(option=>explicitReady(option)&&
+      ![...(orderAfter.get(option.id)||[])].some(id=>remaining.has(id)))
       .sort((a,b)=>readyRank(a)-readyRank(b)||a.id.localeCompare(b.id));
-    if(!ready.length)break;
-    // Re-evaluate readiness after each option to keep gated actions behind
-    // all upgrades, even when the latter were already ready in this pass.
-    const option=ready[0];ordered.push(option);remaining.delete(option.id);
+    // Resource-provider edges can form a cycle when several options both
+    // consume and can earn the same resource. Break only those ordering edges;
+    // explicit prerequisite cycles remain invalid below.
+    const candidates=ready.length?ready:[...remaining.values()].filter(explicitReady)
+      .sort((a,b)=>readyRank(a)-readyRank(b)||a.id.localeCompare(b.id));
+    if(!candidates.length)break;
+    const option=candidates[0];ordered.push(option);remaining.delete(option.id);
   }
   normalizedOptions.splice(0,normalizedOptions.length,...ordered);
   skipped.invalid+=remaining.size;
