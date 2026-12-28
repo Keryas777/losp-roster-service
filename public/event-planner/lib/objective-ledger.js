@@ -166,7 +166,7 @@ export function projectedTierRows(rows, before, after) {
       if(!integer(tier.goal)||tier.goal<=before[id]||tier.goal>after[id])continue;
       output.push({eventId:id,eventName:String(event.name||row.name||id),tier:tier.tier,
         goal:tier.goal,score:after[id],rewards:Array.isArray(tier.rewards)?tier.rewards:[],
-        rewardDataKnown:tier.rewardDataKnown===true});
+        rewardDataKnown:typeof tier.rewardDataKnown==='boolean'?tier.rewardDataKnown:Array.isArray(tier.rewards)});
     }
   }
   return output;
