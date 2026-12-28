@@ -634,6 +634,14 @@ function dynamicRosterRowSignature(row){
 function dynamicRosterSignature(roster){
   return (Array.isArray(roster)?roster:[]).map(dynamicRosterRowSignature).sort().join("|");
 }
+function dynamicStateKey(state,events,rosterSignature=dynamicRosterSignature(state.roster)){
+  return [rosterSignature,events.map(event=>state.points[event.id]||0).join(","),
+    Object.entries(state.spent).sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
+    Object.entries(state.receipts).sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
+    [...state.receiptKeys].sort().join(","),[...state.uses].sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
+    [...(state.upgradeConflicts||[])].sort().join(","),state.pendingClaims.map(item=>item.key).sort().join(","),
+    state.strategicScore,state.unknownRewards.length,state.simulatedAt].join("||");
+}
 function dynamicNonRosterStateKey(state,events){
   return [events.map(event=>state.points[event.id]||0).join(","),
     Object.entries(state.spent).sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
