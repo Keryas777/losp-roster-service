@@ -309,8 +309,19 @@ def oracle_a():
 
 def run_case(case):
     command = [sys.executable, str(Path(__file__).resolve()), "--single", case["id"]]
-    child = subprocess.run(command, capture_output=True, text=True, check=True)
+    cold_start = time.perf_counter()
+    child = subprocess.run(command, capture_output=True, text=True, check=False)
+    cold_process_ms = (time.perf_counter() - cold_start) * 1000
+    if child.returncode != 0:
+        raise RuntimeError(
+            "Cold-process run failed for " + case["id"] +
+            "\\nstdout:\\n" + child.stdout + "\\nstderr:\\n" + child.stderr
+        )
     first = json.loads(child.stdout.strip().splitlines()[-1])
+    first["processWallMs"] = cold_process_ms
+    first["processStartupAndExitMs"] = max(
+        0.0, cold_process_ms - first["buildMs"] - first["solveMs"]
+    )
     for _ in range(WARMUPS):
         solve_once(case)
     runs = [solve_once(case) for _ in range(REPEATS)]

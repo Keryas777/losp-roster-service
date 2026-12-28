@@ -146,6 +146,15 @@ const scenarios = [
   })
 ];
 
+const selectedScenarioNames = (process.env.MADDOXX_BENCH_SCENARIOS || "")
+  .split(",").map(value => value.trim()).filter(Boolean);
+const selectedScenarios = selectedScenarioNames.length
+  ? scenarios.filter(scenario => selectedScenarioNames.includes(scenario.name))
+  : scenarios;
+if (selectedScenarioNames.length && selectedScenarios.length !== new Set(selectedScenarioNames).size) {
+  throw new Error("Unknown synthetic scenario selection: " + selectedScenarioNames.join(","));
+}
+
 function percentile(values, fraction) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)];
@@ -255,13 +264,17 @@ if (process.argv[2] === "--single") {
   if (!scenario) throw new Error("Unknown synthetic scenario: " + process.argv[3]);
   process.stdout.write(JSON.stringify(runOne(scenario)) + "\n");
 } else {
-for (const scenario of scenarios) {
+for (const scenario of selectedScenarios) {
+  const coldStart = performance.now();
   const child = await import("node:child_process").then(({ spawnSync }) => spawnSync(
     process.execPath, [new URL(import.meta.url).pathname, "--single", scenario.name],
     { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 }
   ));
+  const coldProcessMs = performance.now() - coldStart;
   if (child.status !== 0) throw new Error("Cold-process run failed for " + scenario.name + ": " + child.stderr);
   const cold = JSON.parse(child.stdout.trim().split("\n").at(-1));
+  cold.processWallMs = coldProcessMs;
+  cold.processStartupAndExitMs = Math.max(0, coldProcessMs - cold.wallMs);
   for (let index = 0; index < WARMUPS; index++) runOne(scenario);
   const rows = Array.from({ length: REPEATS }, () => runOne(scenario));
   const result = {

@@ -37,6 +37,8 @@ Le script produit les échantillons bruts, la première invocation en processus 
 
 La PR #326 a un workflow isolé de benchmark. Son run de référence doit être récupéré puis contrôlé avant toute comparaison. Le résultat brut sera conservé comme artefact Actions, et une copie de synthèse sera ajoutée au dossier du laboratoire. Le temps de première restitution de l’API synchrone est égal à la durée totale observée; les mesures de rendu et de blocage navigateur restent à instrumenter.
 
+Le premier workflow qui exécutait A–E dans un seul processus d’Actions n’a fourni aucun artefact avant sa longue exécution. Il a été remplacé par une matrice de cinq jobs séparés pour que le cas E ne masque pas A–D. Chaque scénario garde les limites V3.4; le pilote utilise trois répétitions chaudes et un échauffement, avec médiane, p95 (estimateur à trois valeurs) et maximum, plus les échantillons bruts. Le run précédent ne constitue pas un résultat de performance.
+
 ## Représentation combinatoire à tester
 
 Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.
