@@ -688,6 +688,9 @@ try{
     await capture("planification");
     await page.getByRole("tab",{name:"Récompenses"}).click();
     await page.locator("#reward-query").fill("Noyaux");
+    const firstRewardGroup=page.locator("#reward-results details").first();
+    assert.equal(await firstRewardGroup.getAttribute("open"),null,"resource groups are collapsed by default");
+    await firstRewardGroup.locator(":scope > summary").click();
     await page.locator("#reward-results").getByText(/Objectif · Combattre/).first().waitFor();
     await capture("recherche-recompenses");
     await page.getByRole("tab",{name:"Événements"}).click();
