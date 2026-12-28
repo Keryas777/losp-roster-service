@@ -1,12 +1,6 @@
 name: Maddoxx calculation engine benchmarks
 
 on:
-  push:
-    branches:
-      - work/maddoxx-calculation-engine-v10-20261228
-    paths:
-      - "benchmarks/maddoxx-v10/**"
-      - ".github/workflows/maddoxx-calculation-bench.yml"
   pull_request:
     branches:
       - work/maddoxx-v34-dynamic-planner
@@ -16,6 +10,10 @@ on:
       - ".github/workflows/maddoxx-calculation-bench.yml"
   workflow_dispatch:
 
+concurrency:
+  group: maddoxx-calculation-bench-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -23,7 +21,7 @@ jobs:
   synthetic-js-baseline:
     name: V3.4 JavaScript baseline on synthetic scenarios
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,12 +30,36 @@ jobs:
       - name: Run reproducible baseline
         run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/v34-js-baseline.json
         env:
-          MADDOXX_BENCH_REPEATS: "9"
-          MADDOXX_BENCH_WARMUPS: "2"
+          MADDOXX_BENCH_REPEATS: "5"
+          MADDOXX_BENCH_WARMUPS: "1"
       - name: Upload raw benchmark results
         uses: actions/upload-artifact@v4
         with:
           name: maddoxx-v10-v34-js-baseline
           path: artifacts/maddoxx-v10/v34-js-baseline.json
+          if-no-files-found: error
+          retention-days: 14
+
+  synthetic-cpsat:
+    name: CP-SAT prototype on matched synthetic scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned OR-Tools
+        run: python -m pip install --no-input --disable-pip-version-check "ortools==9.14.6206"
+      - name: Run CP-SAT prototype
+        run: python benchmarks/maddoxx-v10/cpsat-prototype.py artifacts/maddoxx-v10/cpsat-prototype.json
+        env:
+          MADDOXX_CPSAT_REPEATS: "5"
+          MADDOXX_CPSAT_WARMUPS: "1"
+      - name: Upload raw CP-SAT benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v10-cpsat-prototype
+          path: artifacts/maddoxx-v10/cpsat-prototype.json
           if-no-files-found: error
           retention-days: 14

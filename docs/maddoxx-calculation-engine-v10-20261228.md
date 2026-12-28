@@ -71,6 +71,29 @@ Cloudflare Workers Free est inadapté à une recherche longue en requête synchr
 7. Produire une candidate compatible avec les interfaces de Maddoxx V3.5, sans fusion ni publication en production.
 8. Réévaluer l’accès au workspace; la validation d’un iPhone physique restera une mesure distincte.
 
+## Complément d’investigation combinatoire et haute performance
+
+L’architecture visée est une recherche sur un graphe d’états où chaque transition consomme des ressources, modifie le roster simulé, change les points d’événements, déclenche éventuellement un palier puis peut autoriser une réclamation. Les gains sont donc conditionnels et temporels. La première formulation CP-SAT du laboratoire encode un horizon discret, une action par créneau, l’usage unique d’une action, les paliers, les réclamations et des bilans cumulés de ressources. Elle compare A à un oracle exhaustif et D à une chaîne de treize améliorations. Elle reste volontairement un modèle de qualification : elle ne remplace pas encore le calcul réel des leviers du roster ni l’évaluation stratégique du moteur.
+
+| Famille | Type d’accélération | Pertinence Maddoxx à vérifier |
+|---|---|---|
+| CP-SAT (OR-Tools) | Algorithme de contraintes + parallélisme interne | Candidat prioritaire pour budgets discrets, actions incompatibles, paliers et réclamations. Le modèle temporel peut exploser en variables; il faut montrer l’équivalence de la qualité, pas seulement la vitesse. |
+| HiGHS / SCIP | Recherche MIP et formulation mathématique | Comparaison utile si les transitions peuvent être linéarisées. MIP ne supprime pas le besoin de représenter les prérequis dynamiques; une formulation plus petite peut gagner, une formulation large peut perdre face à la recherche spécialisée. |
+| NumPy / Numba | Compilation JIT et calcul numérique en tableaux | À tester uniquement pour les scores, coûts ou signatures numériques identifiés au profil. La traversée d’objets et la découverte branchée ne devient pas vectorisable par défaut. |
+| Rust natif | Compilation, types compacts, structures et parallélisme CPU | Candidat à un noyau de transition ou d’indexation si la mesure montre que les allocations/objets JS dominent. Le coût de conversion des données reste à compter. |
+| Rust/WASM | Compilation exécutée localement dans le navigateur | Protège la confidentialité et évite le réseau; à comparer avec JS optimisé pour l’initialisation, la taille et les échanges. Le threading WASM dépend des primitives navigateur et de l’isolation de contexte. |
+| Web Worker | Déplacement de thread | Mesure la fluidité et l’annulation séparément. N’est pas, seul, une accélération du temps total de recherche. |
+| CPU multicœur | Parallélisation de sous-arbres ou recherche en portefeuille | Peut explorer plusieurs branches; déduplication, synchronisation, mémoire et reproductibilité peuvent coûter plus que le calcul sur un scénario modeste. |
+| CUDA / WebGPU | Accélération matérielle | Faible adéquation présumée à une recherche irrégulière et conditionnelle. À retenir uniquement si le profil trouve une étape dense et répétée, et après mesure des transferts et du temps de démarrage. |
+| Ray | Calcul distribué Python | Sert à orchestrer plusieurs nœuds déjà disponibles. Sans infrastructure persistante gratuite et autorisée, ce n’est pas une cible de production à 0 €. |
+| Colab / Kaggle | Exécution distante d’expériences | Utilisables pour données synthétiques, profils et prototypes. Disponibilité, durée et ressources varient; ce ne sont pas des contrats de service ni des backends Maddoxx. |
+
+Les mesures doivent séparer : réduction algorithmique du nombre d’états; compilation du même algorithme; parallélisation du même travail; déplacement du travail; pré-calcul universel; cache personnalisé. Le temps comparatif doit inclure, selon le cas, initialisation, conversion, transfert réseau, attente, calcul et restitution. Les scénarios A/B/D servent à contrôler la qualité; l’exploration additionnelle se compare ensuite au même budget chronométrique. Un statut CP-SAT « FEASIBLE » sous limite de temps n’est pas une preuve d’optimum.
+
+Références opérationnelles à revalider au moment d’une expérimentation : [OR-Tools CP-SAT](https://developers.google.com/optimization/cp/cp_solver), [HiGHS](https://highs.dev/), [SCIP](https://www.scipopt.org/), [Numba](https://numba.readthedocs.io/en/stable/user/5minguide.html), [Rust/WASM](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html), [Ray](https://docs.ray.io/), [Colab FAQ](https://research.google.com/colaboratory/faq.html), [Kaggle Notebooks](https://www.kaggle.com/docs/notebooks).
+
+Aucun script de cette étape n’envoie des données personnelles à Colab, Kaggle, Ray ou un service tiers. Les environnements gratuits restent des environnements d’essai, avec quotas variables. Le calcul distant personnalisé ne devient une option qu’après vérification distincte des quotas applicables, de la sécurité, de l’isolation par utilisateur et des dépenses possibles. Les calculs Maddoxx ne sont pas exécutés sur le Worker LoSP de production.
+
 ## Limites au point de reprise
 
 Aucun résultat de benchmark ne peut être repris comme terminé avant l’artefact. Aucun snapshot personnel n’a été utilisé. L’analyse des architectures externes est documentaire à ce stade. Aucune optimisation n’est encore intégrée. Le moteur de production est inchangé.
