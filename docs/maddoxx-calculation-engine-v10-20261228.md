@@ -83,6 +83,21 @@ Ce prototype n’actualise pas l’analyse de roster Maddoxx à chaque action, n
 - Le moteur a été testé sur runner Node avec données synthétiques, pas physiquement sur iPhone.
 - Les profils de préparation d’événements réelle, de rendu, d’annulation, de Web Worker, de Rust/WASM, HiGHS/SCIP, Numba, GPU et de calcul distant restent à réaliser. La comparaison CP-SAT constitue à ce stade le seul prototype combinatoire alternatif mesuré.
 
+## Capacité d’exploration avec budget élargi
+
+Le run séquentiel [52388043230](https://github.com/Keryas777/losp-roster-service/actions/runs/52388043230) a exécuté le scénario E à 10 000 transitions maximum après la paire V3.4/candidat par défaut. Même runner Node 22, une première invocation isolée et neuf mesures chaudes :
+
+| Variante E | Médiane chaude | p95 observé | Transitions | Profondeur | Paliers | Pic RSS Node observé |
+|---|---:|---:|---:|---:|---:|---:|
+| V3.4, limite 1 200 | 21 527 ms | 22 366 ms | 1 200 | 2 | 6 | 377 MB |
+| Candidate, limite 10 000 | 30 866 ms | 31 619 ms | 10 000 | 16 | 48 | 1 877 MB |
+
+La limite plus haute a exploré 8,33 fois plus de transitions et atteint huit fois le nombre de paliers simulés, mais son temps est 1,43 fois supérieur au V3.4 par défaut et le pic RSS mesuré est proche de 1,88 Go. Ce budget n’est donc pas une configuration mobile qualifiée et ne satisfait pas à lui seul la comparaison à temps égal.
+
+Un run séparé [52390328919](https://github.com/Keryas777/losp-roster-service/actions/runs/52390328919) a mesuré la candidate à 7 000 transitions avec trois mesures chaudes et un échauffement : médiane 14 801 ms, maximum/p95 observé 15 513 ms, 7 000 transitions, profondeur 11, 33 paliers, pic RSS Node 1 340 MB. Comparé au V3.4 par défaut, ce run a terminé 31 % plus vite tout en explorant 5,83 fois plus de transitions et atteignant 5,5 fois plus de paliers. Cela démontre une capacité supplémentaire sur ce cas synthétique, à une durée plus courte; ce n’est pas encore une égalité de temps exacte et la mémoire est élevée.
+
+Les scénarios E mesurent des résultats synthétiques, pas une utilité stratégique réelle. Le compteur « paliers » correspond au résultat du banc sur ses 12 événements. B/C/E et ces deux budgets restent tronqués, sans preuve d’optimum. Les p95 avec neuf et trois échantillons sont respectivement leurs maxima selon la convention du script. Les artefacts bruts de ces deux runs expirent le 11 janvier 2027; leurs synthèses sont archivées ici.
+
 ## Représentation combinatoire à tester
 
 Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.
@@ -110,7 +125,7 @@ Cloudflare Workers Free est inadapté à une recherche longue en requête synchr
 
 1. Instrumenter par phase le véritable callback d’analyse d’événements dans l’application et mesurer préparation, calcul et rendu séparément.
 2. Tester la candidate sur des snapshots autorisés déjà présents, sans nouvelle collecte; à défaut, conserver une cascade synthétique explicitement identifiée.
-3. Comparer les solutions à qualité équivalente, puis à temps identique, avec les mêmes limites et un oracle exhaustif pour les petits cas.
+3. Calibrer une limite candidate au temps V3.4 sur E; la mesure 7 000 est plus rapide mais l’égalité exacte et la consommation mémoire acceptable restent à établir. Comparer ensuite la qualité à budget de temps identique et garder l’oracle exhaustif pour les petits cas.
 4. Prototyper Rust natif puis WASM uniquement si un noyau identifié reste dominant; compter conversion, initialisation, taille et transfert.
 5. Mesurer Web Worker pour fluidité/annulation, séparément de l’accélération réelle; qualifier ensuite mobile réel.
 6. Poursuivre les essais isolés de pré-calcul universel et de réutilisation de résultats par palier, sans données personnelles vers un tiers.
