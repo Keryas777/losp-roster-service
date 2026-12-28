@@ -722,7 +722,7 @@ try{
     const loadedRewardGroup=page.locator("#reward-results details").first();
     assert.equal(await loadedRewardGroup.getAttribute("open"),null,"loaded resource groups are collapsed by default");
     await loadedRewardGroup.locator(":scope > summary").click();
-    await page.locator("#reward-results .planner-result-row").first().waitFor();
+    await page.locator("#reward-results .reward-source").first().waitFor();
     await page.getByRole("tab",{name:"Événements"}).click();
     await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();
