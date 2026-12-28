@@ -81,7 +81,7 @@ function makeWideScenario(name, config) {
     stock,
     initialState: { roster: roster(config.roster) },
     discoverOptions: state => options.filter(option => !state.selectedUpgrades.has(option.id)),
-    oracleOptions: options
+    oracleOptions: config.oracle === true ? options : null
   };
 }
 
@@ -129,7 +129,7 @@ function makeCascadeScenario(length) {
 const scenarios = [
   makeWideScenario("A", {
     label: "Un événement, cinq améliorations, pas de récompense en cascade",
-    events: 1, options: 5, roster: 5, resources: 2, tiers: 4, stockPerResource: 8
+    events: 1, options: 5, roster: 5, resources: 2, tiers: 4, stockPerResource: 8, oracle: true
   }),
   makeWideScenario("B", {
     label: "Quatre événements simultanés, actions mutualisées, réinvestissements limités",
@@ -242,7 +242,7 @@ function runOne(scenario) {
 
 const report = {
   schemaVersion: 1,
-  label: "synthetic-only V3.4 JavaScript dynamic-search baseline",
+  label: "synthetic-only JavaScript dynamic-search run",
   sourceCommit: process.env.GITHUB_SHA || "local-unpinned",
   runtime: {
     node: process.version,

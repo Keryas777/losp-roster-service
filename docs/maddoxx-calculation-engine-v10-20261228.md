@@ -54,6 +54,9 @@ Le p95 est calculé sur seulement trois échantillons chauds et correspond ici �
 
 Ces premières mesures confirment un contraste entre les scénarios : les cascades profondes mais peu ramifiées sont très rapides, tandis que le scénario C atteint la limite de transitions en environ 3,5 s sur le runner. Elles ne démontrent ni le temps sur mobile ni la qualité exhaustive des scénarios B/C. Les profils internes plus fins et les temps de préparation/rendu restent à ajouter.
 
+Correction de protocole : dans la première version du banc, une recherche exhaustive de référence s’exécutait après le chronométrage dynamique pour B, C et E. Elle n’était pas incluse dans les millisecondes publiées, mais elle pouvait retarder ou empêcher l’artefact. Le banc conserve désormais l’oracle exhaustif uniquement pour A, où l’espace est petit. L’interruption du job E de référence ne permet donc pas de séparer le temps du moteur dynamique de celui de l’ancien oracle et ne fournit toujours aucun temps E exploitable.
+
+
 ## Représentation combinatoire à tester
 
 Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.
