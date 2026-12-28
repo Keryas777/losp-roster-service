@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+import { optimizeStrategicPlan, optimizeDynamicStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
 import { projectedTierRewardSources } from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
@@ -290,4 +290,121 @@ test("free-action tier previews show only newly crossed reward thresholds",()=>{
   assert.deepEqual(freeMaximum.map(source=>source.tier),[31,32]);
   assert.equal(freeMaximum.some(source=>source.tier===33),false);
   assert.deepEqual(projectedTierRewardSources(rows,before,{emerald:343_000}),[]);
+});
+
+
+test("dynamic planning discovers a second upgrade only after claiming the first tier reward",()=>{
+  const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("cascade",[
+    {tier:1,goal:1,rewards:[{id:"G21",quantity:1}]},
+    {tier:2,goal:2,rewards:[{id:"G21",quantity:1}]}
+  ]),claimableTiersKnown:true}],targets:{cascade:2},stock:{G21:0},initialState:{roster},maxDepth:12,
+  discoverOptions:state=>{
+    const options=[];
+    if(!state.uses.has("start"))options.push({id:"start",kind:"action",label:"Action gratuite",maxUses:1,
+      gainRows:[{eventId:"cascade",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}});
+    const character=state.roster.find(row=>row.gearTier===20);
+    if(character&&(state.receipts.G21||0)-(state.spent.G21||0)>0)options.push({id:"g21:"+character.id,kind:"upgrade",
+      label:"Passer "+character.id+" au G21",maxUses:1,gains:{cascade:1},costs:[{resource:"G21",quantity:1}],
+      presentation:{kind:"gearTier",character:{id:character.id},from:20,to:21}});
+    return options;
+  }});
+  const strategy=result.strategies.find(row=>row.steps.filter(step=>step.kind==="upgrade").length===2);
+  assert.ok(strategy);
+  assert.deepEqual(strategy.steps.map(step=>step.kind),["action","claim","upgrade","claim","upgrade"]);
+  assert.equal(strategy.steps[0].label,"Action gratuite");
+  assert.equal(result.newUpgradesDiscovered>=2,true);
+  assert.equal(strategy.remainingInventory.G21,0);
+});
+
+test("a tier already claimable in the real snapshot is simulated as an explicit first step",()=>{
+  const roster=[{id:"one",gearTier:20}];
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("already-claimable",
+    [{tier:1,goal:1,rewards:[{id:"G21",quantity:1}]},{tier:2,goal:2,rewards:[]}]),currentPoints:1,claimableTiers:[1],claimableTiersKnown:true}],
+    targets:{"already-claimable":2},stock:{G21:0},initialState:{roster},maxDepth:6,
+    discoverOptions:state=>(state.receipts.G21||0)-(state.spent.G21||0)>0&&state.roster[0].gearTier===20?
+      [{id:"g21:one",kind:"upgrade",maxUses:1,costs:[{resource:"G21",quantity:1}],gains:{"already-claimable":1},
+        presentation:{kind:"gearTier",character:{id:"one"},from:20,to:21}}]:[]});
+  const strategy=result.strategies.find(row=>row.steps.some(step=>step.kind==="upgrade"));
+  assert.ok(strategy);
+  assert.deepEqual(strategy.steps.map(step=>step.kind),["claim","upgrade"]);
+  assert.deepEqual(strategy.steps[0].rewards,[{resource:"G21",quantity:1}]);
+  assert.equal(strategy.remainingInventory.G21,0);
+});
+
+test("alternate cost routes cannot apply one upgrade twice",()=>{
+  const roster=[{id:"one",gearTier:20}];
+  const result=optimizeDynamicStrategicPlan({now,events:[event("routes")],targets:{routes:1},stock:{MAT:2},
+    initialState:{roster},discoverOptions:()=>[
+      {id:"route-a",kind:"upgrade",maxUses:1,conflictKey:"one|gearTier||20",gains:{routes:1},
+        costs:[{resource:"MAT",quantity:1}],presentation:{kind:"gearTier",character:{id:"one"},from:20,to:21}},
+      {id:"route-b",kind:"upgrade",maxUses:1,conflictKey:"one|gearTier||20",gains:{routes:1},
+        costs:[{resource:"MAT",quantity:1}],presentation:{kind:"gearTier",character:{id:"one"},from:20,to:21}}
+    ]});
+  assert.ok(result.strategies.every(strategy=>strategy.steps.filter(step=>step.kind==="upgrade").length<=1));
+});
+
+test("future daily logins cannot fund a reward before its event deadline",()=>{
+  const result=optimizeDynamicStrategicPlan({now,events:[event("deadline",
+    [{tier:1,goal:1,rewards:[{id:"G21",quantity:1}]}])],targets:{deadline:1},stock:{G21:0},
+    discoverOptions:()=>[{id:"login",kind:"action",maxUses:1,timePerUseSeconds:86400,endTime:now+3600,
+      gainRows:[{eventId:"deadline",pointsPerUse:1,capPoints:1}]}]});
+  assert.equal(result.strategies.length,0);
+});
+
+test("unknown claim behavior never finances an upgrade",()=>{
+  const result=optimizeDynamicStrategicPlan({now,events:[event("uncertain",[{tier:1,goal:1,rewards:[{id:"G21",quantity:1}]}])],
+    targets:{uncertain:1},stock:{G21:0},initialState:{roster:[{id:"one",gearTier:20}]},
+    discoverOptions:state=>!state.uses.has("start")?[{id:"start",kind:"action",maxUses:1,
+      gainRows:[{eventId:"uncertain",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}}]:[]});
+  assert.equal(result.strategies.some(strategy=>strategy.steps.some(step=>step.kind==="upgrade")),false);
+  assert.ok(result.strategies[0].unknownRewards.some(row=>row.reason==="claim-mode-unknown"));
+});
+
+test("bounded dynamic discovery can execute a ten-upgrade reward cascade",()=>{
+  const roster=Array.from({length:11},(_,index)=>({id:"character-"+String(index+1).padStart(2,"0"),gearTier:20}));
+  const tiers=Array.from({length:10},(_,index)=>({tier:index+1,goal:index+1,rewards:[{id:"G21",quantity:1}]}));
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("long-cascade",tiers),claimableTiersKnown:true}],
+    targets:{"long-cascade":10},stock:{G21:0},initialState:{roster},maxDepth:32,maxNodes:5000,maxStates:64,
+    discoverOptions:state=>{
+      const options=[];
+      if(!state.uses.has("open"))options.push({id:"open",kind:"action",label:"Action initiale",maxUses:1,
+        gainRows:[{eventId:"long-cascade",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}});
+      const character=state.roster.filter(row=>row.gearTier===20).sort((a,b)=>a.id.localeCompare(b.id))[0];
+      if(character&&(state.receipts.G21||0)-(state.spent.G21||0)>0)options.push({id:"g21:"+character.id,kind:"upgrade",
+        label:"Améliorer "+character.id,maxUses:1,gains:{"long-cascade":1},costs:[{resource:"G21",quantity:1}],
+        presentation:{kind:"gearTier",character:{id:character.id},from:20,to:21}});
+      return options;
+    }});
+  const strategy=result.strategies.find(row=>row.steps.filter(step=>step.kind==="upgrade").length>=10);
+  assert.ok(strategy);
+  assert.equal(strategy.steps.filter(step=>step.kind==="upgrade").length,10);
+  assert.ok(result.newUpgradesDiscovered>=10);
+  assert.equal(strategy.events.find(row=>row.id==="long-cascade").reachedTier,10);
+  assert.equal(strategy.remainingInventory.G21,0);
+});
+
+
+test("dynamic re-investment crosses event boundaries and returns to the first event",()=>{
+  const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
+  const events=[
+    {...event("first",[{tier:1,goal:1,rewards:[{id:"G21",quantity:1}]},{tier:2,goal:2,rewards:[{id:"G21",quantity:1}]}]),claimableTiersKnown:true},
+    event("second",[{tier:1,goal:1,claimMode:"automatic",rewards:[{id:"G21",quantity:1}]}])
+  ];
+  const result=optimizeDynamicStrategicPlan({now,events,targets:{first:2,second:1},stock:{G21:0},initialState:{roster},
+    discoverOptions:state=>{
+      const options=[];
+      if(!state.uses.has("start"))options.push({id:"start",kind:"action",maxUses:1,
+        gainRows:[{eventId:"first",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}});
+      const candidate=state.roster.find(row=>row.gearTier===20);
+      if(candidate&&(state.receipts.G21||0)-(state.spent.G21||0)>0)options.push({id:"upgrade:"+candidate.id,kind:"upgrade",
+        maxUses:1,gains:{[candidate.id==="one"?"second":"first"]:1},costs:[{resource:"G21",quantity:1}],
+        presentation:{kind:"gearTier",character:{id:candidate.id},from:20,to:21}});
+      return options;
+    },maxDepth:12});
+  const strategy=result.strategies.find(row=>row.steps.some(step=>step.id==="upgrade:one")&&row.steps.some(step=>step.id==="upgrade:two"));
+  assert.ok(strategy);
+  assert.deepEqual(strategy.events.filter(row=>row.pointsGained>0).map(row=>row.id).sort(),["first","second"]);
+  assert.ok(strategy.steps.findIndex(step=>step.id==="upgrade:one")<strategy.steps.findIndex(step=>step.id==="upgrade:two"));
+  assert.ok(strategy.steps.some(step=>step.kind==="claim"));
 });

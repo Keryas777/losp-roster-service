@@ -31,7 +31,7 @@ const number=new Intl.NumberFormat("fr-FR");
 const date=new Intl.DateTimeFormat("fr-FR",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 const syncDate=new Intl.DateTimeFormat("fr-FR",{dateStyle:"medium",timeStyle:"short"});
 const trainingRouteCache=new WeakMap();
-const state={personalGeneration:0,detailRefreshEpoch:0,eventsEnRetrievedAt:null,eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:72,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"todo",personal:{targets:{},upgrades:{}},personalOptions:new Map(),loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
+const state={personalGeneration:0,detailRefreshEpoch:0,eventsEnRetrievedAt:null,eventsEn:[],eventsFr:[],calendarEvents:[],eligibleEventIds:null,calendarError:null,roster:null,rosterRetrievedAt:null,rosterResolved:false,rosterStale:false,rosterAgeMs:null,overviewRequestId:0,characters:[],resourceCatalog:[],storageNamespace:null,inventory:null,inventoryReason:null,inventoryTypes:{},recommendationPriority:"points",strategyTargets:{},soloTargets:{},strategyBudgets:{},strategyBudgetDrafts:{},strategyBudgetResource:"SC",strategyDiscoveryLimit:192,traitCatalog:[],itemReferences:new Map(),itemReferenceRequests:new Set(),strategyCriterion:"strategic",strategyPriorityEventId:null,strategyCostRequestKey:null,strategyCandidateScope:null,strategyCandidateTargetKeys:[],eventFilter:"current",skipped:new Set(),stock:{},history:[],details:new Map(),rewardDetails:new Map(),personalRequests:new Map(),upgradeCosts:new Map(),upgradeCostRequests:new Map(),upgradeCostFailures:new Map(),manualStock:new Map(),detailRequestIds:(()=>{try{const ids=JSON.parse(sessionStorage.getItem(DETAIL_BUDGET_KEY)||"[]");return new Set(Array.isArray(ids)?ids.filter(id=>typeof id==="string"):[]);}catch{return new Set();}})(),selectedId:null,analysis:null,observations:[],drafts:{},tab:"todo",personal:{targets:{},upgrades:{}},personalOptions:new Map(),loadingStock:false,refreshing:false,detailLoading:false,listScrollY:0,detailLimitReached:false,initialEventId:(()=>{const id=new URLSearchParams(location.search).get("eventId");return id&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id)?id:null;})()};
 state.teamAliases=[];state.balances={};state.balanceStatus="idle";
 let manualInventoryRevision=0,manualInventoryCache={source:null,revision:-1,value:null};
 
@@ -149,16 +149,16 @@ function upgradeCostKey(target){
   return [target?.id,target?.kind||"gearTier",target?.classId||"",target?.ability||"",
     target?.from,target?.to,Array.isArray(target?.gearSlots)?target.gearSlots.map(value=>value?"1":"0").join(""):""].join("|");
 }
-function activeIsoClass(characterId){
-  const entry=state.roster?.find(item=>String(item?.id)===String(characterId));
+function activeIsoClass(characterId,roster=state.roster){
+  const entry=roster?.find(item=>String(item?.id)===String(characterId));
   const value=entry?.iso8?.active;
   return ["striker","fortifier","healer","skirmisher","raider"].includes(value)?value:null;
 }
-function upgradeCostTarget(lever){
+function upgradeCostTarget(lever,roster=state.roster){
   const id=lever?.character?.id,from=lever?.from,to=lever?.to;
   if(typeof id!=="string"||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from)return null;
   if(lever.kind==="gearTier"){
-    const entry=state.roster?.find(item=>String(item?.id)===String(id));
+    const entry=roster?.find(item=>String(item?.id)===String(id));
     const gearSlots=Array.isArray(entry?.gearSlots)&&entry.gearSlots.length===6&&
       entry.gearSlots.every(value=>typeof value==="boolean")?entry.gearSlots:undefined;
     const characterLevel=Number.isSafeInteger(entry?.level)?entry.level:undefined;
@@ -169,12 +169,12 @@ function upgradeCostTarget(lever){
   if(lever.kind==="yellowStars"&&from>=1)return {kind:"yellowStars",id,from,to};
   if(lever.kind==="ability"&&["basic","special","ultimate","passive"].includes(lever.ability)){
     if(from<1)return null;
-    const entry=state.roster?.find(item=>String(item?.id)===id);
+    const entry=roster?.find(item=>String(item?.id)===id);
     const characterLevel=Number.isSafeInteger(entry?.level)?entry.level:undefined;
     return {kind:"ability",id,ability:lever.ability,from,to,...(characterLevel===undefined?{}:{characterLevel})};
   }
   if(lever.kind==="iso"){
-    const classId=activeIsoClass(id);
+    const classId=activeIsoClass(id,roster);
     return classId?{kind:"iso",id,classId,from,to}:null;
   }
   return null;
@@ -1161,8 +1161,8 @@ function appendCommandCombatPlan(parent,plan){
     parent.append(unknown);
   }
 }
-function commandPlanningData(wrapper){
-  const en=getEvent(wrapper?.id,"en")||wrapper,feeders=commandCenterFeeders(en,plannerFeederEvents("en"),Date.now()/1000);
+function commandPlanningData(wrapper,{roster=state.roster,stock=effectiveStock(),now=Math.floor(Date.now()/1000),simulatedPoints={}}={}){
+  const en=getEvent(wrapper?.id,"en")||wrapper,feeders=commandCenterFeeders(en,plannerFeederEvents("en"),now);
   const tiersById={},series=[];
   for(const item of [en,...feeders]){
     const id=String(item.id),pair=state.details.get(id),detail=pair?.fr||getEvent(id,"fr")||item;
@@ -1176,10 +1176,12 @@ function commandPlanningData(wrapper){
     const eventEn=withPersonalScoring(pair?.en||listed,
       newerList?[listed,pair?.progressSource]:[pair?.progressSource,listed],{preferSources:newerList});
     const analysis=analyzeMilestoneEvent({eventEn,eventFr:pair?.fr||getEvent(id,"fr"),
-      roster:state.roster||[],rosterKnown:Array.isArray(state.roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,resourceCatalog:state.resourceCatalog,stock:effectiveStock()});
+      roster:roster||[],rosterKnown:Array.isArray(roster),characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,resourceCatalog:state.resourceCatalog,stock});
     series.push({feeder:eventEn,analysis});
   }
-  const analysis=buildCommandPlanningAnalysis({wrapper:en,series,tiersById,occurrences:state.eventsEn});
+  const analysis=buildCommandPlanningAnalysis({wrapper:en,series,tiersById,occurrences:state.eventsEn,now});
+  const added=simulatedPoints?.[String(en.id)]||0;
+  if(Number.isSafeInteger(analysis.event.points)&&Number.isSafeInteger(added))analysis.event.points+=added;
   analysis.event.name=displayName(getEvent(en.id,"fr")||en);
   return {analysis,series,tiersById};
 }
@@ -2066,8 +2068,13 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
             (stock?` · ${fmt(stock.quantity)} disponibles`:" · stock à vérifier")));
         }
       });
+    }else if(choice.kind==="claim"&&p?.claim){
+      copy.append(el("strong","","Récupérer les récompenses · palier "+fmt(p.tier)));
+      if(p.rewards?.length)copy.append(el("span","row-detail",p.rewards.map(reward=>
+        fmt(reward.quantity)+" · "+rewardNameFr({id:reward.resource,quantity:reward.quantity})).join(" · ")));
     }else if(choice.kind==="action"&&p){
-      addSafeImage(row,p.characters?.[0]?.portrait,"planner-mini-portrait");
+      addSafeImage(row,p.characters?.[0]?.portrait,"planner-mini-portrait"); 
+      if(p.login)copy.append(el("span","row-detail","Une connexion après chaque réinitialisation quotidienne · gains futurs conditionnels."));
       const count=fmt(choice.uses);
       copy.append(el("strong","",compactActionLabel(p)),el("span","row-detail",p.login?
         `${count} connexion${choice.uses===1?"":"s"} estimée${choice.uses===1?"":"s"}`:
@@ -2174,7 +2181,9 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     state.strategyCandidateScope=scope;state.strategyCandidateTargetKeys=selection.keys;state.strategyCandidateTotal=selection.total;
   }
   const keys=new Set(state.strategyCandidateTargetKeys);
-  const discovery=[...levers.filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));}),...prerequisites];
+  // Preload the existing archived cost data for every current roster lever once.
+  // The bounded search must be able to discover a later lever after a simulated reward.
+  const discovery=[...levers,...prerequisites];
   const missing=upgradeCostTargets(discovery).filter(target=>{
     const key=upgradeCostKey(target),failure=state.upgradeCostFailures.get(key);
     return !state.upgradeCosts.has(key)&&(!failure||failure.retryAt<=Date.now());
@@ -2201,8 +2210,40 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
   const analyses=selectedRows.map(row=>({...row.analysis,event:{...row.analysis.event,name:row.name},strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
     .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
   const resourceFor=key=>{const resource=RESOURCES[key],item=inventoryCatalogItem(key);return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:item?.id?{itemId:item.id,label:item.names?.fr||key}:null;};
+  const dynamicDiscover=simulated=>{
+    const dynamicStockFor=(resource,kind)=>{
+      const base=stockFor(resource,kind),rewarded=Number.isSafeInteger(simulated.receipts?.[resource])?simulated.receipts[resource]:0;
+      if(base&&Number.isSafeInteger(base.quantity))return {...base,quantity:base.quantity+rewarded};
+      return rewarded>0?{quantity:rewarded,source:"récompense simulée"}:base;
+    };
+    const simulatedAnalyses=selectedRows.map(source=>{
+      const eventId=String(source.analysis.event.id);
+      if(source.command){
+        const wrapper=getEvent(eventId,"en")||source.analysis.event;
+        const planned=commandPlanningData(wrapper,{roster:simulated.roster,stock:dynamicStockFor,now,simulatedPoints:simulated.points});
+        return planned.analysis?.supported?{...planned.analysis,event:{...planned.analysis.event,name:source.name}}:null;
+      }
+      const pair=state.details.get(eventId)||{},eventEn=pair.en||getEvent(eventId,"en"),
+        eventFr=pair.fr||getEvent(eventId,"fr")||localizedCalendarEvent(eventId,"fr");
+      if(!eventEn?.milestone)return null;
+      const nextAnalysis=analyzeMilestoneEvent({eventEn,eventFr,roster:simulated.roster,rosterKnown:Array.isArray(simulated.roster),
+        characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,now,stock:dynamicStockFor});
+      return nextAnalysis.supported?{...nextAnalysis,event:{...nextAnalysis.event,
+        points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}}:null;
+    }).filter(Boolean);
+    const discovered=buildStrategicOptimization({analyses:simulatedAnalyses,targets,now,
+      getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
+      stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
+      criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
+    return (discovered.options||[]).map(option=>{
+      if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
+        option.transitionKey="action:"+option.presentation.sourceKeys.join("&");
+      return option;
+    });
+  };
   const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
-    criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy});
+    criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,
+    dynamicRoster:state.roster,dynamicDiscover,dynamicLimits:{maxStates:24,maxNodes:1200,maxDepth:32,maxAlternatives:5}});
   const optionMap=new Map();
   for(const option of [...(result.options||[]),...(result.conditionalOptions||[]),...(result.partialCostOptions||[])])
     if(option.kind==="upgrade"){
