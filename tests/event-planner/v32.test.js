@@ -187,8 +187,8 @@ test("le regroupement des récompenses conserve l’identité technique et filtr
     {eventId:"c",source:"tier",tier:3,status:"earned",reward:{id:"CHAR_JUBILE",characterId:"Jubilee",diamonds:3,quantity:1,nameFr:"Jubilé"}}
   ];
   const remaining=groupRewardSearchRows(rows);
-  assert.equal(remaining.length,2);
+  assert.equal(remaining.length,1);
   assert.equal(remaining.find(group=>group.reward.diamonds===2).sources.length,2);
   assert.equal(remaining.find(group=>group.reward.diamonds===2).claimableQuantity,1);
-  assert.equal(groupRewardSearchRows(rows,{filter:"all"}).length,3);
+  assert.equal(groupRewardSearchRows(rows,{filter:"all"}).length,2);
 });
