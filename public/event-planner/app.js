@@ -1,4 +1,4 @@
-import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRewardSources,investmentSequence,objectiveRewardRows} from "./lib/objective-ledger.js";
+import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -840,7 +840,9 @@ function returnToList(){
 }
 function addActionRow(list,action,{portrait=true}={}){
   const row=el("li","action-row"),name=objectiveLabelFr(action);
-  if(portrait)addSafeImage(row,action.character?.portrait,"character-portrait");
+  const portraitSlot=el("span","action-row__portrait-slot");
+  if(portrait)addSafeImage(portraitSlot,action.character?.portrait,"character-portrait",action.character?.name||"");
+  row.append(portraitSlot);
   const copy=el("div","action-row__copy");copy.append(el("strong","",name),el("span","status status--"+action.status,statusTag(action.status)));
   const details=[];
   if(action.premium)details.push("Objectif associé au Passe Premium · indication fournie par le jeu");
@@ -2454,12 +2456,14 @@ function renderTodo(){
   const tierRows=rows.filter(row=>row.analysis?.event&&Number.isSafeInteger(row.analysis.event.points));
   const currentScores=Object.fromEntries(tierRows.map(row=>[String(row.analysis.event.id),row.analysis.event.points]));
   const projectedScores=personalProjection(tierRows,{});
-  const tierSources=projectedTierRewardSources(tierRows,currentScores,projectedScores);
+  const crossedTiers=projectedTierRows(tierRows,currentScores,projectedScores);
   const tierGroups=new Map();
-  for(const source of tierSources){
+  for(const source of crossedTiers){
     const key=String(source.eventId)+":"+String(source.tier);
-    if(!tierGroups.has(key))tierGroups.set(key,{...source,rewards:[]});
-    tierGroups.get(key).rewards.push(source.reward);
+    if(!tierGroups.has(key))tierGroups.set(key,{...source,rewards:[],rewardDataKnown:false});
+    const group=tierGroups.get(key);
+    group.rewards.push(...source.rewards);
+    group.rewardDataKnown=group.rewardDataKnown||source.rewardDataKnown;
   }
   if(tierGroups.size)compactDetails(root,`Paliers accessibles avec ces actions · ${tierGroups.size}`,body=>{
     body.append(el("p","row-detail","Projection conditionnelle : termine les actions affichées, puis réclame chaque palier dans le jeu."));
@@ -2470,6 +2474,9 @@ function renderTodo(){
       const chips=el("div","cc-plan-rewards");
       for(const reward of mergeRewardItems(source.rewards))chips.append(renderCommandCenterReward(reward));
       if(chips.childElementCount)copy.append(chips);
+      else copy.append(el("span","row-detail",source.rewardDataKnown
+        ?"Aucune récompense déclarée pour ce palier dans les données reçues."
+        :"Détails des récompenses indisponibles pour ce palier."));
       const link=el("button","personal-event-link",source.eventName);
       link.type="button";link.dataset.openPersonalEvent=source.eventId;copy.append(link);
       row.append(copy);body.append(row);
