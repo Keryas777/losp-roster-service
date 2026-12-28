@@ -61,15 +61,15 @@ Correction de protocole : dans la première version du banc, une recherche exhau
 
 Run GitHub Actions [52383768240](https://github.com/Keryas777/losp-roster-service/actions/runs/52383768240), exécuté le 28 décembre 2026 avec Node 22 sur des runners GitHub. Les deux variantes utilisent le même script, les mêmes jeux synthétiques, les mêmes paramètres et trois répétitions chaudes après un échauffement. La référence restaure le fichier d’optimiseur du commit V3.4 `251c6e1dff15b03a9589f6d97adc32d10f7b40fe`; le candidat est au commit `0cecc4a350f2cb772443ea942b3a04eaf3f34565`.
 
-| Scénario | V3.4 médiane (ms) | Candidat médiane (ms) | Facteur | P95 V3.4 / candidat (ms) | Transitions | États | Profondeur | Paliers | Recherche |
+| Scénario | Première invocation V3.4 / candidat (ms) | Médiane chaude V3.4 / candidat (ms) | Facteur chaud | P95 observé V3.4 / candidat (ms) | Transitions | États | Profondeur | Paliers | Recherche |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| A | 5,349 | 1,946 | 2,75× | 12,333 / 2,768 | 80 | 32 | 6 | 4 | Complète, oracle identique |
-| B | 185,412 | 43,566 | 4,26× | 189,242 / 61,648 | 656 | 657 | 32 | 40 | Tronquée, mêmes limites et résultat |
-| C | 3 610,019 | 567,196 | 6,36× | 3 627,426 / 575,054 | 1 200 | 1 201 | 7 | 21 | Tronquée à 1 200 transitions |
-| D | 1,367 | 2,036 | 0,67× | 1,609 / 2,882 | 25 | 26 | 26 | 13 | Complète, 13 améliorations et 12 réclamations |
-| E | 23 424,938 | 2 470,384 | 9,48× | 24 020,591 / 2 526,038 | 1 200 | 1 201 | 2 | 6 | Tronquée à 1 200 transitions |
+| A | 153,762 / 19,860 | 5,349 / 1,946 | 2,75× | 12,333 / 2,768 | 80 | 32 | 6 | 4 | Complète, oracle identique |
+| B | 243,515 / 74,952 | 185,412 / 43,566 | 4,26× | 189,242 / 61,648 | 656 | 657 | 32 | 40 | Tronquée, mêmes limites et résultat |
+| C | 3 676,671 / 823,254 | 3 610,019 / 567,196 | 6,36× | 3 627,426 / 575,054 | 1 200 | 1 201 | 7 | 21 | Tronquée à 1 200 transitions |
+| D | 14,376 / 22,099 | 1,367 / 2,036 | 0,67× | 1,609 / 2,882 | 25 | 26 | 26 | 13 | Complète, 13 améliorations et 12 réclamations |
+| E | 24 042,048 / 2 553,218 | 23 424,938 / 2 470,384 | 9,48× | 24 020,591 / 2 526,038 | 1 200 | 1 201 | 2 | 6 | Tronquée à 1 200 transitions |
 
-Le facteur est le quotient des médianes chaudes V3.4/candidat. Le p95 repose sur trois valeurs et correspond à l’observation maximale, pas à une estimation statistique robuste. Les temps sont ceux de la recherche synchrone seule dans Node; ils excluent le chargement de la web-app, l’analyse complète des événements par le callback réel, le rendu DOM et le réseau. Ce ne sont pas des mesures iPhone.
+Le facteur est le quotient des médianes chaudes V3.4/candidat. La première invocation est le premier appel de l’optimiseur dans un processus Node vierge, après chargement du module; le coût de lancement du processus est disponible séparément dans le JSON brut. Le p95 repose sur trois valeurs et correspond à l’observation maximale, pas à une estimation statistique robuste. Les temps sont ceux de la recherche synchrone seule dans Node; ils excluent le chargement de la web-app, l’analyse complète des événements par le callback réel, le rendu DOM et le réseau. Le premier résultat exploitable arrive donc au terme de cette recherche synchrone; aucun résultat progressif n’est encore produit. Ce ne sont pas des mesures iPhone.
 
 Le candidat préserve ici le nombre de transitions, d’états, la profondeur et les paliers obtenus; il ne réduit pas les limites ni la recherche. Il accélère davantage les scénarios larges (C/E). La cascade D, petite et profonde, ralentit de 0,67 ms; ce surcoût absolu inférieur à une milliseconde signale que le cache n’aide pas chaque forme de recherche. L’E passe de 23,42 s à 2,47 s, soit 9,48× dans ce scénario synthétique, proche de l’objectif d’un ordre de grandeur mais encore en dessous. Aucun facteur n’est extrapolé à un roster réel ou à un téléphone.
 
