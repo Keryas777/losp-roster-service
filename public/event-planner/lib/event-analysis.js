@@ -104,12 +104,15 @@ function unmetRequirement(rosterEntry, requirements) {
 }
 
 function tierRewards(tier) {
-    const items = tier?.rewards?.allOf || tier?.rewards?.anyOf || [];
+    const allOf=tier?.rewards?.allOf,anyOf=tier?.rewards?.anyOf;
+    const items=Array.isArray(allOf)&&allOf.length?allOf:
+        Array.isArray(anyOf)?anyOf:Array.isArray(allOf)?allOf:[];
+    const choice=items===anyOf&&Array.isArray(anyOf);
     return items.map((reward) => {
         const item = reward.item || reward;
         return { id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
             quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium),
-            choice:!Array.isArray(tier?.rewards?.allOf)&&Array.isArray(tier?.rewards?.anyOf) };
+            choice };
     });
 }
 
