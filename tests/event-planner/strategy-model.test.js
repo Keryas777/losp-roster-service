@@ -181,3 +181,24 @@ test("an unscoped character fight never inherits Battleworld rewards, while Batt
   assert.deepEqual(tornadoAction.gainRows.map(row=>row.eventId),["tornado"]);
   assert.deepEqual(battleworldAction.gainRows.map(row=>row.eventId),["battleworld-one","battleworld-two"]);
 });
+
+
+test("model adapter invokes state-aware discovery after simulated tier claims",()=>{
+  const analysis=event("dynamic",{points:0});
+  analysis.event.claimableTiersKnown=true;
+  analysis.tiers=[{tier:1,goal:1,rewards:[{id:"G21",quantity:1}]}];
+  const roster=[{id:"A",gearTier:20}];
+  const result=buildStrategicOptimization({analyses:[analysis],targets:{dynamic:1},now,
+    stockFor:()=>null,resourceFor:()=>null,dynamicRoster:roster,dynamicLimits:{maxDepth:8},
+    dynamicDiscover:state=>{
+      if(!state.uses.has("start"))return [{id:"start",kind:"action",maxUses:1,gainRows:[
+        {eventId:"dynamic",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}}];
+      if((state.receipts.G21||0)-(state.spent.G21||0)>0&&state.roster[0].gearTier===20)
+        return [{id:"g21:A",kind:"upgrade",maxUses:1,gains:{dynamic:1},costs:[{resource:"G21",quantity:1}],
+          presentation:{kind:"gearTier",character:{id:"A"},from:20,to:21}}];
+      return [];
+    }});
+  assert.equal(result.searchMode,"dynamic-bounded");
+  assert.ok(result.strategies.some(strategy=>strategy.steps.some(step=>step.kind==="claim")&&
+    strategy.steps.some(step=>step.kind==="upgrade")));
+});
