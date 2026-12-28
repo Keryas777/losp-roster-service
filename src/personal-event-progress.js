@@ -102,8 +102,9 @@ async function fetchEvents(token,fetchImpl=fetch,eventId=null){
   const events=[],calls=[];
   let expected=null,asOf=null;
   for(let page=1;page<=(eventId?1:MAX_PAGES);page++){
-    const params=new URLSearchParams({lang:"fr",objRewards:"full"});
-    if(!eventId){params.set("page",String(page));params.set("perPage",String(PER_PAGE));params.set("eventInfo","full");}
+    const params=new URLSearchParams({lang:"fr"});
+    if(eventId)params.set("objRewards","full");
+    else{params.set("page",String(page));params.set("perPage",String(PER_PAGE));params.set("eventInfo","full");}
     const endpoint=eventId?"/player/v1/events/"+encodeURIComponent(eventId)+"?"+params.toString():
       "/player/v1/events?"+params.toString();
     let response;
