@@ -57,6 +57,38 @@ Ces premières mesures confirment un contraste entre les scénarios : les cascad
 Correction de protocole : dans la première version du banc, une recherche exhaustive de référence s’exécutait après le chronométrage dynamique pour B, C et E. Elle n’était pas incluse dans les millisecondes publiées, mais elle pouvait retarder ou empêcher l’artefact. Le banc conserve désormais l’oracle exhaustif uniquement pour A, où l’espace est petit. L’interruption du job E de référence ne permet donc pas de séparer le temps du moteur dynamique de celui de l’ancien oracle et ne fournit toujours aucun temps E exploitable.
 
 
+## Comparatif V3.4 / JavaScript candidat — exécution appariée
+
+Run GitHub Actions [52383768240](https://github.com/Keryas777/losp-roster-service/actions/runs/52383768240), exécuté le 28 décembre 2026 avec Node 22 sur des runners GitHub. Les deux variantes utilisent le même script, les mêmes jeux synthétiques, les mêmes paramètres et trois répétitions chaudes après un échauffement. La référence restaure le fichier d’optimiseur du commit V3.4 `251c6e1dff15b03a9589f6d97adc32d10f7b40fe`; le candidat est au commit `0cecc4a350f2cb772443ea942b3a04eaf3f34565`.
+
+| Scénario | V3.4 médiane (ms) | Candidat médiane (ms) | Facteur | P95 V3.4 / candidat (ms) | Transitions | États | Profondeur | Paliers | Recherche |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| A | 5,349 | 1,946 | 2,75× | 12,333 / 2,768 | 80 | 32 | 6 | 4 | Complète, oracle identique |
+| B | 185,412 | 43,566 | 4,26× | 189,242 / 61,648 | 656 | 657 | 32 | 40 | Tronquée, mêmes limites et résultat |
+| C | 3 610,019 | 567,196 | 6,36× | 3 627,426 / 575,054 | 1 200 | 1 201 | 7 | 21 | Tronquée à 1 200 transitions |
+| D | 1,367 | 2,036 | 0,67× | 1,609 / 2,882 | 25 | 26 | 26 | 13 | Complète, 13 améliorations et 12 réclamations |
+| E | 23 424,938 | 2 470,384 | 9,48× | 24 020,591 / 2 526,038 | 1 200 | 1 201 | 2 | 6 | Tronquée à 1 200 transitions |
+
+Le facteur est le quotient des médianes chaudes V3.4/candidat. Le p95 repose sur trois valeurs et correspond à l’observation maximale, pas à une estimation statistique robuste. Les temps sont ceux de la recherche synchrone seule dans Node; ils excluent le chargement de la web-app, l’analyse complète des événements par le callback réel, le rendu DOM et le réseau. Ce ne sont pas des mesures iPhone.
+
+Le candidat préserve ici le nombre de transitions, d’états, la profondeur et les paliers obtenus; il ne réduit pas les limites ni la recherche. Il accélère davantage les scénarios larges (C/E). La cascade D, petite et profonde, ralentit de 0,67 ms; ce surcoût absolu inférieur à une milliseconde signale que le cache n’aide pas chaque forme de recherche. L’E passe de 23,42 s à 2,47 s, soit 9,48× dans ce scénario synthétique, proche de l’objectif d’un ordre de grandeur mais encore en dessous. Aucun facteur n’est extrapolé à un roster réel ou à un téléphone.
+
+Les artefacts JSON bruts du run sont attachés à la page Actions ci-dessus et expirent le 11 janvier 2027. Les scripts restent dans la PR; les valeurs du tableau constituent l’archive durable de synthèse. Le banc mesure déjà des deltas d’heap et de RSS par invocation dans le JSON, mais cette synthèse n’en extrait pas encore les nombres. Le pic mémoire et la consommation sur Safari iOS restent à qualifier.
+
+## Prototype CP-SAT — résultats et limite de modélisation
+
+Dans le même run, le prototype time-expanded OR-Tools CP-SAT tourne avec quatre workers et une limite de dix secondes par résolution. Les durées ci-dessous incluent la construction du modèle et la résolution, mais pas le démarrage du processus Python.
+
+| Scénario | Médiane CP-SAT (ms) | P95 observé (ms) | Résultat et qualité |
+|---|---:|---:|---|
+| A | 25,504 | 25,683 | `OPTIMAL`, 4 paliers; concorde avec l’oracle |
+| B | 10 110,306 | 10 112,673 | `FEASIBLE`, 40 paliers, sans preuve d’optimalité |
+| D | 284,429 | 289,032 | `OPTIMAL`, 13 améliorations, 12 réclamations et 25 étapes; cascade attendue concordante |
+
+Sur A et D, de qualité identique, le CP-SAT est respectivement environ 13× et 140× plus lent que le candidat JavaScript. Sur B, il trouve 40 paliers, mais atteint la limite de résolution en `FEASIBLE`; le JavaScript candidat a aussi 40 paliers en environ 44 ms, avec sa propre limite d’exploration. Le prototype représente des actions et claims connus à l’avance sur 32 créneaux, des soldes cumulés et des récompenses conditionnelles; il ne recalcule pas l’analyse de roster réelle ni les coefficients stratégiques Maddoxx. Cette formulation n’est pas retenue comme remplacement. La modélisation pourrait encore servir d’oracle pour de petits sous-problèmes, mais le coût actuel ne justifie pas une dépendance de production.
+
+La comparaison CP-SAT à 1 contre 4 workers n’a pas encore été faite; les chiffres ci-dessus décrivent seulement la configuration à quatre workers. Les déductions sur multicœur, Numba, Rust/WASM et GPU restent à mesurer sur un noyau identifié. Le prochain gain attendu est d’éviter de recalculer la même analyse universelle des objectifs/personnages et de réduire les coûts de découverte réellement observés dans `dynamicDiscover`, tout en gardant les nouveaux candidats accessibles après une récompense.
+
 ## Représentation combinatoire à tester
 
 Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.
