@@ -39,6 +39,21 @@ La PR #326 a un workflow isolé de benchmark. Son run de référence doit être 
 
 Le premier workflow qui exécutait A–E dans un seul processus d’Actions n’a fourni aucun artefact avant sa longue exécution. Il a été remplacé par une matrice de cinq jobs séparés pour que le cas E ne masque pas A–D. Chaque scénario garde les limites V3.4; le pilote utilise trois répétitions chaudes et un échauffement, avec médiane, p95 (estimateur à trois valeurs) et maximum, plus les échantillons bruts. Le run précédent ne constitue pas un résultat de performance.
 
+## Résultats de référence V3.4 — mesures synthétiques
+
+Le run GitHub Actions [52377643314](https://github.com/Keryas777/losp-roster-service/actions/runs/52377643314) a exécuté le banc sur un runner GitHub, avec Node 22, un échauffement et trois répétitions chaudes par scénario. Les valeurs sont des mesures du moteur seul et des données synthétiques; elles n’incluent ni chargement de l’application, ni préparation complète des événements par l’interface, ni rendu DOM, ni mesure sur iPhone.
+
+| Scénario | Première exécution (ms) | Médiane chaude (ms) | p95 observé (ms) | Transitions | États explorés | Profondeur | Paliers atteints | Conclusion |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| A | 24,865 | 5,147 | 5,679 | 80 | 32 | 6 | 4 | Oracle exhaustif concordant |
+| B | 585,061 | 274,273 | 276,485 | 656 | 657 | 32 | 40 | Recherche tronquée, profondeur maximale atteinte |
+| C | 3 448,308 | 3 491,252 | 3 495,894 | 1 200 | 1 201 | 7 | 21 | Recherche tronquée à la limite de 1 200 transitions |
+| D | 325,499 | 1,736 | 2,084 | 25 | 26 | 26 | 13 | Cascade de 13 améliorations complète |
+
+Le p95 est calculé sur seulement trois échantillons chauds et correspond ici à une valeur observée, pas à une estimation de queue robuste. Les valeurs maximales chaudes sont respectivement A 5,679 ms, B 276,485 ms, C 3 495,894 ms et D 2,084 ms. Le scénario E n’a produit aucun résultat : son job a été interrompu après environ 20 minutes, avant la création de l’artefact. Cette interruption signale un cas extrême coûteux pour le banc, pas un temps de calcul exploitable.
+
+Ces premières mesures confirment un contraste entre les scénarios : les cascades profondes mais peu ramifiées sont très rapides, tandis que le scénario C atteint la limite de transitions en environ 3,5 s sur le runner. Elles ne démontrent ni le temps sur mobile ni la qualité exhaustive des scénarios B/C. Les profils internes plus fins et les temps de préparation/rendu restent à ajouter.
+
 ## Représentation combinatoire à tester
 
 Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.

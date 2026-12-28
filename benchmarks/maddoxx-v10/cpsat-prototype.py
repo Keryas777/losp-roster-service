@@ -116,9 +116,8 @@ def build_and_solve(case):
     for key, var in claim_vars.items():
         operations_by_slot[key[2]].append(var)
 
-    used = {}
+    used = {t: model.NewBoolVar("used_" + str(t)) for t in slots}
     for t in slots:
-        used[t] = model.NewBoolVar("used_" + str(t))
         model.Add(sum(operations_by_slot[t]) == used[t])
         if t + 1 < HORIZON:
             model.Add(used[t + 1] <= used[t])

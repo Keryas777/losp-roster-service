@@ -18,8 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  synthetic-js-baseline:
-    name: V3.4 JavaScript baseline — scenario ${{ matrix.scenario }}
+  synthetic-js-candidate:
+    name: JavaScript optimizer candidate — scenario ${{ matrix.scenario }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: "22"
       - name: Run reproducible baseline
-        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/v34-js-baseline-${{ matrix.scenario }}.json
+        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/js-candidate-${{ matrix.scenario }}.json
         env:
           MADDOXX_BENCH_SCENARIOS: ${{ matrix.scenario }}
           MADDOXX_BENCH_REPEATS: "3"
@@ -40,8 +40,8 @@ jobs:
       - name: Upload raw benchmark results
         uses: actions/upload-artifact@v4
         with:
-          name: maddoxx-v10-v34-js-baseline-${{ matrix.scenario }}
-          path: artifacts/maddoxx-v10/v34-js-baseline-${{ matrix.scenario }}.json
+          name: maddoxx-v10-js-candidate-${{ matrix.scenario }}
+          path: artifacts/maddoxx-v10/js-candidate-${{ matrix.scenario }}.json
           if-no-files-found: error
           retention-days: 14
 

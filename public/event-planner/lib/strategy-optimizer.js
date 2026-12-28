@@ -619,8 +619,8 @@ export function optimizeStrategicPlan({events=[],options=[],stock={},resourceMet
 }
 
 function dynamicClone(state){
-  return {...state,roster:(state.roster||[]).map(row=>({...row,abilities:row.abilities?{...row.abilities}:row.abilities,
-    iso8:row.iso8&&typeof row.iso8==="object"?{...row.iso8}:row.iso8,gearSlots:Array.isArray(row.gearSlots)?[...row.gearSlots]:row.gearSlots})),
+  // A state never mutates its roster rows; upgrades replace only the affected row.
+  return {...state,roster:state.roster||[],
     points:{...state.points},spent:{...state.spent},receipts:{...state.receipts},receiptKeys:new Set(state.receiptKeys||[]),
     uses:new Map(state.uses||[]),selectedUpgrades:new Set(state.selectedUpgrades||[]),
     upgradeConflicts:new Set(state.upgradeConflicts||[]),strategicChars:new Map(state.strategicChars||[]),choices:[...(state.choices||[])],
@@ -631,8 +631,8 @@ function dynamicRosterSignature(roster){
   return (Array.isArray(roster)?roster:[]).map(row=>[String(row?.id||""),row?.level,row?.gearTier,row?.activeYellow,row?.activeRed,
     row?.abilities,row?.iso8,row?.gearSlots].map(value=>JSON.stringify(value)).join(":")).sort().join("|");
 }
-function dynamicStateKey(state,events){
-  return [dynamicRosterSignature(state.roster),events.map(event=>state.points[event.id]||0).join(","),
+function dynamicStateKey(state,events,rosterSignature=dynamicRosterSignature(state.roster)){
+  return [rosterSignature,events.map(event=>state.points[event.id]||0).join(","),
     Object.entries(state.spent).sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
     Object.entries(state.receipts).sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
     [...state.receiptKeys].sort().join(","),[...state.uses].sort(([a],[b])=>a.localeCompare(b)).map(([id,n])=>id+"="+n).join(","),
@@ -645,20 +645,19 @@ function dynamicRewardList(tier){
 }
 function dynamicApplyRoster(roster,presentation){
   if(presentation?.kind!=="upgrade"||!presentation.character?.id)return roster;
-  const id=String(presentation.character.id),kind=presentation.kind,upgradeKind=presentation.upgradeKind||presentation.kind;
+  const id=String(presentation.character.id),upgradeKind=presentation.upgradeKind||presentation.kind;
+  const index=roster.findIndex(row=>String(row?.id)===id);
+  if(index<0)return roster;
+  const row=roster[index],next={...row};
   const field=({level:"level",gearTier:"gearTier",yellowStars:"activeYellow",redStars:"activeRed"}[upgradeKind])||null;
-  return roster.map(row=>{
-    if(String(row?.id)!==id)return row;
-    const next={...row};
-    if(field&&Number.isSafeInteger(presentation.to))next[field]=presentation.to;
-    else if(upgradeKind==="ability"&&presentation.ability&&Number.isSafeInteger(presentation.to))
-      next.abilities={...(row.abilities||{}),[presentation.ability]:presentation.to};
-    else if(upgradeKind==="iso"&&Number.isSafeInteger(presentation.to)){
-      const iso8={...(row.iso8||{})},active=presentation.isoClass||presentation.classId||iso8.active;
-      if(typeof active==="string"&&active){iso8.active=active;iso8[active]=presentation.to;next.iso8=iso8;}
-    }
-    return next;
-  });
+  if(field&&Number.isSafeInteger(presentation.to))next[field]=presentation.to;
+  else if(upgradeKind==="ability"&&presentation.ability&&Number.isSafeInteger(presentation.to))
+    next.abilities={...(row.abilities||{}),[presentation.ability]:presentation.to};
+  else if(upgradeKind==="iso"&&Number.isSafeInteger(presentation.to)){
+    const iso8={...(row.iso8||{})},active=presentation.isoClass||presentation.classId||iso8.active;
+    if(typeof active==="string"&&active){iso8.active=active;iso8[active]=presentation.to;next.iso8=iso8;}
+  }
+  const updated=[...roster];updated[index]=next;return updated;
 }
 function dynamicPointsFor(option,previousUses,nextUses,selected){
   const result={};
@@ -769,10 +768,12 @@ function dynamicRank(state,events,targets,priorityEventId,criterion,strategicPol
     criterion==="balanced"?[eventsWithTiers,tiers,targetsReached]:[tiers,targetsReached,eventsWithTiers];
   return [...base,-state.pendingClaims.length,economics??state.strategicScore,-Object.values(state.spent).reduce((sum,value)=>sum+value,0),-state.depth];
 }
-function dynamicRankCompare(a,b,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta){
-  const ar=dynamicRank(a,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta),br=dynamicRank(b,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta);
+function dynamicRankCompare(a,b,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta,cache=null){
+  const ar=cache?cache.rankFor(a):dynamicRank(a,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta);
+  const br=cache?cache.rankFor(b):dynamicRank(b,events,targets,priorityEventId,criterion,strategicPolicy,resourceMeta);
   for(let i=0;i<ar.length;i++)if(ar[i]!==br[i])return br[i]-ar[i];
-  return dynamicStateKey(a,events).localeCompare(dynamicStateKey(b,events));
+  return (cache?cache.stateKeyFor(a):dynamicStateKey(a,events))
+    .localeCompare(cache?cache.stateKeyFor(b):dynamicStateKey(b,events));
 }
 function dynamicStrategy(state,events,targets,rank,searchMode,now){
   const outcomes=events.map(event=>{
@@ -829,7 +830,25 @@ export function optimizeDynamicStrategicPlan({events=[],targets={},stock={},init
     uses:new Map(),selectedUpgrades:new Set(),upgradeConflicts:new Set(),choices:[],history:[],pendingClaims:initialPendingClaims,unknownRewards:[],strategicScore:0,strategicChars:new Map(),
     depth:0,simulatedAt:now,initialStock:{...knownStock}};
   const frontier=[initial],completed=[initial],allOptions=new Map(),upgradeDiscoveryDepth=new Map();let nodes=0,depth=0,truncated=false;
-  const seen=new Set([dynamicStateKey(initial,validEvents)]);
+  const rosterSignatures=new WeakMap(),stateKeys=new WeakMap(),stateRanks=new WeakMap();
+  const searchCache={
+    rosterSignatureFor(roster){
+      let signature=rosterSignatures.get(roster);
+      if(signature===undefined){signature=dynamicRosterSignature(roster);rosterSignatures.set(roster,signature);}
+      return signature;
+    },
+    stateKeyFor(state){
+      let key=stateKeys.get(state);
+      if(key===undefined){key=dynamicStateKey(state,validEvents,this.rosterSignatureFor(state.roster));stateKeys.set(state,key);}
+      return key;
+    },
+    rankFor(state){
+      let rank=stateRanks.get(state);
+      if(rank===undefined){rank=dynamicRank(state,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta);stateRanks.set(state,rank);}
+      return rank;
+    }
+  };
+  const seen=new Set([searchCache.stateKeyFor(initial)]);
   while(frontier.length&&depth<maxDepth&&nodes<maxNodes){
     const nextFrontier=[];
     for(const state of frontier){
@@ -862,19 +881,19 @@ export function optimizeDynamicStrategicPlan({events=[],targets={},stock={},init
         if(nodes>=maxNodes){truncated=true;break;}
         nodes++;
         const next=dynamicTransition(state,option,validEvents,knownStock,now);if(!next)continue;
-        const key=dynamicStateKey(next,validEvents);if(seen.has(key))continue;
+        const key=searchCache.stateKeyFor(next);if(seen.has(key))continue;
         seen.add(key);nextFrontier.push(next);completed.push(next);
 
       }
       if(truncated)break;
     }
     depth++;
-    nextFrontier.sort((a,b)=>dynamicRankCompare(a,b,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta));
+    nextFrontier.sort((a,b)=>dynamicRankCompare(a,b,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta,searchCache));
     frontier.splice(0,frontier.length,...nextFrontier.slice(0,maxStates));
     if(nextFrontier.length>maxStates)truncated=true;
   }
   if(frontier.length&&depth>=maxDepth)truncated=true;
-  const ranked=completed.filter(state=>state.history.length).sort((a,b)=>dynamicRankCompare(a,b,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta));
+  const ranked=completed.filter(state=>state.history.length).sort((a,b)=>dynamicRankCompare(a,b,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta,searchCache));
   const strategies=[],signatureSet=new Set();
   for(const state of ranked){
     const key=validEvents.map(event=>event.tiers.filter(tier=>tier.goal<=event.currentPoints+(state.points[event.id]||0)).length).join(",")+"|"+
