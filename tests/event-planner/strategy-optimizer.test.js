@@ -207,7 +207,7 @@ test("a tier reward from one event can fund a later upgrade in another event",()
       {id:"qualifying-battles",kind:"action",maxUses:1,
         gainRows:[{eventId:"annihilus",pointsPerUse:10,capPoints:10,requiresAny:[["level-110-upgrade"]]}]},
       {id:"gear-21-upgrade",kind:"upgrade",maxUses:1,gains:{emerald:10},
-        costs:[{resource:"G21_MATERIAL",quantity:5}]}
+        costs:[{resource:"G21_MATERIAL",quantity:5}],requiresAny:[["qualifying-battles"]]}
     ]});
   const strategy=result.strategies[0];
   assert.ok(strategy,"the tier reward should be usable after the qualifying action");
