@@ -385,6 +385,29 @@ test("bounded dynamic discovery can execute a ten-upgrade reward cascade",()=>{
 });
 
 
+test("copy-on-write roster changes stay isolated across sibling dynamic branches",()=>{
+  const roster=[{id:"one",gearTier:1},{id:"two",gearTier:1}],observed=new Map();
+  const options=[
+    {id:"upgrade-one",kind:"upgrade",maxUses:1,gains:{branches:1},
+      presentation:{kind:"gearTier",character:{id:"one"},from:1,to:2}},
+    {id:"upgrade-two",kind:"upgrade",maxUses:1,gains:{branches:1},
+      presentation:{kind:"gearTier",character:{id:"two"},from:1,to:2}}
+  ];
+  const result=optimizeDynamicStrategicPlan({now,events:[event("branches",[{tier:1,goal:1,rewards:[]}])],
+    targets:{branches:1},stock:{},initialState:{roster},maxStates:16,maxNodes:100,maxDepth:4,
+    discoverOptions:state=>{
+      if(state.selectedUpgrades.size===1){
+        const id=[...state.selectedUpgrades][0];
+        observed.set(id,state.roster.map(row=>row.gearTier));
+      }
+      return options.filter(option=>!state.selectedUpgrades.has(option.id));
+    }});
+  assert.equal(result.strategies.length>0,true);
+  assert.deepEqual(observed.get("upgrade-one"),[2,1]);
+  assert.deepEqual(observed.get("upgrade-two"),[1,2]);
+  assert.deepEqual(roster.map(row=>row.gearTier),[1,1]);
+});
+
 test("dynamic re-investment crosses event boundaries and returns to the first event",()=>{
   const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
   const events=[
