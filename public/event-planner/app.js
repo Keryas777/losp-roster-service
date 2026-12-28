@@ -2410,10 +2410,10 @@ function renderTodo(){
   if(!free.length)section.append(el("p","muted","Aucune action gratuite confirmée à faire pour le moment."));
   root.append(section);
 
-  const currentScores=Object.fromEntries(rows.filter(row=>Number.isSafeInteger(row.analysis?.event?.points))
-    .map(row=>[String(row.analysis.event.id),row.analysis.event.points]));
-  const projectedScores=personalProjection(rows,{});
-  const tierSources=projectedTierRewardSources(rows,currentScores,projectedScores);
+  const tierRows=rows.filter(row=>row.analysis?.event&&Number.isSafeInteger(row.analysis.event.points));
+  const currentScores=Object.fromEntries(tierRows.map(row=>[String(row.analysis.event.id),row.analysis.event.points]));
+  const projectedScores=personalProjection(tierRows,{});
+  const tierSources=projectedTierRewardSources(tierRows,currentScores,projectedScores);
   const tierGroups=new Map();
   for(const source of tierSources){
     const key=String(source.eventId)+":"+String(source.tier);
