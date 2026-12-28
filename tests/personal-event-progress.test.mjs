@@ -52,7 +52,7 @@ test("event list requests full French data with pagination and reports numeric f
   const f=harness(url=>{
     const page=Number(new URL(url).searchParams.get("page"));
     assert.equal(new URL(url).searchParams.get("eventInfo"),"full");
-    assert.equal(new URL(url).searchParams.get("objRewards"),"full");
+    assert.equal(new URL(url).searchParams.has("objRewards"),false);
     return page===1?payload(Array.from({length:100},(_,i)=>({id:"e"+i})),{perTotal:101}):
       payload([event],{page:2,perTotal:101});
   });
@@ -69,6 +69,7 @@ test("event detail is fetched only on explicit eventId; player targeting is reje
     const parsed=new URL(url);
     assert.equal(parsed.pathname,"/player/v1/events/e1");
     assert.equal(parsed.searchParams.get("lang"),"fr");
+    assert.equal(parsed.searchParams.get("objRewards"),"full");
     return Response.json({data:event,meta:{asOf:"detail"}});
   });
   const detail=await handlePersonalEventProgress(f.request("/captain/api/events?eventId=e1"),f.env,fetch,5000);
