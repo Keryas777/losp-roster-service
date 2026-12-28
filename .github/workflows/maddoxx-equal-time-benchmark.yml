@@ -1,0 +1,41 @@
+name: Maddoxx equal-time exploration benchmark
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - ".github/workflows/maddoxx-equal-time-benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maddoxx-equal-time-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  equal-time-e:
+    name: Candidate exploration budget calibration (synthetic E)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run candidate at 7000 transition limit
+        run: node benchmarks/maddoxx-v10/baseline.mjs artifacts/maddoxx-v10/js-candidate-E-7000-nodes.json
+        env:
+          MADDOXX_BENCH_SCENARIOS: "E"
+          MADDOXX_BENCH_MAX_NODES: "7000"
+          MADDOXX_BENCH_REPEATS: "3"
+          MADDOXX_BENCH_WARMUPS: "1"
+      - name: Upload raw benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v10-equal-time-candidate-E-7000
+          path: artifacts/maddoxx-v10/js-candidate-E-7000-nodes.json
+          if-no-files-found: error
+          retention-days: 14
