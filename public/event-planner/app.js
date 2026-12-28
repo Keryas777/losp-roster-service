@@ -1,4 +1,4 @@
-import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,investmentSequence,objectiveRewardRows} from "./lib/objective-ledger.js";
+import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRewardSources,investmentSequence,objectiveRewardRows} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -2409,6 +2409,32 @@ function renderTodo(){
   section.querySelector("h3").textContent="Actions gratuites · "+entries.length;
   if(!free.length)section.append(el("p","muted","Aucune action gratuite confirmée à faire pour le moment."));
   root.append(section);
+
+  const currentScores=Object.fromEntries(rows.filter(row=>Number.isSafeInteger(row.analysis?.event?.points))
+    .map(row=>[String(row.analysis.event.id),row.analysis.event.points]));
+  const projectedScores=personalProjection(rows,{});
+  const tierSources=projectedTierRewardSources(rows,currentScores,projectedScores);
+  const tierGroups=new Map();
+  for(const source of tierSources){
+    const key=String(source.eventId)+":"+String(source.tier);
+    if(!tierGroups.has(key))tierGroups.set(key,{...source,rewards:[]});
+    tierGroups.get(key).rewards.push(source.reward);
+  }
+  if(tierGroups.size)compactDetails(root,`Paliers accessibles avec ces actions · ${tierGroups.size}`,body=>{
+    body.append(el("p","row-detail","Projection conditionnelle : termine les actions affichées, puis réclame chaque palier dans le jeu."));
+    for(const source of tierGroups.values()){
+      const row=el("div","planner-result-row personal-action"),copy=el("div","planner-compact-copy");
+      copy.append(el("strong","",source.eventName+" · Palier "+source.tier));
+      copy.append(el("span","row-detail",fmt(source.goal)+" pts · score projeté "+fmt(source.score)+" pts"));
+      const chips=el("div","cc-plan-rewards");
+      for(const reward of mergeRewardItems(source.rewards))chips.append(renderCommandCenterReward(reward));
+      if(chips.childElementCount)copy.append(chips);
+      const link=el("button","personal-event-link",source.eventName);
+      link.type="button";link.dataset.openPersonalEvent=source.eventId;copy.append(link);
+      row.append(copy);body.append(row);
+    }
+  });
+
   const conditional=summarizeConditionalActions(rows.map(row=>row.analysis),Math.floor(Date.now()/1000));
   if(conditional.length)compactDetails(root,`Disponibilité à vérifier · ${conditional.length}`,body=>{
     for(const entry of conditional){
