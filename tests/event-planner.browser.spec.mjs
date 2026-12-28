@@ -719,6 +719,9 @@ try{
     await page.locator("#reward-query").fill("Récompense");
     await page.getByText("Consulter les récompenses d’un événement").click();
     await page.locator("#load-reward-event").click();
+    const loadedRewardGroup=page.locator("#reward-results details").first();
+    assert.equal(await loadedRewardGroup.getAttribute("open"),null,"loaded resource groups are collapsed by default");
+    await loadedRewardGroup.locator(":scope > summary").click();
     await page.locator("#reward-results .planner-result-row").first().waitFor();
     await page.getByRole("tab",{name:"Événements"}).click();
     await page.locator("#events-list [data-action=select]").first().click();
