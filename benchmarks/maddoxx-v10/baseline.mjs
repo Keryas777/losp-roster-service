@@ -117,7 +117,7 @@ function makeCascadeScenario(length) {
     events: [event],
     targets: { "event-0": length },
     stock: { CHAIN_0: 1 },
-    initialState: { roster: roster(length) },
+    initialState: { roster: roster(length).map((row, index) => ({ ...row, id: "cascade-character-" + index })) },
     discoverOptions: state => options.filter((option, index) =>
       !state.selectedUpgrades.has(option.id) &&
       (index === 0 || (state.receipts["CHAIN_" + index] || 0) > 0)),
@@ -249,9 +249,19 @@ const report = {
   scenarios: []
 };
 
+if (process.argv[2] === "--single") {
+  const scenario = scenarios.find(row => row.name === process.argv[3]);
+  if (!scenario) throw new Error("Unknown synthetic scenario: " + process.argv[3]);
+  process.stdout.write(JSON.stringify(runOne(scenario)) + "\n");
+} else {
 for (const scenario of scenarios) {
+  const child = await import("node:child_process").then(({ spawnSync }) => spawnSync(
+    process.execPath, [new URL(import.meta.url).pathname, "--single", scenario.name],
+    { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 }
+  ));
+  if (child.status !== 0) throw new Error("Cold-process run failed for " + scenario.name + ": " + child.stderr);
+  const cold = JSON.parse(child.stdout.trim().split("\n").at(-1));
   for (let index = 0; index < WARMUPS; index++) runOne(scenario);
-  const cold = runOne(scenario);
   const rows = Array.from({ length: REPEATS }, () => runOne(scenario));
   const result = {
     id: scenario.name,
@@ -291,6 +301,7 @@ for (const scenario of scenarios) {
     complete: result.warm.searchComplete,
     truncated: result.warm.truncated
   }) + "\n");
+}
 }
 
 const output = process.argv[2] || "artifacts/maddoxx-v10/v34-js-baseline.json";
