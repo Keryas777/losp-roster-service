@@ -1,0 +1,80 @@
+name: Maddoxx V1.1 exact quality and memory sweep
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "benchmarks/maddoxx-v10/**"
+      - "benchmarks/maddoxx-v11/**"
+      - "public/event-planner/lib/strategy-optimizer.js"
+      - ".github/workflows/maddoxx-v11-memory-sweep.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maddoxx-v11-qualification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  exact-quality:
+    name: Exact output comparison against V3.4
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 251c6e1dff15b03a9589f6d97adc32d10f7b40fe
+          path: baseline-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Save V1.1 candidate source
+        run: cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/maddoxx-v11-candidate.js"
+      - name: Compare strategy outputs on A to E
+        run: |
+          mkdir -p artifacts/maddoxx-v11/exact
+          for scenario in A B C D E; do
+            cp baseline-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs --single "$scenario" > "artifacts/maddoxx-v11/exact/v34-$scenario.json"
+            cp "$RUNNER_TEMP/maddoxx-v11-candidate.js" public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs --single "$scenario" > "artifacts/maddoxx-v11/exact/v11-$scenario.json"
+            node benchmarks/maddoxx-v11/compare-single.mjs "artifacts/maddoxx-v11/exact/v34-$scenario.json" "artifacts/maddoxx-v11/exact/v11-$scenario.json" "$scenario"
+          done
+          cp "$RUNNER_TEMP/maddoxx-v11-candidate.js" public/event-planner/lib/strategy-optimizer.js
+      - name: Upload exact comparison results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-exact-quality
+          path: artifacts/maddoxx-v11/exact/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  memory-sweep:
+    needs: exact-quality
+    name: Candidate memory sweep on synthetic E
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Measure 1200 to 10000 transitions with post-GC memory snapshots
+        run: |
+          mkdir -p artifacts/maddoxx-v11/memory
+          for budget in 1200 2500 5000 7000 10000; do
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/memory/e-$budget.json"
+          done
+      - name: Upload raw memory results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-memory-sweep
+          path: artifacts/maddoxx-v11/memory/*.json
+          if-no-files-found: warn
+          retention-days: 14

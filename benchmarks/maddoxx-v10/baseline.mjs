@@ -1,4 +1,5 @@
 import os from "node:os";
+import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { optimizeDynamicStrategicPlan, optimizeStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
 
@@ -170,11 +171,40 @@ function summarize(values) {
   };
 }
 
+function memorySnapshot() {
+  const usage = process.memoryUsage();
+  return {
+    rssBytes: usage.rss,
+    heapUsedBytes: usage.heapUsed,
+    heapTotalBytes: usage.heapTotal,
+    externalBytes: usage.external,
+    arrayBuffersBytes: usage.arrayBuffers
+  };
+}
+
+function strategyFingerprint(strategy) {
+  const projection = {
+    selected: strategy.selected,
+    costs: strategy.costs,
+    receipts: strategy.receipts,
+    netCosts: strategy.netCosts,
+    events: strategy.events,
+    steps: strategy.steps,
+    remainingRoster: strategy.remainingRoster,
+    remainingInventory: strategy.remainingInventory,
+    pendingClaims: strategy.pendingClaims,
+    unknownRewards: strategy.unknownRewards,
+    strategicScore: strategy.strategicScore,
+    simulatedAt: strategy.simulatedAt
+  };
+  return createHash("sha256").update(JSON.stringify(projection)).digest("hex");
+}
+
 function runOne(scenario) {
   let discoveryCalls = 0;
   let candidatesReturned = 0;
   let discoveryMs = 0;
-  const before = process.memoryUsage();
+  const before = memorySnapshot();
   const start = performance.now();
   const result = optimizeDynamicStrategicPlan({
     events: scenario.events,
@@ -194,7 +224,9 @@ function runOne(scenario) {
     ...LIMITS
   });
   const wallMs = performance.now() - start;
-  const after = process.memoryUsage();
+  const after = memorySnapshot();
+  if (typeof global.gc === "function") global.gc();
+  const afterGC = memorySnapshot();
   const best = result.strategies?.[0] || null;
   let oracle = null;
   if (scenario.oracleOptions) {
@@ -235,14 +267,19 @@ function runOne(scenario) {
     targetsReached: best?.targetsReached ?? null,
     selectedSteps: best?.steps?.length ?? null,
     oracle,
-    heapDeltaBytes: after.heapUsed - before.heapUsed,
-    rssDeltaBytes: after.rss - before.rss,
+    strategyDigests: (result.strategies || []).map(strategyFingerprint),
+    memoryBefore: before,
+    memoryAfterSearch: after,
+    memoryAfterGC: afterGC,
+    gcExposed: typeof global.gc === "function",
+    heapDeltaBytes: after.heapUsedBytes - before.heapUsedBytes,
+    rssDeltaBytes: after.rssBytes - before.rssBytes,
     processMaxRssBytes: process.resourceUsage().maxRSS * 1024
   };
 }
 
 const report = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   label: "synthetic-only JavaScript dynamic-search run",
   sourceCommit: process.env.GITHUB_SHA || "local-unpinned",
   runtime: {
@@ -268,7 +305,7 @@ if (process.argv[2] === "--single") {
 for (const scenario of selectedScenarios) {
   const coldStart = performance.now();
   const child = await import("node:child_process").then(({ spawnSync }) => spawnSync(
-    process.execPath, [new URL(import.meta.url).pathname, "--single", scenario.name],
+    process.execPath, [...process.execArgv.filter(flag => flag === "--expose-gc"), new URL(import.meta.url).pathname, "--single", scenario.name],
     { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 }
   ));
   const coldProcessMs = performance.now() - coldStart;
@@ -299,7 +336,16 @@ for (const scenario of selectedScenarios) {
       selectedSteps: rows.at(-1)?.selectedSteps ?? null,
       oracle: rows.at(-1)?.oracle ?? null,
       heapDeltaBytes: summarize(rows.map(row => row.heapDeltaBytes)),
-      rssDeltaBytes: summarize(rows.map(row => row.rssDeltaBytes))
+      rssDeltaBytes: summarize(rows.map(row => row.rssDeltaBytes)),
+      memoryAfterGC: {
+        rssBytes: summarize(rows.map(row => row.memoryAfterGC.rssBytes)),
+        heapUsedBytes: summarize(rows.map(row => row.memoryAfterGC.heapUsedBytes)),
+        heapTotalBytes: summarize(rows.map(row => row.memoryAfterGC.heapTotalBytes)),
+        externalBytes: summarize(rows.map(row => row.memoryAfterGC.externalBytes)),
+        arrayBuffersBytes: summarize(rows.map(row => row.memoryAfterGC.arrayBuffersBytes))
+      },
+      maxRssBytes: summarize(rows.map(row => row.processMaxRssBytes)),
+      strategyDigests: rows.at(-1)?.strategyDigests ?? []
     },
     rawWarmRuns: rows
   };
@@ -315,6 +361,9 @@ for (const scenario of selectedScenarios) {
     medianNonDiscoveryMs: Number(result.warm.nonDiscovery.medianMs.toFixed(3)),
     medianHeapDeltaAtReturnBytes: result.warm.heapDeltaBytes.medianMs,
     medianRssDeltaAtReturnBytes: result.warm.rssDeltaBytes.medianMs,
+    medianRetainedHeapBytes: result.warm.memoryAfterGC.heapUsedBytes.medianMs,
+    medianRetainedExternalBytes: result.warm.memoryAfterGC.externalBytes.medianMs,
+    medianRetainedArrayBuffersBytes: result.warm.memoryAfterGC.arrayBuffersBytes.medianMs,
     coldProcessMaxRssBytes: cold.processMaxRssBytes,
     states: result.warm.statesExplored,
     depth: result.warm.depthLayers,
