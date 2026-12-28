@@ -5,8 +5,7 @@ const DAY_SECONDS = 24 * 3600;
 const MAX_LEVERS = 3;
 const MAX_PLAYER_LEVEL = 110;   // niveau de joueur maximal du jeu : plafond du niveau des personnages
 const TRAIT_SQUAD_SIZE = 5;     // Taille maximale d'une équipe de combat.
-// ISO : niveau de classe continu (iso8[iso8.active]), 5 niveaux par palier ISO. Confirmé sur un roster réel :
-// P3 niv. 4 = raider 14 (hypothèse iso-levels-per-tier).
+// ISO-8 class levels are cumulative 1–20, with five levels per tier. This matches the shared MSF ISO display contract: tier = ceil(level / 5), within-tier level = ((level - 1) % 5) + 1.
 const ISO_LEVELS_PER_TIER = 5;
 const isoThreshold = (isoTier, isoLevel) => (isoTier - 1) * ISO_LEVELS_PER_TIER + isoLevel;
 const isoTierLevel = (value) => {
@@ -452,7 +451,14 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     // --- Paliers ---
     const frTiers = frObjective.tiers || {};
     const tiers = Object.entries(objective.tiers || {})
-        .map(([key, tier]) => ({ tier: Number(key) + offset, goal: Number(tier.goal) || 0, rewards: tierRewards(frTiers[key] || tier) }))
+        .map(([key, tier]) => {
+            const localizedTier=frTiers[key];
+            const hasRewardData=value=>Array.isArray(value?.rewards?.allOf)||Array.isArray(value?.rewards?.anyOf);
+            const rewardSource=hasRewardData(localizedTier)?localizedTier:
+                hasRewardData(tier)?tier:(localizedTier||tier);
+            return {tier:Number(key)+offset,goal:Number(tier.goal)||0,
+                rewards:tierRewards(rewardSource),rewardDataKnown:hasRewardData(rewardSource)};
+        })
         .sort((a, b) => a.tier - b.tier);
     const tierFor = (total) => tiers.filter((tier) => tier.goal <= total).reduce((best, tier) => Math.max(best, tier.tier), 0);
     const nextTierAfter = (total) => tiers.find((tier) => tier.goal > total) || null;
@@ -513,7 +519,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         });
         if (best) {
             const gain = best.uncappedPoints + best.unlockedCappedPoints;
-            levers.push({ ...best, gain, reachableTierAfter: tierFor(projected + gain), assumptions: kind === 'iso' ? [HYPOTHESES.isoLevelsPerTier] : [] });
+            levers.push({ ...best, gain, reachableTierAfter: tierFor(projected + gain), assumptions: [] });
         }
     });
     // A blocked named-character objective can also be unlocked by a verified
