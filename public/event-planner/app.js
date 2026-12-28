@@ -1627,8 +1627,8 @@ function compactEventSections(parent,analysis,{phase=false}={}){
   const unknown=actions.filter(a=>category(a)==="unknown"&&!overviewFreeWithoutCounter(a));
   const done=actions.filter(a=>category(a)==="done");
   const unparsed=(analysis.unparsed||[]);
-  for(const [keys,title] of [[["upgrade","resource"],"Objectifs nécessitant un investissement"],
-    [["doable"],"Améliorations possibles"]]){
+  for(const [keys,title] of [[["doable"],"Améliorations possibles"],
+    [["upgrade","resource"],"Objectifs nécessitant un investissement"]]){
     const rows=actions.filter(a=>keys.includes(category(a))&&a.status!=="doable");
     if(rows.length)compactDetails(parent,`${title} · ${rows.length}`,body=>compactObjectiveRows(body,rows,{phase}));
   }
