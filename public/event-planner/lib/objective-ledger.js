@@ -101,6 +101,22 @@ export function directRewardsForActionMembers(members, uses) {
   }
   return mergeRewardItems(rewards);
 }
+
+export function directRewardGroupsForActionMembers(members, uses) {
+  if (!integer(uses) || uses <= 0) return [];
+  const events = new Map();
+  for (const member of members || []) {
+    const event = member?.event;
+    const id = event?.id == null ? null : String(event.id);
+    if (!id) continue;
+    if (!events.has(id)) events.set(id,{eventName:event.name||`Événement ${id}`,members:[]});
+    events.get(id).members.push(member);
+  }
+  return [...events.entries()].flatMap(([eventId,group])=>{
+    const items=directRewardsForActionMembers(group.members,uses);
+    return items.length?[{eventId,eventName:group.eventName,items}]:[];
+  });
+}
 // Each objective reward is credited once. A shared physical action can
 // satisfy several objectives, but the same objective cannot be credited twice.
 export function rewardsForCompletedObjectives(rows, completedIds) {

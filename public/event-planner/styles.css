@@ -602,3 +602,18 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 .reward-source{display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-top:1px solid var(--border);min-width:0}
 .reward-source .planner-compact-copy{min-width:0}
 @media(min-width:620px){.reward-resource__summary{grid-template-columns:48px minmax(0,1fr) auto}.reward-resource__claimable{grid-column:auto}.ev-alliance-group .ev-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Give each objective a distinct visual block on narrow screens. */
+.planner-compact-list{gap:7px}
+.planner-compact-row{padding:9px;border:1px solid rgba(255,255,255,.13);border-radius:9px;background:rgba(255,255,255,.025)}
+.planner-compact-row:last-child{border-bottom:1px solid rgba(255,255,255,.13)}
+.cc-lines{gap:9px}
+.cc-line{gap:6px;padding:10px;border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.025)}
+.cc-line--done{border-color:rgba(115,215,193,.42)}
+.cc-line--unknown{border-color:rgba(241,199,123,.42)}
+/* Keep portrait and copy columns stable when a source portrait is missing. */
+.cc-plan-action-head:not(:has(>.character-portrait))::before{content:"";grid-column:1;grid-row:1;width:34px;height:34px}
+.shared-upgrade-recommendation .action-row__copy{grid-column:2}
+.shared-upgrade-recommendation:not(:has(>.character-portrait))::before{content:"";grid-column:1;grid-row:1;width:34px;height:34px}
+.objective-group-summary:not(:has(>.objective-group-portrait))::before{content:"";width:42px;height:42px;flex:0 0 42px}
+@media(max-width:390px){.objective-group-summary:not(:has(>.objective-group-portrait))::before{width:38px;height:38px;flex-basis:38px}}

@@ -55,3 +55,11 @@ test("remaining action counts use the action's unit and French agreement",()=>{
   assert.equal(actionCountLabel(2,"combat"),"2 combats restants");
   assert.equal(actionCountLabel(1,"unmapped"),"1 action restante");
 });
+
+test("portrait-free planner cards retain the same text column and portrait images fit inside their slot",async()=>{
+  const css=await readFile(new URL("../../public/event-planner/styles.css",import.meta.url),"utf8");
+  assert.match(css,/\.cc-plan-action-head:not\(:has\(>\.character-portrait\)\)::before/);
+  assert.match(css,/\.shared-upgrade-recommendation \.action-row__copy\{grid-column:2\}/);
+  assert.match(css,/\.objective-group-summary:not\(:has\(>\.objective-group-portrait\)\)::before/);
+  assert.match(css,/\.objective-group-portrait\{[^}]*object-fit:contain/);
+});

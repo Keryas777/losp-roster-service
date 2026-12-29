@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {projectedTierRows,projectedTierRewardSources} from "../../public/event-planner/lib/objective-ledger.js";
+import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers} from "../../public/event-planner/lib/objective-ledger.js";
 
 test("the free projection keeps every crossed tier when one tier's rewards are unavailable",()=>{
   const rows=[{name:"Tyrannie d’émeraude",analysis:{event:{id:"emerald",name:"Tyrannie d’émeraude",points:343000},tiers:[
@@ -13,4 +13,19 @@ test("the free projection keeps every crossed tier when one tier's rewards are u
   assert.deepEqual(tiers.map(row=>row.tier),[31,32]);
   assert.equal(tiers[1].rewardDataKnown,false);
   assert.deepEqual(projectedTierRewardSources(rows,before,after).map(row=>row.tier),[31]);
+});
+
+test("direct rewards keep their event attribution and deduplicate only within one event",()=>{
+  const reward=(id,quantity)=>({id,quantity});
+  const members=[
+    {event:{id:"a",name:"Tyrannie d’émeraude"},available:3,action:{objectiveRewardId:"a1",remaining:10,pointsPerAction:5,directRewards:[reward("GOLD",100)]}},
+    {event:{id:"a",name:"Tyrannie d’émeraude"},available:3,action:{objectiveRewardId:"a1",remaining:10,pointsPerAction:5,directRewards:[reward("GOLD",100)]}},
+    {event:{id:"a",name:"Tyrannie d’émeraude"},available:3,action:{objectiveRewardId:"a2",remaining:5,pointsPerAction:5,directRewards:[reward("GOLD",25)]}},
+    {event:{id:"b",name:"Événement secondaire"},available:3,action:{objectiveRewardId:"b1",remaining:5,pointsPerAction:5,directRewards:[reward("GOLD",70)]}},
+    {event:{id:"b",name:"Événement secondaire"},available:3,action:{objectiveRewardId:"b2",remaining:30,pointsPerAction:5,directRewards:[reward("GOLD",900)]}}
+  ];
+  assert.deepEqual(directRewardGroupsForActionMembers(members,3),[
+    {eventId:"a",eventName:"Tyrannie d’émeraude",items:[reward("GOLD",125)]},
+    {eventId:"b",eventName:"Événement secondaire",items:[reward("GOLD",70)]}
+  ]);
 });

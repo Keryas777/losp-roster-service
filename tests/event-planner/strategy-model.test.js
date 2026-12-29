@@ -136,21 +136,32 @@ test("expired events and their actions are excluded before combinations are sear
   assert.equal(result.strategies.length,0);
 });
 
-test("compatible named characters and generic fights share one squad and mode",()=>{
-  const a=event("alpha"),b=event("beta"),c=event("gamma");
-  const fight=(id,character,modes)=>({index:0,kind:"fight",mode:modes.length>1?"multi":modes[0],modes,
-    status:"doable",pointsPerAction:10,remaining:30,fightsLeft:3,character,
-    subject:{type:character?"character":"any"},requirements:{}});
-  a.actions=[fight(0,character,["blitz","war"])];
-  b.actions=[fight(0,{id:"B",name:"B"},["blitz"])];
-  c.actions=[fight(0,null,["blitz"])];
-  for(const row of [a,b,c])row.groups=[{key:row.id,actions:[0]}];
-  const result=buildStrategicOptimization({analyses:[a,b,c],targets:{alpha:1,beta:1,gamma:1},now});
+test("cross-event combat reuse requires the identical named characters and requirements",()=>{
+  const a=event("alpha"),b=event("beta"),c=event("gamma"),d=event("delta"),e=event("epsilon");
+  const fight=(person,modes,requirements={})=>({index:0,kind:"fight",mode:modes.length>1?"multi":modes[0],modes,
+    status:"doable",pointsPerAction:10,remaining:10,fightsLeft:1,character:person,
+    subject:{type:person?"character":"any"},requirements});
+  a.actions=[fight(character,["blitz","war"])];
+  b.actions=[fight({...character},["blitz"])];
+  c.actions=[fight({id:"B",name:"B"},["blitz"])];
+  d.actions=[fight(null,["blitz"])];
+  e.actions=[fight(character,["blitz"],{gearTier:21})];
+  for(const row of [a,b,c,d,e])row.groups=[{key:row.id,actions:[0]}];
+  const result=buildStrategicOptimization({
+    analyses:[a,b,c,d,e],
+    targets:{alpha:1,beta:1,gamma:1,delta:1,epsilon:1},
+    now
+  });
   const actions=result.options.filter(option=>option.kind==="action");
-  assert.equal(actions.length,1);
-  assert.equal(actions[0].presentation.mode,"blitz");
-  assert.deepEqual(actions[0].presentation.characters.map(item=>item.id),["CaptainAmerica","B"]);
-  assert.equal(result.strategies[0].events.filter(item=>item.targetReached).length,3);
+  assert.equal(actions.length,4);
+  const captain=actions.find(option=>option.presentation.characters.some(person=>person.id==="CaptainAmerica")&&
+    option.gainRows.some(row=>row.eventId==="alpha"));
+  assert.equal(captain.presentation.mode,"blitz");
+  assert.deepEqual(captain.presentation.characters.map(person=>person.id),["CaptainAmerica"]);
+  assert.deepEqual(captain.presentation.events.sort(),["alpha","beta"]);
+  assert.ok(actions.some(option=>option.presentation.characters.some(person=>person.id==="B")));
+  assert.ok(actions.some(option=>option.presentation.characters.length===0));
+  assert.ok(actions.some(option=>option.gainRows.some(row=>row.eventId==="epsilon")));
 });
 
 test("incompatible modes and unverified trait squads are kept separate",()=>{

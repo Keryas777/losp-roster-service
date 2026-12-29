@@ -1,8 +1,8 @@
-import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardsForActionMembers} from "./lib/objective-ledger.js";
+import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardGroupsForActionMembers} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
-import {overviewProgress,overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter} from "./lib/overview-presentation.js";
+import {overviewProgress,overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter,gearRequirementLabel} from "./lib/overview-presentation.js";
 import {gearResourceRoutes} from "./lib/gear-resources.js";
 import { analyzeMilestoneEvent, withPersonalScoring } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
@@ -1528,7 +1528,7 @@ function renderRequirementFacts(parent,action){
           line.append(stars);
         }
       }
-      if(fact.code==="gearTier")line.append(el("strong","",fact.have===null?`G? → G${fact.need}`:`G${fact.have} → G${fact.need}`));
+      if(fact.code==="gearTier")line.append(el("strong","",gearRequirementLabel(fact.have,fact.need)));
       else line.append(el("span","",fact.have===null?`Objectif · ${fact.need} ${labels[fact.code]}`:`${fact.have}/${fact.need} ${labels[fact.code]}`));
       if(fact.missing>0){
         const noun=fact.code==="gearTier"?"palier":fact.code==="level"?"niveau":"étoile";
@@ -2424,13 +2424,12 @@ function renderTodo(){
     const units={card:"carte",wave:"vague",activity:"partie",login:"connexion",combat:"combat"};
     const noun=units[unit]||"combat",adjective=["carte","vague","partie","connexion"].includes(noun)?"restante":"restant";
     copy.append(el("span","row-detail",frenchCount(uses,noun,adjective)));
-    const items=directRewardsForActionMembers(entryMembers,uses);
-    if(items.length){
+    for(const rewardGroup of directRewardGroupsForActionMembers(entryMembers,uses)){
+      copy.append(el("span","row-detail","Récompenses directes · "+rewardGroup.eventName));
       const chips=el("div","cc-plan-rewards");
-      for(const item of items)chips.append(renderCommandCenterReward(item));
+      for(const item of rewardGroup.items)chips.append(renderCommandCenterReward(item));
       copy.append(chips);
     }
-    if(person&&group.characters.length>1)copy.append(el("span","row-detail","Peut être réalisé dans le même combat."));
     const end=firstDeadline(events);
     const countdown=el("span","row-detail","À terminer dans "+durationLabel(end-Date.now()/1000));
     countdown.dataset.timeTarget=String(end);copy.append(countdown);

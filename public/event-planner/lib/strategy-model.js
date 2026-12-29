@@ -179,16 +179,20 @@ function sharedCombatGroups(rows){
       if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
         Boolean(action.subject?.team||action.subject?.all)===group.team&&
         JSON.stringify(action.requirements||{})===group.requirements);
-      if(any)return true;
-      if(!named.length)return false;
-      if(named.every(person=>group.characters.has(person.id)))return true;
-      // Un combat à plusieurs personnages est possible avec cinq places.
-      // Les prérequis encore bloqués restent séparés entre personnages.
-      return new Set([...group.characters.keys(),...named.map(person=>person.id)]).size<=5&&!row.requiresAny.length&&!group.blocked;
+      if(any||group.any)
+        return any&&group.any&&JSON.stringify(action.requirements||{})===group.requirements;
+      if(!named.length||group.any)return false;
+      const namedIds=new Set(named.map(person=>person.id));
+      // Cross-event reuse is safe only when the exact same named character set
+      // and the exact same requirements satisfy both objectives.
+      return namedIds.size===named.length&&namedIds.size===group.characters.size&&
+        [...namedIds].every(id=>group.characters.has(id))&&
+        Boolean(action.subject?.team||action.subject?.all)===group.team&&
+        JSON.stringify(action.requirements||{})===group.requirements;
     };
     let group=groups.find(canJoin);
     if(!group){
-      group={login,fight,modes,trait,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
+      group={login,fight,modes,trait,any,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
         role:action.combatRole||null,winRequired:Boolean(action.winRequired),
         requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
       groups.push(group);

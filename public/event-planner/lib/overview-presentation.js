@@ -89,6 +89,13 @@ export function overviewTargetTier(analysis, selectedTier=null){
   return (selectedTier!=null?next.find(t=>t.tier===Number(selectedTier)):null)||next[0]||null;
 }
 
+export function gearRequirementLabel(have,need){
+  if(!nonnegative(need))return "Palier d’équipement à vérifier";
+  if(!nonnegative(have))return `G? · G${need} requis`;
+  if(have>=need)return `Condition remplie · G${have} actuel · G${need} requis`;
+  return `G${have} → G${need}`;
+}
+
 export function overviewFreeWithoutCounter(action){
   return action?.status==="unknown"&&action.progressState==="unknown"&&
     action.eligibilityState==="eligible"&&["fight","mode","free"].includes(action.kind);
