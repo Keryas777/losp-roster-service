@@ -32,12 +32,17 @@ test("les trois seuils de jetons et les cartes restent présents dans l’archiv
 });
 test("les vagues et le compte à rebours gardent leurs intitulés et ne deviennent pas des combats gratuits",()=>{
   const a=analyzeMilestoneEvent({eventEn:briseur,eventFr:briseur,characters:[],rosterKnown:false,now:briseur.startTime+1});
-  assert.equal(a.actions.find(r=>r.unit==="wave").status,"unknown");
+  const battleworld=a.actions.find(r=>r.unit==="wave");
+  assert.equal(battleworld.mode,"battleworld");
+  assert.equal(battleworld.interpretationState,"recognized");
+  assert.equal(battleworld.status,"unknown");
+  assert.equal(battleworld.reason.code,"combatAvailabilityUnknown");
   const groel=a.actions.find(r=>r.mode==="countdownGroel");
   assert.equal(groel.kind,"mode");
   assert.equal(groel.unit,"activity");
   assert.equal(groel.interpretationState,"recognized");
   assert.equal(groel.status,"unknown");
+  assert.equal(groel.reason.code,"combatAvailabilityUnknown");
   assert.equal(a.unparsed.filter(r=>r.reason==="unknownName").length,6);
 });
 test("un combat quotidien donne le point une seule fois après trois combats",()=>{
