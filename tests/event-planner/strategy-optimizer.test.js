@@ -385,26 +385,33 @@ test("bounded dynamic discovery can execute a ten-upgrade reward cascade",()=>{
 });
 
 
-test("copy-on-write roster changes stay isolated across sibling dynamic branches",()=>{
+test("copy-on-write roster and reward containers stay isolated across sibling dynamic branches",()=>{
   const roster=[{id:"one",gearTier:1},{id:"two",gearTier:1}],observed=new Map();
+  const events=[
+    {...event("branches-one",[{tier:1,goal:1,rewards:[{id:"R1",quantity:1}]}]),claimMode:"automatic",claimableTiersKnown:true},
+    {...event("branches-two",[{tier:1,goal:1,rewards:[{id:"R2",quantity:1}]}]),claimMode:"automatic",claimableTiersKnown:true}
+  ];
   const options=[
-    {id:"upgrade-one",kind:"upgrade",maxUses:1,gains:{branches:1},
+    {id:"upgrade-one",kind:"upgrade",maxUses:1,gains:{"branches-one":1},
       presentation:{kind:"gearTier",character:{id:"one"},from:1,to:2}},
-    {id:"upgrade-two",kind:"upgrade",maxUses:1,gains:{branches:1},
+    {id:"upgrade-two",kind:"upgrade",maxUses:1,gains:{"branches-two":1},
       presentation:{kind:"gearTier",character:{id:"two"},from:1,to:2}}
   ];
-  const result=optimizeDynamicStrategicPlan({now,events:[event("branches",[{tier:1,goal:1,rewards:[]}])],
-    targets:{branches:1},stock:{},initialState:{roster},maxStates:16,maxNodes:100,maxDepth:4,
+  const result=optimizeDynamicStrategicPlan({now,events,targets:{"branches-one":1,"branches-two":1},stock:{},
+    initialState:{roster},maxStates:16,maxNodes:100,maxDepth:4,
     discoverOptions:state=>{
       if(state.selectedUpgrades.size===1){
         const id=[...state.selectedUpgrades][0];
-        observed.set(id,state.roster.map(row=>row.gearTier));
+        observed.set(id,{roster:state.roster.map(row=>row.gearTier),receipts:{...state.receipts},
+          receiptKeys:[...state.receiptKeys].sort(),selected:[...state.selectedUpgrades].sort()});
       }
       return options.filter(option=>!state.selectedUpgrades.has(option.id));
     }});
   assert.equal(result.strategies.length>0,true);
-  assert.deepEqual(observed.get("upgrade-one"),[2,1]);
-  assert.deepEqual(observed.get("upgrade-two"),[1,2]);
+  assert.deepEqual(observed.get("upgrade-one"),{roster:[2,1],receipts:{R1:1},
+    receiptKeys:["tier:branches-one:1:0"],selected:["upgrade-one"]});
+  assert.deepEqual(observed.get("upgrade-two"),{roster:[1,2],receipts:{R2:1},
+    receiptKeys:["tier:branches-two:1:0"],selected:["upgrade-two"]});
   assert.deepEqual(roster.map(row=>row.gearTier),[1,1]);
 });
 
