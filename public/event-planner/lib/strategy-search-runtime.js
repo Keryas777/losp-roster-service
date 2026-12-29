@@ -25,12 +25,12 @@ function dynamicAnalysisCacheFor(snapshot,roster,receipts){
   return entries;
 }
 function cachedDynamicAnalysis(cache,key,profile,compute){
-  if(cache.has(key)){
+  if(cache?.has(key)){
     if(profile)profile.analysisCacheHits=(profile.analysisCacheHits||0)+1;
     return cache.get(key);
   }
   const analysis=compute();
-  cache.set(key,analysis);
+  cache?.set(key,analysis);
   if(profile){
     profile.analysisCacheMisses=(profile.analysisCacheMisses||0)+1;
     profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;
@@ -115,11 +115,11 @@ export function buildDynamicSearchModel(snapshot,profile=null){
   }
   return model;
 }
-export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true){
+export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true,useAnalysisCache=true){
   const started=performance.now();
   const simulatedAnalyses=[];
   const services=prepareServices(snapshot,simulated.roster,simulated);
-  const analysisCache=dynamicAnalysisCacheFor(snapshot,simulated.roster,simulated.receipts);
+  const analysisCache=useAnalysisCache?dynamicAnalysisCacheFor(snapshot,simulated.roster,simulated.receipts):null;
   for(const source of snapshot.sources||[]){
     await new Promise(resolve=>setTimeout(resolve,0));
     if(!shouldContinue())return [];

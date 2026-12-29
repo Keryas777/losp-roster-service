@@ -1,7 +1,34 @@
 import {readFile} from "node:fs/promises";
 import {performance} from "node:perf_hooks";
 import {optimizeDynamicStrategicPlanAsync} from "../../public/event-planner/lib/strategy-optimizer.js";
+import {discoverDynamicStrategyOptions} from "../../public/event-planner/lib/strategy-search-runtime.js";
 import {createEnginePreviewScenario} from "./strategy-lab.js";
+
+function virtualMap(resolve){
+  return new Proxy(Object.create(null),{
+    get(_target,key){return typeof key==="string"?resolve(key):undefined;},
+    getOwnPropertyDescriptor(_target,key){
+      return typeof key==="string"?{configurable:true,enumerable:true,value:resolve(key)}:undefined;
+    }
+  });
+}
+function runtimeSnapshotFor(scenario){
+  const costs=virtualMap(key=>{
+    const parts=String(key).split("|"),from=Number(parts[4]),to=Number(parts[5]);
+    const kind=parts[1]||"upgrade";
+    return {status:"known",costQuality:"exact",costs:[{itemId:"SYNTH-"+kind.toUpperCase()+"-"+String(to),
+      quantity:Math.max(1,Math.ceil((to-from)/5))}],prerequisite:{status:"met"}};
+  });
+  return {
+    sources:scenario.selectedRows.map(source=>({id:source.id,name:source.name,kind:"milestone",eventEn:source.eventEn,eventFr:source.eventFr})),
+    targets:scenario.targets,now:scenario.now,priorityEventId:scenario.priorityEventId,
+    roster:scenario.roster,characters:scenario.characters,traitCatalog:[],teamAliases:[],
+    resourceCatalog:[],occurrences:[],stock:virtualMap(()=>({quantity:1_000_000,source:"synthetic"})),
+    resourceByKey:virtualMap(key=>({itemId:"SYNTH-RESOURCE-"+String(key),label:String(key)})),
+    resourceMeta:scenario.initialModel.resourceMeta||{},costs,strategicProfiles:[],strategicPolicy:null,
+    budgets:{}
+  };
+}
 
 const fixture=JSON.parse(await readFile(new URL("../../tests/event-planner/fixtures/objectives.json",import.meta.url),"utf8"));
 const eventCount=Number(process.env.MADDOXX_DISCOVERY_EVENTS||4);
@@ -29,12 +56,13 @@ for(const cacheAnalysis of [false,true]){
       modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
       eventsReanalyzed:0,optionsReturned:0,analysisCacheHits:0,analysisCacheMisses:0};
     const started=performance.now();
+    const runtimeSnapshot=runtimeSnapshotFor(scenario);
     const result=await optimizeDynamicStrategicPlanAsync({
       events:searchEvents,targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
       maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
-      discoverOptions:scenario.createDynamicDiscover({profile,yieldBetweenEvents:true,cacheAnalysis})
+      discoverOptions:state=>discoverDynamicStrategyOptions(state,runtimeSnapshot,profile,()=>true,cacheAnalysis)
     });
     const elapsed=performance.now()-started;
     const strategies=(result.strategies||[]).map(row=>JSON.stringify({
@@ -85,7 +113,7 @@ for(const cacheAnalysis of [false,true]){
  }
 }
 console.log(JSON.stringify({
-  schema:"maddoxx-dynamic-discover-benchmark-v1",runtime:process.version,
+  schema:"maddoxx-dynamic-discover-benchmark-v2",runtime:process.version,
   input:{fixture:"tests/event-planner/fixtures/objectives.json",sourceObjectiveCount:scenario.sourceObjectiveCount,
     eventCount:scenario.count,rosterRows:scenario.size,personalData:false,serviceCalls:0},
   results
