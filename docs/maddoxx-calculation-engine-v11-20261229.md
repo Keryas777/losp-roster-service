@@ -355,3 +355,23 @@ Cette piste n’est pas déclarée prête: le candidat a encore un RSS Node de p
 Sur la version intégrant le cache de signatures: planificateur 510/510 tests réussis, empreintes complètes A–E réussies, Chromium et WebKit réussis, fiabilité des collectes réussie sans collecte. Worker/OAuth reste à 1 301/1 306: cinq échecs historiques (738–740 et 757–758, DD9/budgets), sans nouvelle famille d’échec Maddoxx. Les erreurs historiques n’ont pas été modifiées.
 
 Le Worker de production, ses bindings/crons, OAuth et R2 n’ont reçu aucune écriture de ce chantier. La PR #326 reste brouillon. Les mesures physiques iPhone, le vrai callback `dynamicDiscover`, Web Worker, Rust/WASM, cache persistant, dominance prouvée, bornes admissibles et prototype distant restent à qualifier.
+
+
+### Compaction des identifiants de roster — ablation appariée
+
+Le commit code `94667e4c04c8057a3018dbd07de57ea90081adc9` conserve les identifiants de lignes dans des `Uint16Array` tant que tous les identifiants tiennent sur 16 bits, puis promeut automatiquement les vecteurs concernés en `Uint32Array`. La limite ne borne pas le nombre de candidats : la promotion s’effectue avant toute valeur qui ne tiendrait pas dans 16 bits.
+
+Le workflow [52424190463](https://github.com/Keryas777/losp-roster-service/actions/runs/52424190463) compare l’ancien et le nouveau code sur le même runner Node 22, sur E synthétique, avec une chauffe, trois répétitions, puis une comparaison exacte des stratégies :
+
+| Budget | Temps avant → après | ArrayBuffers retenus avant → après | Mémoire externe avant → après | RSS froid avant → après |
+|---:|---:|---:|---:|---:|
+| 1 200 transitions | 673,330 → 667,070 ms | 2,45 → 1,20 MB | 4,75 → 3,37 MB | 300,55 → 300,58 MB |
+| 10 000 transitions | 6 269,871 → 6 384,853 ms | 21,45 → 10,63 MB | 24,19 → 13,09 MB | 785,54 → 610,38 MB |
+
+Les empreintes exactes des stratégies sont identiques aux deux budgets. Les états, profondeurs et paliers sont aussi identiques (1 201 / profondeur 2 / 6 paliers; 10 001 / profondeur 16 / 48 paliers). À 10 000 transitions, les ArrayBuffers retenus baissent de 50,4 % et la mémoire externe de 45,9 %; le RSS froid baisse de 22,3 %. Le temps médian est 1,8 % plus long dans cette ablation à 10 000 transitions, et 0,9 % plus court à 1 200. La décision est donc un gain mémoire mesuré avec un coût de calcul faible mais non nul au grand budget, pas une accélération revendiquée.
+
+Le sweep candidat séparé du run [52423630113](https://github.com/Keryas777/losp-roster-service/actions/runs/52423630113) confirme la croissance des buffers retenus avec les budgets 1 200 à 10 000. Les RSS Node restent propres au processus et non monotones selon les séries; ils ne définissent pas une limite de Safari.
+
+### Portée du profilage métier
+
+Le chemin réel dans `app.js` expose maintenant un profil opt-in avec `?maddoxxProfile=1`. Il conserve en mémoire au plus 50 résumés dans `window.__MADDOXX_PROFILE_RUNS__`, sans stockage persistant ni réseau, et sépare préparation des entrées, analyse répétée des événements, construction du modèle, temps total de `dynamicDiscover`, optimiseur, rendu, transitions et états explorés. Le callback synthétique des scripts de benchmark ne remplace pas ce profilage métier. Aucun profil issu d’un snapshot personnel ni aucune mesure iPhone n’a été réalisé; cette qualification reste ouverte.
