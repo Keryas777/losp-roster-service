@@ -4,9 +4,17 @@ import { readFile } from "node:fs/promises";
 import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
 import { classifyObjective } from "../../public/event-planner/lib/classify.js";
 import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
+import { normalizeTierRewards } from "../../public/event-planner/lib/event-analysis.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
   character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
+});
+
+test("reward normalization carries official character and promotion attributes into every view",()=>{
+  const rewards=normalizeTierRewards({rewards:{allOf:[{item:{id:"CHARACTER_PROMOTION",characterId:"Jocasta",
+    type:"diamondPromotion",diamondLevel:2,icon:"official-jocasta"},quantity:1}]}});
+  assert.deepEqual(rewards,[{id:"CHARACTER_PROMOTION",name:"",characterId:"Jocasta",quantity:1,
+    icon:"official-jocasta",premium:false,choice:false,type:"diamondPromotion",diamondLevel:2}]);
 });
 
 test("Vision and Crossbones keep their direct rewards on their own action cards",()=>{
