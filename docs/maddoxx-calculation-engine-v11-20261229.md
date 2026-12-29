@@ -291,6 +291,17 @@ Le second balayage mémoire de ce commit (même workflow) confirme l’ordre de 
 
 Le heap delta juste après la recherche varie de 110 à 443 MB avant de revenir près de 6 MB après GC. Le pic RSS reste inférieur à la première mesure V1.0 à 10 000 transitions (1,877 GB), mais ces runs ne sont pas un test comparatif simultané sur le même runner. Ces chiffres Node n’établissent aucun seuil de mémoire iOS.
 
+### Ablation copy-on-write — variante écartée
+
+Le job `cow-ablation` du run [52418198340](https://github.com/Keryas777/losp-roster-service/actions/runs/52418198340) a comparé séquentiellement les commits pré-copy-on-write `67dad0b` et copy-on-write `6383d50` sur un même runner Node 22, une chauffe et trois répétitions. Les empreintes stratégiques, compteurs, profondeurs, paliers et états de troncature sont identiques aux deux budgets.
+
+| Budget | Médiane pré-COW → COW | Facteur | p95 pré-COW → COW | RSS maximal d’un processus froid pré-COW → COW | Tas post-GC pré-COW → COW | ArrayBuffers post-GC |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 200 | 1 275,660 → 1 255,800 ms | 1,016× | 1 280,382 → 1 263,073 ms | 313,0 → 309,3 MB | 5,79 → 5,80 MB | 2,19 → 2,07 MB |
+| 10 000 | 11 123,228 → 11 075,956 ms | 1,004× | 11 209,891 → 11 127,994 ms | 752,9 → 757,6 MB | 5,88 → 5,93 MB | 21,43 → 21,30 MB |
+
+Les écarts de temps restent sous 2 % et le RSS n’a pas baissé de manière cohérente; les différences de heap et de buffers retenus sont petites. Le copy-on-write n’apporte donc pas de gain global démontré sur ce corpus. La version active a été remise à la candidate pré-COW dans le commit `e8a9503603413417cb4c1a297e76e86fa962391a`. Le test de branches sœurs qui vérifie roster, reçus et clés de réclamation reste dans la suite. Le workflow conserve des références fixes aux deux versions afin de pouvoir reproduire l’ablation.
+
 ### État de reprise
 
-Tête actuellement vérifiée : `67dad0b8b39cbc5eefd0ada5fe4174846bc1fe16`, sur la branche dédiée et toujours dans la PR #326 en brouillon. Le profil d’allocations reste un diagnostic initial sur Node; le profilage métier réel de dynamicDiscover, le Worker navigateur, Rust/WASM, le calcul distant et la recette physique iPhone ne sont pas encore qualifiés. Prochaines étapes : profilage ciblé des clones/signatures/rangs; mesure sur fixtures métier; puis prototype de worker conservant la découverte récursive, sans présenter son déplacement comme accélération intrinsèque.
+Tête code de reprise vérifiée : `e8a9503603413417cb4c1a297e76e86fa962391a`, sur la branche dédiée et dans la PR #326 en brouillon. La version copy-on-write a été écartée après ablation appariée; le moteur actif conserve la candidate pré-COW dont les empreintes exactes A–E concordent avec V3.4. Restent à qualifier : le profil métier réel de dynamicDiscover, la comparaison à temps égal sur davantage de cas, le Worker navigateur, Rust/WASM, le calcul distant et la recette iPhone. Prochaine étape technique : réutiliser les signatures de lignes de roster partagées quand une nouvelle liste de roster ne change qu’une ligne, puis mesurer l’impact avant toute conservation.
