@@ -237,3 +237,12 @@ URL de recette : https://maddoxx-v35bis-preview.deliriousfan7.workers.dev
 La recette visuelle Chromium/WebKit est passée, mais les captures automatisées n’ont pas été inspectées visuellement dans cette reprise. La validation physique iPhone et la comparaison des portraits, du recalage du texte et de la séparation des objectifs restent à effectuer par le propriétaire dans l’aperçu ci-dessus. Il faut également vérifier les données personnelles dans le parcours habituel; aucune donnée personnelle actuelle n’a été lue.
 
 Production `losp-roster-service` n’a pas été modifiée. Aucun appel Scopely supplémentaire, aucune lecture de données personnelles, aucun binding ou cron ajouté, aucune dépense.
+
+## Addendum — poursuite opérationnelle du 29 décembre 2026
+
+- Tête vérifiée de la PR #327 : `3f97ac23fe2172799dc984ef52b9bc1884372038`. PR #327 demeure ouverte, en brouillon et non fusionnée; PR #326 n’a pas été modifiée.
+- Corrections enregistrées depuis la tête précédente : récompenses directes filtrées par personnage, conservation des attributs de récompense structurés, partage d’une action uniquement pour le même personnage et exigences compatibles, libellés d’unités, reconnaissance ISO P4 niveau 3 sur 12 lignes, et identification des modes Battleworld, Arène dimensionnelle, Groël et Salle des dangers.
+- Les actions Battleworld, Groël et Arène dimensionnelle restent non réalisables tant que leur disponibilité n’est pas fournie. L’archive historique confirme les descriptions françaises réellement utilisées. Les tests ajoutés distinguent reconnaissance et disponibilité.
+- CI sur les têtes immédiatement précédentes : navigateur Chromium/WebKit #551 réussi; collecte #229 réussie. Le planificateur #537 et Worker/OAuth #1452 affichent encore l’ancien résultat « Clear Waves »; Worker/OAuth affiche en plus les cinq échecs historiques DD9/budgets (1 319/1 325). Le code actuel contient la correction d’unité et de disponibilité, mais cette correction n’est pas qualifiée tant qu’un workflow sur la tête courante ne la confirme pas.
+- Aucun déploiement, aucune collecte Scopely, aucune lecture des données personnelles et aucune modification Cloudflare n’ont été réalisés. La prévisualisation V3.5 BIS existante reste synthétique; elle n’est pas présentée comme une validation des données réelles.
+- Budget supplémentaire : 0 €. La recette physique iPhone demeure ouverte.
