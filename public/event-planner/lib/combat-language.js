@@ -37,7 +37,7 @@ function frenchCombat(s){
     name=name.replace(/^tous (?:les|ces) (?:personnages )?/,"").replace(/^des personnages /,"")
       .replace(/^(?:le |la |les |l')/,"").trim();
     const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
-    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements,
+    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,...(all?{all:true}:{})},requirements,
       ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
       ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
   }
