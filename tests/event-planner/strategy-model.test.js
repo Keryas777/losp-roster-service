@@ -171,6 +171,7 @@ test("planning keeps specific game modes and real action units",()=>{
   const row=event("battleworld");
   row.actions=[{index:0,kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",status:"doable",
     pointsPerAction:1,remaining:1,fightsLeft:1,subject:{type:"any"},requirements:{}}];
+  row.groups=[{key:"battleworld|wave",kind:"mode",mode:"battleworld",actions:[0]}];
   const summary=summarizePlayableActions({event:row.event,actions:row.actions})[0];
   assert.equal(summary.mode,"battleworld");
   assert.equal(summary.unit,"wave");
