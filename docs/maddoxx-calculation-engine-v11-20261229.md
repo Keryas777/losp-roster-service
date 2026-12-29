@@ -232,6 +232,36 @@ Les médianes de E varient fortement entre les deux séries V1.1 (0,846 s puis 1
 
 La modification du script a relancé automatiquement le workflow V1.0, y compris CP-SAT, sans changement de formulation. Cette répétition n’est pas traitée comme une nouvelle expérimentation combinatoire; les résultats CP-SAT historiques restent la référence de cette formulation.
 
+### Troisième série appariée V1.1 — profil mémoire activé
+
+Le job JavaScript apparié du run [52413315566](https://github.com/Keryas777/losp-roster-service/actions/runs/52413315566) a terminé avec succès sur Node 22. Cette exécution a activé `--expose-gc`; les snapshots post-GC et le RSS sont donc consignés, sans profiler d’allocations actif. Les temps chauds restent des mesures du moteur synthétique seul.
+
+| Cas | V3.4 médiane | Candidate V1.1 médiane | Facteur | p95 observé V3.4 / V1.1 | Transitions; profondeur; paliers |
+|---|---:|---:|---:|---:|---|
+| A | 6,311 ms | 3,045 ms | 2,07× | 10,390 / 5,742 ms | 80; 6; 4 |
+| B | 352,817 ms | 95,104 ms | 3,71× | 379,435 / 108,840 ms | 656; 32; 40 |
+| C | 6 880,284 ms | 668,620 ms | 10,29× | 6 926,727 / 683,593 ms | 1 200; 7; 21 |
+| D | 2,387 ms | 2,083 ms | 1,15× | 3,999 / 4,656 ms | 25; 26; 13 |
+| E | 23 194,707 ms | 1 687,025 ms | 13,75× | 23 375,630 / 1 731,033 ms | 1 200; 2; 6 |
+
+Les états et sorties stratégiques restent identiques dans les paires; le workflow d’empreintes exact a aussi réussi sur A–E. Les p95 sont calculés sur neuf répétitions et correspondent au maximum observé avec la convention du script. Le run complet déclenche ensuite le workflow CP-SAT V1.0 inchangé; cette répétition ne constitue pas un nouvel essai du solveur.
+
+Cette troisième série confirme les facteurs observés en V1.1 sur C et E (environ 10× et 13–14×) malgré des durées absolues variables entre runners. A et D sont petits cas, où le coût fixe réduit l’intérêt relatif. Ces chiffres ne qualifient ni le temps de préparation réel Maddoxx ni les performances mobiles.
+
+La mémoire V1.1 de ce même commit est mesurée par le run indépendant [52413315624](https://github.com/Keryas777/losp-roster-service/actions/runs/52413315624), avec un échauffement et trois répétitions. Les anciennes valeurs du run 52411478916 sont conservées plus haut. La nouvelle série montre une importante variabilité de runner et ne les remplace pas :
+
+| Budget E | Médiane / p95 chaud | Transitions; profondeur; paliers | Pic RSS froid Node | Tas après GC | External après GC | ArrayBuffers après GC |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 200 | 1 238 / 1 250 ms | 1 200; 2; 6 | 306,9 MB | 5,80 MB | 4,75 MB | 2,08 MB |
+| 2 500 | 2 615 / 2 628 ms | 2 500; 4; 12 | 532,7 MB | 5,82 MB | 7,63 MB | 5,23 MB |
+| 5 000 | 5 345 / 5 378 ms | 5 000; 8; 24 | 727,7 MB | 5,84 MB | 13,15 MB | 10,48 MB |
+| 7 000 | 7 480 / 7 507 ms | 7 000; 11; 33 | 734,2 MB | 5,90 MB | 17,59 MB | 14,86 MB |
+| 10 000 | 10 653 / 10 693 ms | 10 000; 16; 48 | 773,5 MB | 5,89 MB | 24,19 MB | 21,58 MB |
+
+Dans cette série, le heap utilisé avant GC dépasse de 110 à 443 MB son niveau avant recherche, puis redescend autour de 6 MB après GC. Cela prouve une forte quantité d’objets temporaires non retenus à la fin; cela ne mesure pas toutes les allocations cumulées ni ne localise les constructeurs responsables. Le RSS froid croît avec le budget jusqu’à 7 000 puis augmente encore à 10 000; sa forme non linéaire et sa dépendance à l’allocateur Node interdisent d’en déduire une limite Safari. Les buffers post-GC augmentent avec l’exploration et leur rétention exacte reste à expliquer.
+
+Le workflow de qualification complet sur ce commit a réussi : empreintes exactes A–E et sweep mémoire terminés. Les tests planificateur (510/510 + contrôle différentiel), Chromium, WebKit et fiabilité sont réussis. Le workflow Worker/OAuth reste à 1 301/1 306; ses cinq échecs sont les tests historiques 738–740 et 757–758, relatifs aux files DD9 et aux budgets, sans échec Maddoxx nouveau.
+
 ### Profilage opt-in du callback métier
 
 Un profilage agrégé, sans contenu personnel, est ajouté à renderEmbeddedPlanning. Il s’active uniquement avec le paramètre URL maddoxxProfile=1 et conserve au plus cinquante résumés en mémoire dans window.__MADDOXX_PROFILE_RUNS__. Il distingue préparation d’entrée, analyse d’événements simulés, construction du modèle par dynamicDiscover, temps total du moteur et restitution DOM. Il enregistre seulement temps, volumes agrégés et statut tronqué; il n’écrit rien dans le stockage et n’envoie rien au réseau.
@@ -240,4 +270,4 @@ Cette instrumentation permet une mesure sur les données du navigateur existante
 
 ### État de reprise
 
-Tête actuelle après commit d’instrumentation : à vérifier dans la PR. Le profilage ne modifie pas les paramètres de recherche. La suite suivante est : valider cette instrumentation par tests et navigateurs; instrumenter davantage strategy-model.js sur fixtures; rechercher la cause des buffers post-GC; mesurer dynamicDiscover réel; ensuite construire un worker candidat qui garde la récursion dynamique, puis comparer Rust/WASM uniquement sur les noyaux dominants. Aucune recette physique, prévisualisation, migration distante ou fusion n’est acquise.
+Tête actuellement vérifiée : `d113c56387dd22ed248ce5d3532a4c8cecdc889a`, sur la branche dédiée et toujours dans la PR #326 en brouillon. Le profilage ne modifie pas les paramètres de recherche. La suite suivante est : profiler les sites d’allocation par échantillonnage V8; mesurer le callback réel sur un snapshot déjà disponible ou une fixture métier autorisée; instrumenter davantage strategy-model.js sur fixtures si nécessaire; expliquer la rétention des ArrayBuffers; ensuite construire un worker candidat qui garde la récursion dynamique, puis comparer Rust/WASM uniquement sur les noyaux dominants. Aucune recette physique, prévisualisation, migration distante ou fusion n’est acquise.
