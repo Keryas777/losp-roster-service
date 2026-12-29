@@ -62,6 +62,20 @@ export function parseCombatDescription(text){
   }
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
+  if(/^defend(?:ing)? in (?:the )?dimensional arena[.!]?$/.test(s))
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true};
+  const modePlay=s.match(/^(participate in|play|fight|win) (?:a |one )?(battle|match|game) (?:in|on) (?:the )?(.+?)[.!]?$/);
+  if(modePlay){
+    const mode=modes.find(([,pattern])=>pattern.test(modePlay[3]))?.[0];
+    if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
+      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{}),winRequired:modePlay[1]==='win'};
+  }
+  const directMode=s.match(/^(?:participate in|play|fight) (?:the )?(dimensional arena|danger room|battleworld|countdown to groel)[.!]?$/);
+  if(directMode){
+    const mode=modes.find(([,pattern])=>pattern.test(directMode[1]))?.[0];
+    if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
+      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
+  }
   const french=frenchCombat(s);if(french)return french;
   const isoFight=s.match(/^(?:play|fight|battle)\s+with\s+(.+?)\s+at\s+iso-?8\s+(?:p|tier\s*)(\d+)\s+(?:level|lvl)\s*(\d+)[.!]?$/);
   if(isoFight)return {kind:"fight",mode:"any",modes:["any"],
