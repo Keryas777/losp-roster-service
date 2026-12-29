@@ -9,6 +9,12 @@ const rosterRows=Number(process.env.MADDOXX_DISCOVERY_ROSTER||24);
 const budgets=(process.env.MADDOXX_DISCOVERY_BUDGETS||"1200,5000").split(",").map(Number).filter(Number.isSafeInteger);
 const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
 const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows});
+const searchEvents=scenario.selectedRows.map(source=>({
+  ...source.analysis.event,currentPoints:source.analysis.event.points,tiers:source.analysis.tiers,freePoints:0
+}));
+const targets=Object.fromEntries(searchEvents.map(event=>[event.id,event.tiers.at(-1)?.tier??0]));
+if(searchEvents.length!==scenario.count||searchEvents.some(event=>!Number.isSafeInteger(event.currentPoints)||!Array.isArray(event.tiers)))
+  throw new Error("synthetic event analyses did not produce optimizer-compatible events");
 const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]||0;};
 const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
 const results=[];
@@ -22,7 +28,7 @@ for(const budget of budgets){
       eventsReanalyzed:0,optionsReturned:0};
     const started=performance.now();
     const result=await optimizeDynamicStrategicPlanAsync({
-      events:scenario.selectedRows.map(source=>({...source.analysis.event,freePoints:0})),targets:scenario.targets,
+      events:searchEvents,targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
       maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
