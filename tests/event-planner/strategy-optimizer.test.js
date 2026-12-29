@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { optimizeStrategicPlan, optimizeDynamicStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+import { optimizeStrategicPlan, optimizeDynamicStrategicPlan, optimizeDynamicStrategicPlanAsync } from "../../public/event-planner/lib/strategy-optimizer.js";
 import { projectedTierRewardSources } from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
@@ -437,4 +437,34 @@ test("dynamic re-investment crosses event boundaries and returns to the first ev
   assert.deepEqual(strategy.events.filter(row=>row.pointsGained>0).map(row=>row.id).sort(),["first","second"]);
   assert.ok(strategy.steps.findIndex(step=>step.id==="upgrade:one")<strategy.steps.findIndex(step=>step.id==="upgrade:two"));
   assert.ok(strategy.steps.some(step=>step.kind==="claim"));
+});
+
+
+test("async dynamic search yields progressive snapshots and matches the synchronous oracle",async()=>{
+  const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
+  const events=[{...event("cascade",[
+    {tier:1,goal:1,rewards:[{id:"G21",quantity:1}]},
+    {tier:2,goal:2,rewards:[{id:"G21",quantity:1}]}
+  ]),claimableTiersKnown:true}];
+  const discover=state=>{
+    const options=[];
+    if(!state.uses.has("start"))options.push({id:"start",kind:"action",label:"Free action",maxUses:1,
+      gainRows:[{eventId:"cascade",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}});
+    const character=state.roster.find(row=>row.gearTier===20);
+    if(character&&(state.receipts.G21||0)-(state.spent.G21||0)>0)options.push({id:"g21:"+character.id,kind:"upgrade",
+      label:"Gear "+character.id,maxUses:1,gains:{cascade:1},costs:[{resource:"G21",quantity:1}],
+      presentation:{kind:"gearTier",character:{id:character.id},from:20,to:21}});
+    return options;
+  };
+  const input={now,events,targets:{cascade:2},stock:{G21:0},initialState:{roster},maxDepth:12,
+    maxNodes:100,maxStates:16,maxAlternatives:5};
+  const reference=optimizeDynamicStrategicPlan({...input,discoverOptions:discover});
+  const progress=[];
+  const candidate=await optimizeDynamicStrategicPlanAsync({...input,discoverOptions:async state=>discover(state),
+    onProgress:snapshot=>progress.push(snapshot)});
+  assert.deepEqual(candidate,reference);
+  assert.ok(progress.length>0);
+  assert.ok(progress.some(snapshot=>snapshot.strategies.some(strategy=>
+    strategy.steps.some(step=>step.kind==="claim")||strategy.steps.some(step=>step.kind==="upgrade"))));
+  assert.ok(progress.at(-1).nodes<=candidate.nodes);
 });
