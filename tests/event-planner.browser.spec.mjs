@@ -670,7 +670,10 @@ try{
       await capture("avant-analyse");
       await browser.close();await new Promise(r=>server.close(r));process.exit(0);
     }
-    const rewardDetails=page.locator("#selected-event details.event-source-details").first();
+    const sourceSection=page.locator("#selected-event details.planner-more")
+      .filter({has:page.locator(":scope > summary").filter({hasText:"Paliers et sources de points"})}).first();
+    await sourceSection.locator(":scope > summary").click();
+    const rewardDetails=sourceSection.locator("details.event-source-details").first();
     await rewardDetails.locator(":scope > summary").click();
     const rewardBracket=rewardDetails.locator("details.event-bracket-details").first();
     await rewardBracket.locator(":scope > summary").click();
