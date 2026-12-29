@@ -654,7 +654,7 @@ function renderEvents(){
 }
 function statusTag(status){const labels={done:"Terminé confirmé",doable:"Faisable gratuitement",resource:"Ressource à prévoir",blocked:"Personnages à améliorer",unknown:"Progression ou faisabilité inconnue"};return labels[status]||"Données indisponibles";}
 function modeLabelFr(mode){
-  const labels={raid:"Raid",war:"Guerre",arena:"Arène",blitz:"Choc",crucible:"Épreuve cosmique",rta:"Arène en temps réel",campaign:"Campagne",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",any:"combat"};
+  const labels={raid:"Raid",war:"Guerre",arena:"Arène",blitz:"Choc",crucible:"Épreuve cosmique",rta:"Arène en temps réel",campaign:"Campagne",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",countdownGroel:"Compte à rebours de Groël",any:"combat"};
   return labels[mode]||null;
 }
 function characterNameFr(character){
@@ -1196,7 +1196,7 @@ function compactDetails(parent,title,build){
   });
   parent.append(details);return details;
 }
-function compactMode(mode){return ({blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers"})[mode]||"Combat";}
+function compactMode(mode){return ({blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers",countdownGroel:"Compte à rebours de Groël"})[mode]||"Combat";}
 function compactActionLabel(group){
   if(group.login)return "Connexion quotidienne";
   const names=group.characters.map(characterNameFr);
