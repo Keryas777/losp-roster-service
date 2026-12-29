@@ -69,7 +69,7 @@ test('modes seuls, liste de modes, mode inconnu', () => {
         {kind:'fight',mode:'dimensionArena',modes:['dimensionArena'],
           subject:{type:'named',name:'captain america'},requirements:{},requiresAvailability:true,unit:'combat'});
     assert.deepEqual(classifyObjective('Defend in the Dimensional Arena'),
-        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true});
+        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true,unit:'defense'});
     assert.deepEqual(classifyObjective('Win a match in the Dimensional Arena'),
         {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,winRequired:true});
     assert.deepEqual(classifyObjective('Participate in a battle in the Dimensional Arena'),
