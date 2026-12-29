@@ -195,6 +195,6 @@ test("archived Tyrannie d’émeraude ISO P4 level 3 methods resolve through off
   assert.deepEqual(result.actions.map(action=>action.character?.id),characters.map(character=>character.id));
   assert.ok(result.actions.every(action=>action.requirements.iso===18&&action.requirements.isoTier===4&&action.requirements.isoLevel===3));
   assert.equal(result.actions[0].status,"doable");
-  assert.equal(result.actions[0].requirementDetails[0].facts[0].status,"met");
+  assert.equal(result.actions[0].requirementDetails[0].status,"met");
   assert.ok(result.actions.slice(1).every(action=>action.status==="blocked"&&action.reason?.code==="iso"));
 });
