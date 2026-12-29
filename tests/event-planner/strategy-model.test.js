@@ -153,12 +153,12 @@ test("cross-event combat reuse requires the identical named characters and requi
     now
   });
   const actions=result.options.filter(option=>option.kind==="action");
-  assert.equal(actions.length,4);
+  assert.equal(actions.length,3);
   const captain=actions.find(option=>option.presentation.characters.some(person=>person.id==="CaptainAmerica")&&
     option.gainRows.some(row=>row.eventId==="alpha"));
   assert.equal(captain.presentation.mode,"blitz");
   assert.deepEqual(captain.presentation.characters.map(person=>person.id),["CaptainAmerica"]);
-  assert.deepEqual(captain.presentation.events.sort(),["alpha","beta"]);
+  assert.deepEqual(captain.presentation.events.sort(),["alpha","beta","epsilon"]);
   assert.ok(actions.some(option=>option.presentation.characters.some(person=>person.id==="B")));
   assert.ok(actions.some(option=>option.presentation.characters.length===0));
   assert.ok(actions.some(option=>option.gainRows.some(row=>row.eventId==="epsilon")));
