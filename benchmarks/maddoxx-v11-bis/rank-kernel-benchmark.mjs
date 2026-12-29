@@ -66,7 +66,7 @@ function jsRankBatch(){
       criterion===1?[eventsWithTiers,tiers,targetsReached]:[tiers,targetsReached,eventsWithTiers];
     const at=state*9;
     output[at]=base[0];output[at+1]=base[1];output[at+2]=base[2];
-    output[at+3]=tiers;output[at+4]=eventsWithTiers;output[at+5]=-pending[state];
+    output[at+3]=criterion===0?tiers:0;output[at+4]=criterion===0?eventsWithTiers:0;output[at+5]=-pending[state];
     output[at+6]=economics[state];output[at+7]=-spent[state];output[at+8]=-depth[state];
   }
   return output;
