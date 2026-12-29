@@ -1783,6 +1783,13 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
       if(unknown.length)compactDetails(root,`À vérifier · ${unknown.length}`,body=>compactObjectiveRows(body,unknown,{phase:true}));
       compactRewards(root,resolved);
     }else compactEventSections(root,resolved);
+    const data=fr||event;
+    // Keep the full milestone source available for inspection even when analysis
+    // succeeds; the compact planner summary is not a substitute for source rows.
+    if(data?.milestone)
+      compactDetails(root,"Paliers et sources de points",details=>renderMilestoneData(details,data.milestone));
+    else if(data?.blitz)
+      compactDetails(root,"Paliers et classements",details=>renderMilestoneData(details,data.blitz));
   }else{
     root.append(el("p","muted","La planification reste indisponible avec les données reçues."));
     const data=fr||event;
