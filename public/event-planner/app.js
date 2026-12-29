@@ -1,8 +1,8 @@
-import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,tierRewardEntries,actionMembersForCharacter,directRewardGroupsForActionMembers} from "./lib/objective-ledger.js";
+import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,tierRewardEntries,rewardChoiceLabel,actionMembersForCharacter,directRewardGroupsForActionMembers} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
-import {overviewProgress,overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter,gearRequirementLabel} from "./lib/overview-presentation.js";
+import {overviewProgress,overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,overviewTargetTier,overviewFreeWithoutCounter,gearRequirementLabel,isoRequirementLabel} from "./lib/overview-presentation.js";
 import {gearResourceRoutes} from "./lib/gear-resources.js";
 import { analyzeMilestoneEvent, withPersonalScoring } from "./lib/event-analysis.js";
 import { RESOURCES, classifyObjective, observeEvent, resourcesInUse, declareResource, refreshResource, estimateResource, parseQuantity, buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId, normalizeInventoryQuantity, optimizeTrainingRoutes, resolveYellowStarShardCost, sharedUpgradeRecommendations, buildStrategicOptimization, missingStrategicPrerequisiteLevers } from "./lib/index.js";
@@ -965,7 +965,10 @@ function renderCommandCenterReward(reward){
   const label=reward.id?.startsWith("EVTA_META_")?"points de phase":rewardNameFr(reward);
   const copy=el("span","",`${fmt(reward.quantity)} ${label}`);copy.dataset.rewardLabel="";
   row.dataset.rewardReference=reward.id||"";row.dataset.rewardQuantity=String(reward.quantity);
-  row.append(copy);queueRewardReferences([reward]);
+  row.append(copy);
+  const choice=rewardChoiceLabel(reward);
+  if(choice)row.append(el("span","status status--unknown",choice));
+  queueRewardReferences([reward]);
   return row;
 }
 function renderCommandCenterLines(parent,mission){
@@ -998,7 +1001,7 @@ function rewardListRows(parent,rewards){
     if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
     row.append(el("span","",label));
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
-    if(entry.choice===true)row.append(el("span","status status--unknown","Au choix"));
+    const choice=rewardChoiceLabel(entry);if(choice)row.append(el("span","status status--unknown",choice));
     list.append(row);
   }
   parent.append(list);
@@ -1320,7 +1323,8 @@ function compactRewards(parent,analysis){
       const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${pointCount(tier.goal)} · ${status}`));
       for(const reward of tier.rewards){
         const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
-        chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+(reward.premium?" · Passe Premium":"")));row.append(chip);
+        chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
+          (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":"")));row.append(chip);
       }
       parent.append(row);
     };
@@ -1364,7 +1368,7 @@ function objectiveStateLabel(action){
 }
 // Character facts remain visible even when the event counter is missing.
 function overviewTarget(character,fact){
-  if(!character?.id||!["gearTier","level","yellowStars"].includes(fact.code)||
+  if(!character?.id||!["gearTier","level","yellowStars","iso"].includes(fact.code)||
     !Number.isSafeInteger(fact.have)||fact.have>=fact.need)return null;
   return upgradeCostTarget({kind:fact.code,character,from:fact.have,to:fact.need});
 }
@@ -1515,7 +1519,7 @@ function requirementResources(parent,character,fact){
 function renderRequirementFacts(parent,action){
   const details=action.requirementDetails||[];
   const groups=details.length&&details[0]?.facts?details:[{facts:details}];
-  const labels={yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"paliers d’équipement",level:"niveaux"};
+  const labels={yellowStars:"étoiles jaunes",redStars:"étoiles rouges",gearTier:"paliers d’équipement",level:"niveaux",iso:"ISO-8"};
   for(const group of groups){
     if(!group.facts?.length)continue;
     if(group.character)parent.append(el("span","row-detail",characterNameFr(group.character)));
@@ -1532,6 +1536,8 @@ function renderRequirementFacts(parent,action){
         }
       }
       if(fact.code==="gearTier")line.append(el("strong","",gearRequirementLabel(fact.have,fact.need)));
+      else if(fact.code==="iso")line.append(el("span",fact.status==="met"?"status status--done":"",
+        isoRequirementLabel(fact.have,fact.need)));
       else line.append(el("span","",fact.have===null?`Objectif · ${fact.need} ${labels[fact.code]}`:`${fact.have}/${fact.need} ${labels[fact.code]}`));
       if(fact.missing>0){
         const noun=fact.code==="gearTier"?"palier":fact.code==="level"?"niveau":"étoile";
@@ -2986,13 +2992,15 @@ function renderRewardSearch(){
     const meta=el("span","reward-resource__meta",group.sources.length+" source"+(group.sources.length===1?"":"s"));
     summary.append(title,meta);
     if(group.claimableQuantity>0)summary.append(el("span","reward-resource__claimable",fmt(group.claimableQuantity)+" à réclamer"));
+    if(group.claimableChoiceSources>0)summary.append(el("span","reward-resource__claimable","Choix disponibles"));
     details.append(summary);
     const body=el("div","reward-resource__sources");
     for(const match of group.sources){
       const row=el("div","reward-source"),copy=el("div","planner-compact-copy");
       const origin=match.source==="objective"?"Objectif · "+(match.objectiveLabel||"Action"):"Palier "+match.tier;
       copy.append(el("strong","",match.eventName+" · "+origin));
-      copy.append(el("span","row-detail",fmt(match.reward.quantity)+" · "+rewardNameFr(match.reward)+" · "+statusLabels[match.status]));
+      copy.append(el("span","row-detail",fmt(match.reward.quantity)+" · "+rewardNameFr(match.reward)+" · "+statusLabels[match.status]+
+        (rewardChoiceLabel(match.reward)?" · "+rewardChoiceLabel(match.reward):"")));
       if(Number.isSafeInteger(match.progress)&&Number.isSafeInteger(match.cap))
         copy.append(el("span","row-detail",fmt(match.progress)+" / "+fmt(match.cap)));
       if(match.score!==null&&Number.isSafeInteger(match.goal))copy.append(el("span","row-detail",fmt(match.score)+" / "+pointCount(match.goal)));
