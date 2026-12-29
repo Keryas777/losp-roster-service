@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {buildStrategicOptimization,missingStrategicPrerequisiteLevers} from "../../public/event-planner/lib/strategy-model.js";
+import {buildStrategicOptimization,missingStrategicPrerequisiteLevers,summarizeSharedPlayableActions} from "../../public/event-planner/lib/strategy-model.js";
 
 const now=1_800_000_000;
 const tiers=[{tier:1,goal:10,rewards:[{name:"Palier test",quantity:1}]}];
@@ -212,4 +212,27 @@ test("model adapter invokes state-aware discovery after simulated tier claims",(
   assert.equal(result.searchMode,"dynamic-bounded");
   assert.ok(result.strategies.some(strategy=>strategy.steps.some(step=>step.kind==="claim")&&
     strategy.steps.some(step=>step.kind==="upgrade")));
+});
+
+
+test("one confirmed action for the same character satisfies multiple minimum gear thresholds without merging another character",()=>{
+  const makeAction=(index,characterId,gearTier,phasePoints)=>({
+    index,kind:"fight",mode:"blitz",status:"doable",character:{id:characterId,name:characterId},
+    subject:{type:"character"},requirements:{gearTier},remaining:1,pointsPerAction:1,
+    phasePoints,fightsLeft:1
+  });
+  const analysis={event:{id:"emerald",name:"Tyrannie d’émeraude",endTime:now+3600},actions:[
+    makeAction(0,"Vision",19,10),
+    makeAction(1,"Vision",20,20),
+    makeAction(2,"Crossbones",19,7)
+  ]};
+  const groups=summarizeSharedPlayableActions([analysis],now);
+  assert.equal(groups.length,2);
+  const vision=groups.find(group=>group.characters.some(person=>person.id==="Vision"));
+  const crossbones=groups.find(group=>group.characters.some(person=>person.id==="Crossbones"));
+  assert.equal(vision.uses,1);
+  assert.equal(vision.rows.length,2);
+  assert.equal(vision.events[0].points,30);
+  assert.equal(crossbones.rows.length,1);
+  assert.equal(crossbones.events[0].points,7);
 });
