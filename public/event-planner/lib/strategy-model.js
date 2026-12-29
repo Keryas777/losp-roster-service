@@ -141,7 +141,7 @@ function costOptions(candidate,candidates,strategicFor){
   });
 }
 
-const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel"};
+const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers"};
 const modeLabel=mode=>modeNames[mode]||"Combat";
 function actionModes(action){
   const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
@@ -225,12 +225,12 @@ function combatOption(group,index){
   const characters=[...group.characters.values()];
   const mode=group.modes[0]||null;
   const subject=characters.map(character=>character.name||character.id).join(" + ")||
-    (group.trait?"Équipe de trait":"Personnage admissible");
+    (group.trait?"Équipe de trait":"Personnage de votre choix");
   const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
   return {id:`action:${group.login?"login":index}`,label,kind:"action",
     baseline:group.rows.every(row=>row.action.status==="doable"&&!row.action.assumedUnknownProgress),
     maxUses:Math.max(...group.rows.map(row=>row.available)),
-    presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
+    presentation:{mode,unit:group.login?"login":group.unit,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))],sourceKeys:group.rows.map(row=>String(row.eventId)+":"+row.action.index).sort()},
      endTime:Math.min(...group.rows.map(row=>Number.isFinite(row.action.deadline)?Math.min(row.action.deadline,row.endTime):row.endTime)),
     timePerUseSeconds:group.login?86400:0,
@@ -479,7 +479,7 @@ export function summarizePlayableActions(analysis){
     const points=group.rows.reduce((sum,row)=>sum+(Number.isSafeInteger(row.action.phasePoints)
       ? (uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
       : Math.min(row.action.remaining,uses*row.action.pointsPerAction)),0);
-    return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
+    return {uses,points,mode:group.modes[0]||null,unit:group.login?"login":group.unit,characters:[...group.characters.values()],
       trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
 }
