@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
+import { classifyObjective } from "../../public/event-planner/lib/classify.js";
+import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
   character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
@@ -68,4 +70,18 @@ test("portrait-free planner cards retain the same text column and portrait image
   assert.match(css,/\.shared-upgrade-recommendation \.action-row__copy\{grid-column:2\}/);
   assert.match(css,/\.objective-group-summary:not\(:has\(>\.objective-group-portrait\)\)::before/);
   assert.match(css,/\.objective-group-portrait\{[^}]*object-fit:contain/);
+});
+
+
+test("observed French ISO-8 P4 level 3 descriptions resolve with the generic rule",()=>{
+  const names=["Maestro","Blue Marvel","Tornade (Puissante)","Morph","Angel","Wolverine","Jubilé",
+    "Surfer d’argent (Briseur)","Ronan l’Accusateur","Minn-Erva","Cull Obsidian","Ebony Maw"];
+  const characters=names.map((name,index)=>({id:"iso-character-"+index,nameFr:name,nameEn:"ISO Character "+index}));
+  const resolveSubject=createSubjectResolver({characters});
+  for(const [index,name] of names.entries()){
+    const parsed=classifyObjective("Jouer avec "+name+" à l’ISO-8 P4 niveau 3");
+    assert.equal(parsed.kind,"fight",name);
+    assert.deepEqual(parsed.requirements,{isoTier:4,isoLevel:3},name);
+    assert.deepEqual(resolveSubject(parsed.subject),{type:"character",id:"iso-character-"+index},name);
+  }
 });
