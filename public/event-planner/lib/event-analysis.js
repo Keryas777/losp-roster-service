@@ -103,14 +103,19 @@ function unmetRequirement(rosterEntry, requirements) {
     return null;
 }
 
-export function normalizeTierRewards(tier) {
-    const allOf=tier?.rewards?.allOf,anyOf=tier?.rewards?.anyOf;
-    const items=Array.isArray(allOf)&&allOf.length?allOf:
-        Array.isArray(anyOf)?anyOf:Array.isArray(allOf)?allOf:[];
-    const choice=items===anyOf&&Array.isArray(anyOf);
+export function normalizeTierRewards(tier, fallbackTier = null) {
+    const preferred=tier?.rewards||{},fallback=fallbackTier?.rewards||{};
+    const select=(primary,secondary)=>{
+        if(Array.isArray(primary)&&primary.length)return primary;
+        if(Array.isArray(secondary)&&secondary.length)return secondary;
+        if(Array.isArray(primary))return primary;
+        return Array.isArray(secondary)?secondary:[];
+    };
+    const allOf=select(preferred.allOf,fallback.allOf);
+    const anyOf=select(preferred.anyOf,fallback.anyOf);
     const semanticFields=["type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
         "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId"];
-    return items.map((reward) => {
+    const normalize=(items,choice)=>items.map((reward) => {
         const item = reward.item || reward;
         const normalized={ id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
             quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium),
@@ -121,6 +126,7 @@ export function normalizeTierRewards(tier) {
         }
         return normalized;
     });
+    return [...normalize(allOf,false),...normalize(anyOf,true)];
 }
 
 // Plusieurs méthodes sous un même plafond : acceptées seulement si aucune n'est liée au roster
@@ -464,10 +470,9 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
         .map(([key, tier]) => {
             const localizedTier=frTiers[key];
             const hasRewardData=value=>Array.isArray(value?.rewards?.allOf)||Array.isArray(value?.rewards?.anyOf);
-            const rewardSource=hasRewardData(localizedTier)?localizedTier:
-                hasRewardData(tier)?tier:(localizedTier||tier);
             return {tier:Number(key)+offset,goal:Number(tier.goal)||0,
-                rewards:normalizeTierRewards(rewardSource),rewardDataKnown:hasRewardData(rewardSource)};
+                rewards:normalizeTierRewards(localizedTier,tier),
+                rewardDataKnown:hasRewardData(localizedTier)||hasRewardData(tier)};
         })
         .sort((a, b) => a.tier - b.tier);
     const tierFor = (total) => tiers.filter((tier) => tier.goal <= total).reduce((best, tier) => Math.max(best, tier.tier), 0);
