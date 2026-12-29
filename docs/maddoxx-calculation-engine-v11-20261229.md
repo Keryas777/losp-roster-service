@@ -375,3 +375,18 @@ Le sweep candidat séparé du run [52423630113](https://github.com/Keryas777/los
 ### Portée du profilage métier
 
 Le chemin réel dans `app.js` expose maintenant un profil opt-in avec `?maddoxxProfile=1`. Il conserve en mémoire au plus 50 résumés dans `window.__MADDOXX_PROFILE_RUNS__`, sans stockage persistant ni réseau, et sépare préparation des entrées, analyse répétée des événements, construction du modèle, temps total de `dynamicDiscover`, optimiseur, rendu, transitions et états explorés. Le callback synthétique des scripts de benchmark ne remplace pas ce profilage métier. Aucun profil issu d’un snapshot personnel ni aucune mesure iPhone n’a été réalisé; cette qualification reste ouverte.
+
+
+### Seconde série appariée V3.4 / candidate
+
+Le run [52422389740](https://github.com/Keryas777/losp-roster-service/actions/runs/52422389740) a refait la comparaison avec neuf répétitions chaudes et une chauffe, sur le même runner Node 22. Cette série, antérieure au compactage 16 bits, est conservée à côté de la première car les runners et les temps bruts diffèrent :
+
+| Cas | V3.4 médiane | Candidate médiane | Facteur | Transitions; profondeur; paliers |
+|---|---:|---:|---:|---:|
+| A | 5,913 ms | 2,882 ms | ×2,05 | 80; 6; 4 |
+| B | 349,374 ms | 51,940 ms | ×6,73 | 656; 32; 40 |
+| C | 6 895,330 ms | 311,041 ms | ×22,17 | 1 200; 7; 21 |
+| D | 2,191 ms | 1,950 ms | ×1,12 | 25; 26; 13 |
+| E | 23 493,991 ms | 848,739 ms | ×27,68 | 1 200; 2; 6 |
+
+Les empreintes exactes A–E de la même révision sont passées dans le run [52422389730](https://github.com/Keryas777/losp-roster-service/actions/runs/52422389730). B, C et E restent bornés par les limites; cela ne prouve pas l’optimum. E à 10 000 transitions a pris 7 803,936 ms, profondeur 16, 48 paliers et RSS de processus froid 797,9 MB. La comparaison appariée avant/après des IDs de roster montre ensuite que le compactage garde les sorties exactes avec un temps à 10 000 transitions de 6 384,853 ms sur son propre runner; les facteurs ne sont pas multipliés entre séries.
