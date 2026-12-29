@@ -33,6 +33,22 @@ test("tier rewards preserve required and choice sources with per-list English fa
   ]);
 });
 
+test("tier rewards preserve required and choice sources with per-list English fallback",()=>{
+  const english={rewards:{
+    allOf:[{item:{id:"EN_GOLD",name:"Gold",icon:"gold-en"},quantity:200}],
+    anyOf:[{item:{id:"JOC_CHARACTER",name:"Jocasta",characterId:"Jocasta",icon:"jocasta-official"},quantity:45}]
+  }};
+  const french={rewards:{
+    allOf:[{item:{id:"FR_GOLD",name:"Or",icon:"gold-fr"},quantity:200}],
+    anyOf:[]
+  }};
+  const rewards=normalizeTierRewards(french,english);
+  assert.deepEqual(rewards.map(({id,name,characterId,quantity,icon,choice})=>({id,name,characterId,quantity,icon,choice})),[
+    {id:"FR_GOLD",name:"Or",characterId:null,quantity:200,icon:"gold-fr",choice:false},
+    {id:"JOC_CHARACTER",name:"Jocasta",characterId:"Jocasta",quantity:45,icon:"jocasta-official",choice:true}
+  ]);
+});
+
 test("Vision and Crossbones keep their direct rewards on their own action cards",()=>{
   const members=[
     {action:action("Vision","vision-g19",[{id:"STRIKE",quantity:20},{id:"GOLD",quantity:250000}]),available:1},
