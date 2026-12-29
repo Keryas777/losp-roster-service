@@ -21,7 +21,7 @@ test('toutes les lignes réelles gardent leur classement relu', () => {
 
 test('combats : « Play » et « Battle », mode, exigences', () => {
     assert.deepEqual(classifyObjective('Play Blitz with Ultron at GT21'),
-        { kind: 'fight', mode: 'blitz', modes: ['blitz'], subject: { type: 'named', name: 'Ultron' }, requirements: { gearTier: 21 } });
+        { kind: 'fight', mode: 'blitz', modes: ['blitz'], subject: { type: 'named', name: 'Ultron' }, requirements: { gearTier: 21 }, unit: 'combat' });
     assert.deepEqual(classifyObjective('Battle with Rogue at Gear Tier 20').requirements, { gearTier: 20 });
     assert.deepEqual(classifyObjective('Play with Cyclops (Mighty) at 7 Yellow Stars and Gear Tier 21').requirements, { yellowStars: 7, gearTier: 21 });
     assert.equal(classifyObjective('Battle in War with Shadow Conclave').mode, 'war');
@@ -29,7 +29,7 @@ test('combats : « Play » et « Battle », mode, exigences', () => {
     assert.deepEqual(classifyObjective('Play a Battle with Vision').subject, { type: 'named', name: 'Vision' });
     for (const text of ['Play Battle with Tech Characters', 'Play a Battle with Tech Characters', 'Play Battles with Tech Characters']) {
         assert.deepEqual(classifyObjective(text), {
-            kind: 'fight', mode: 'any', modes: [], subject: { type: 'trait', name: 'Tech' }, requirements: {}
+            kind: 'fight', mode: 'any', modes: [], subject: { type: 'trait', name: 'Tech' }, requirements: {}, unit: 'combat'
         }, text);
     }
 });
@@ -64,10 +64,10 @@ test('modes seuls, liste de modes, mode inconnu', () => {
         {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
     assert.deepEqual(classifyObjective('Play Dimensional Arena with Captain America'),
         {kind:'fight',mode:'dimensionArena',modes:['dimensionArena'],
-          subject:{type:'named',name:'Captain America'},requirements:{},requiresAvailability:true});
+          subject:{type:'named',name:'Captain America'},requirements:{},requiresAvailability:true,unit:'combat'});
     assert.deepEqual(classifyObjective('Combattre en Arène dimensionnelle avec Captain America'),
         {kind:'fight',mode:'dimensionArena',modes:['dimensionArena'],
-          subject:{type:'named',name:'captain america'},requirements:{},requiresAvailability:true});
+          subject:{type:'named',name:'captain america'},requirements:{},requiresAvailability:true,unit:'combat'});
     assert.deepEqual(classifyObjective('Defend in the Dimensional Arena'),
         {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true});
     assert.deepEqual(classifyObjective('Win a match in the Dimensional Arena'),
