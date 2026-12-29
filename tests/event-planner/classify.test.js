@@ -49,6 +49,12 @@ test('modes seuls, liste de modes, mode inconnu', () => {
         {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
     assert.deepEqual(classifyObjective('Jouer au Compte à rebours de Groël'),
         {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
+    assert.deepEqual(classifyObjective('Play Dimensional Arena with Captain America'),
+        {kind:'fight',mode:'dimensionArena',modes:['dimensionArena'],
+          subject:{type:'named',name:'Captain America'},requirements:{},requiresAvailability:true});
+    assert.deepEqual(classifyObjective('Combattre en Arène dimensionnelle avec Captain America'),
+        {kind:'fight',mode:'dimensionArena',modes:['dimensionArena'],
+          subject:{type:'named',name:'captain america'},requirements:{},requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play Galactic Tag with Ultron'), { kind: 'unknown', reasonCode: 'unknownMode' });
 });
 
