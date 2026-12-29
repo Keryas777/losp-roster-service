@@ -18,29 +18,35 @@ if(searchEvents.length!==scenario.count||searchEvents.some(event=>!Number.isSafe
 const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]||0;};
 const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
 const results=[];
-for(const budget of budgets){
+const baselineSignatures=new Map();
+for(const cacheAnalysis of [false,true]){
+ for(const budget of budgets){
   const samples=[];
   let expectedStrategies=null;
   for(let repetition=0;repetition<repeats;repetition++){
     global.gc?.();
     const profile={dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
       modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
-      eventsReanalyzed:0,optionsReturned:0};
+      eventsReanalyzed:0,optionsReturned:0,analysisCacheHits:0,analysisCacheMisses:0};
     const started=performance.now();
     const result=await optimizeDynamicStrategicPlanAsync({
       events:searchEvents,targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
       maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
-      discoverOptions:scenario.createDynamicDiscover({profile,yieldBetweenEvents:true})
+      discoverOptions:scenario.createDynamicDiscover({profile,yieldBetweenEvents:true,cacheAnalysis})
     });
     const elapsed=performance.now()-started;
     const strategies=(result.strategies||[]).map(row=>JSON.stringify({
       steps:row.steps,events:row.events,costs:row.costs,selected:row.selected
     }));
     const signature=JSON.stringify(strategies);
+    const exactKey=budget+":"+repetition;
     if(expectedStrategies===null)expectedStrategies=signature;
     else if(signature!==expectedStrategies)throw new Error("non-deterministic strategy output across matched repeats");
+    if(cacheAnalysis){
+      if(baselineSignatures.get(exactKey)!==signature)throw new Error("analysis cache changed exact strategy output");
+    }else baselineSignatures.set(exactKey,signature);
     global.gc?.();
     const memory=process.memoryUsage();
     samples.push({
@@ -52,11 +58,13 @@ for(const budget of budgets){
       maxDynamicEventAnalysisMs:profile.maxDynamicEventAnalysisMs,modelBuildMs:profile.modelBuildMs,
       maxModelBuildMs:profile.maxModelBuildMs,dynamicDiscoverMs:profile.dynamicDiscoverMs,
       maxDynamicDiscoverMs:profile.maxDynamicDiscoverMs,
+      analysisCacheHits:profile.analysisCacheHits,analysisCacheMisses:profile.analysisCacheMisses,
       heapUsedAfterGc:memory.heapUsed,arrayBuffersAfterGc:memory.arrayBuffers,rssAfterGc:memory.rss
     });
   }
   results.push({
-    budget,repeats,medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
+    cacheAnalysis:cacheAnalysis?"on":"off",budget,repeats,
+    medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
     medianNodes:median(samples.map(row=>row.nodes)),medianStatesExplored:median(samples.map(row=>row.statesExplored)),
     medianBestDepth:median(samples.map(row=>row.bestDepth)),medianStrategyCount:median(samples.map(row=>row.strategyCount)),
     truncated:samples.some(row=>row.truncated),medianDiscoverCalls:median(samples.map(row=>row.dynamicDiscoverCalls)),
@@ -68,10 +76,13 @@ for(const budget of budgets){
     maxModelBuildMs:round(Math.max(...samples.map(row=>row.maxModelBuildMs))),
     medianDynamicDiscoverMs:round(median(samples.map(row=>row.dynamicDiscoverMs))),
     maxDynamicDiscoverMs:round(Math.max(...samples.map(row=>row.maxDynamicDiscoverMs))),
+    medianAnalysisCacheHits:median(samples.map(row=>row.analysisCacheHits)),
+    medianAnalysisCacheMisses:median(samples.map(row=>row.analysisCacheMisses)),
     medianHeapUsedAfterGc:median(samples.map(row=>row.heapUsedAfterGc)),
     medianArrayBuffersAfterGc:median(samples.map(row=>row.arrayBuffersAfterGc)),
     medianRssAfterGc:median(samples.map(row=>row.rssAfterGc))
   });
+ }
 }
 console.log(JSON.stringify({
   schema:"maddoxx-dynamic-discover-benchmark-v1",runtime:process.version,
