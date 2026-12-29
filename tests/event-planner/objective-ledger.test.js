@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems,rewardsForCompletedObjectives} from "../../public/event-planner/lib/objective-ledger.js";
+import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems,rewardsForCompletedObjectives,objectiveReward} from "../../public/event-planner/lib/objective-ledger.js";
+
+test("direct objective rows keep selectable alternatives separate from guaranteed phase points",()=>{
+  const tier={rewards:[
+    {id:"EVTA_META_PHASE",quantity:7,choice:false},
+    {id:"GOLD",quantity:4000000,choice:false},
+    {id:"JUBILEE_DIAMOND",characterId:"Jubilee",diamondLevel:2,quantity:1,choice:true}
+  ]};
+  const result=objectiveReward({"0":tier},{rewardTier:1});
+  assert.equal(result.points,7);
+  assert.deepEqual(result.items,tier.rewards.filter(row=>!row.id.startsWith("EVTA_META_")));
+});
 
 test("selectable tier rewards stay visible but are not credited into projected inventory",()=>{
   const rows=[{id:"goal-1",completed:false,points:5,rewards:[
