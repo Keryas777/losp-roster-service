@@ -142,6 +142,17 @@ export function investmentSequence(steps, balances={}) {
     .map(id=>[id,(gross[id]||0)-(receipts[id]||0)]));
   return {steps:results,gross,receipts,net,projectedBalances:available};
 }
+const ACTION_COUNT_UNITS = Object.freeze({
+  combat:{noun:"combat",feminine:false},fight:{noun:"combat",feminine:false},
+  wave:{noun:"vague",feminine:true},card:{noun:"carte",feminine:true},
+  activity:{noun:"partie",feminine:true},login:{noun:"connexion",feminine:true},
+  victory:{noun:"victoire",feminine:true},defense:{noun:"défense",feminine:true},
+  pass:{noun:"passage",feminine:false}
+});
+export function actionCountLabel(count, unit) {
+  const descriptor=ACTION_COUNT_UNITS[unit]||{noun:"action",feminine:true};
+  return frenchCount(count,descriptor.noun,descriptor.feminine?"restante":"restant");
+}
 export function frenchCount(count, noun, adjective="") {
   const plural=count!==1, suffix=plural?"s":"";
   return String(count)+" "+noun+suffix+(adjective?" "+adjective+suffix:"");
