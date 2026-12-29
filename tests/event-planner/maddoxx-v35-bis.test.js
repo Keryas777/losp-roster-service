@@ -81,6 +81,24 @@ test("portrait-free planner cards retain the same text column and portrait image
 });
 
 
+test("archived MSF mode descriptions retain distinct action units",async()=>{
+  const archive=JSON.parse(await readFile(new URL("./fixtures/command-archive-v32.json",import.meta.url),"utf8"));
+  const methods=archive.events.flatMap(event=>event.milestone?.scoring?.cappedScorings||[])
+    .flatMap(row=>row.methods||[]).map(method=>method.description);
+  const find=text=>methods.find(value=>value.toLocaleLowerCase("fr-FR")===text.toLocaleLowerCase("fr-FR"));
+  const waves=find("Éliminer des vagues sur Battleworld");
+  const groel=find("Jouer au Compte à rebours de Groël");
+  const dimensionFight=find("Combattre dans l'arène dimensionnelle");
+  const dimensionDefense=find("Défendre dans l'arène dimensionnelle");
+  const dimensionCard=find("Terminer une carte d’arène dimensionnelle");
+  assert.ok(waves);assert.ok(groel);assert.ok(dimensionFight);assert.ok(dimensionDefense);assert.ok(dimensionCard);
+  assert.equal(classifyObjective(waves).unit,"wave");
+  assert.equal(classifyObjective(groel).unit,"activity");
+  assert.equal(classifyObjective(dimensionFight).unit,"combat");
+  assert.equal(classifyObjective(dimensionDefense).unit,"defense");
+  assert.equal(classifyObjective(dimensionCard).unit,"card");
+});
+
 test("observed French ISO-8 P4 level 3 descriptions resolve with the generic rule",()=>{
   const names=["Maestro","Blue Marvel","Tornade (Puissante)","Morph","Angel","Wolverine","Jubilé",
     "Surfer d’argent (Briseur)","Ronan l’Accusateur","Minn-Erva","Cull Obsidian","Ebony Maw"];
