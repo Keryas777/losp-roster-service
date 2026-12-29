@@ -7,23 +7,26 @@ export function startDynamicSearchWorker({input,baseRoster,discoverOptions,onPro
   const runId=++nextRunId;
   const worker=new WorkerCtor(new URL("./strategy-search.worker.js",import.meta.url),{type:"module"});
   let active=true;
-  const finish=()=>{if(!active)return;active=false;worker.terminate();};
+  const abortController=new AbortController();
+  const finish=()=>{if(!active)return;active=false;abortController.abort();worker.terminate();};
   worker.addEventListener("message",event=>{
     const message=event.data;
     if(!active||!message||message.runId!==runId)return;
     if(message.type==="discover-request"){
-      setTimeout(()=>{
+      setTimeout(async()=>{
         if(!active)return;
         try{
           const roster=Array.isArray(baseRoster)?baseRoster.slice():[];
           for(const [index,row] of message.state?.rosterPatches||[])
             if(Number.isSafeInteger(index)&&index>=0&&index<roster.length)roster[index]=row;
           const state={points:message.state?.points||{},receipts:message.state?.receipts||{},roster};
-          const options=discoverOptions(state)||[];
+          const options=await discoverOptions(state,{signal:abortController.signal})||[];
+          if(!active||abortController.signal.aborted)return;
           worker.postMessage({type:"discover-response",runId,requestId:message.requestId,
             options:Array.isArray(options)?options:[]});
         }catch{
-          worker.postMessage({type:"discover-response",runId,requestId:message.requestId,options:[]});
+          if(active&&!abortController.signal.aborted)
+            worker.postMessage({type:"discover-response",runId,requestId:message.requestId,options:[]});
         }
       },0);
       return;
