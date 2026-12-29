@@ -74,6 +74,33 @@ export function mergeRewardItems(items) {
   }
   return [...totals.values()];
 }
+
+// Keep action rewards scoped to the objective members shown on one personal card.
+export function actionMembersForCharacter(members, characterId, includeGeneric = false) {
+  return (members || []).filter(member => {
+    const action = member?.action || {};
+    if (action.character?.id) return action.character.id === characterId;
+    if (action.subject?.type === "characters")
+      return (action.subject.characters || []).some(person => person?.id === characterId);
+    return includeGeneric && (action.kind === "mode" || action.subject?.type === "any");
+  });
+}
+
+export function directRewardsForActionMembers(members, uses) {
+  if (!integer(uses) || uses <= 0) return [];
+  const seen = new Set(), rewards = [];
+  for (const member of members || []) {
+    const action = member?.action || {};
+    const key = action.objectiveRewardId;
+    if (!key || seen.has(key) || !integer(action.remaining) || action.remaining <= 0 ||
+        !integer(action.pointsPerAction) || action.pointsPerAction <= 0) continue;
+    const memberUses = integer(member?.available) ? Math.min(uses, member.available) : uses;
+    if (memberUses < Math.ceil(action.remaining / action.pointsPerAction)) continue;
+    seen.add(key);
+    if (Array.isArray(action.directRewards)) rewards.push(...action.directRewards);
+  }
+  return mergeRewardItems(rewards);
+}
 // Each objective reward is credited once. A shared physical action can
 // satisfy several objectives, but the same objective cannot be credited twice.
 export function rewardsForCompletedObjectives(rows, completedIds) {
