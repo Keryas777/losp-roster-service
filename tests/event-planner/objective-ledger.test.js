@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems} from "../../public/event-planner/lib/objective-ledger.js";
+import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems,rewardsForCompletedObjectives} from "../../public/event-planner/lib/objective-ledger.js";
+
+test("selectable tier rewards stay visible but are not credited into projected inventory",()=>{
+  const rows=[{id:"goal-1",completed:false,points:5,rewards:[
+    {id:"GOLD",quantity:4000000,choice:false},
+    {id:"JUBILEE_DIAMOND",characterId:"Jubilee",diamondLevel:2,quantity:1,choice:true},
+    {id:"CULL_DIAMOND",characterId:"CullObsidian",diamondLevel:2,quantity:1,choice:true}
+  ]}];
+  const result=rewardsForCompletedObjectives(rows,new Set(["goal-1"]));
+  assert.equal(result.points,5);
+  assert.deepEqual(result.items,[{id:"GOLD",quantity:4000000,choice:false}]);
+});
 
 test("the free projection keeps every crossed tier when one tier's rewards are unavailable",()=>{
   const rows=[{name:"Tyrannie d’émeraude",analysis:{event:{id:"emerald",name:"Tyrannie d’émeraude",points:343000},tiers:[
