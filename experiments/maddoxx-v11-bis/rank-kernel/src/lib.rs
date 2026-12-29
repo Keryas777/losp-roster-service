@@ -52,7 +52,8 @@ fn rank_one(
         1 => (events_with_tiers, tiers, targets_reached),
         _ => (tiers, targets_reached, events_with_tiers),
     };
-    [first, second, third, tiers, events_with_tiers, -pending_claims,
+    let (fourth, fifth) = if criterion == 0 { (tiers, events_with_tiers) } else { (0.0, 0.0) };
+    [first, second, third, fourth, fifth, -pending_claims,
      economic_value, -total_spent, -depth]
 }
 
