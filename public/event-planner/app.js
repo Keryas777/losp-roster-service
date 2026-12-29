@@ -2258,6 +2258,48 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       return option;
     });
   };
+  const dynamicDiscoverCooperative=async(simulated,{signal}={})=>{
+    const discoverStartedAt=activeProfile?performance.now():0;
+    const dynamicStockFor=(resource,kind)=>{
+      const base=stockFor(resource,kind),rewarded=Number.isSafeInteger(simulated.receipts?.[resource])?simulated.receipts[resource]:0;
+      if(base&&Number.isSafeInteger(base.quantity))return {...base,quantity:base.quantity+rewarded};
+      return rewarded>0?{quantity:rewarded,source:"récompense simulée"}:base;
+    };
+    const simulatedAnalyses=[];
+    for(const source of selectedRows){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(signal?.aborted)return [];
+      const eventStartedAt=activeProfile?performance.now():0,eventId=String(source.analysis.event.id);
+      if(source.command){
+        const wrapper=getEvent(eventId,"en")||source.analysis.event;
+        const planned=commandPlanningData(wrapper,{roster:simulated.roster,stock:dynamicStockFor,now,simulatedPoints:simulated.points});
+        if(planned.analysis?.supported)simulatedAnalyses.push({...planned.analysis,event:{...planned.analysis.event,name:source.name}});
+      }else{
+        const pair=state.details.get(eventId)||{},eventEn=pair.en||getEvent(eventId,"en"),
+          eventFr=pair.fr||getEvent(eventId,"fr")||localizedCalendarEvent(eventId,"fr");
+        if(eventEn?.milestone){
+          const nextAnalysis=analyzeMilestoneEvent({eventEn,eventFr,roster:simulated.roster,rosterKnown:Array.isArray(simulated.roster),
+            characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,now,stock:dynamicStockFor});
+          if(nextAnalysis.supported)simulatedAnalyses.push({...nextAnalysis,event:{...nextAnalysis.event,
+            points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}});
+        }
+      }
+      if(activeProfile){activeProfile.dynamicEventAnalysisMs+=performance.now()-eventStartedAt;activeProfile.eventsReanalyzed++;}
+    }
+    if(signal?.aborted)return [];
+    const modelStartedAt=activeProfile?performance.now():0;
+    const discovered=buildStrategicOptimization({analyses:simulatedAnalyses,targets,now,
+      getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
+      stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
+      criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
+    if(activeProfile){activeProfile.modelBuildMs+=performance.now()-modelStartedAt;activeProfile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
+      activeProfile.dynamicDiscoverCalls++;activeProfile.optionsReturned+=(discovered.options||[]).length;}
+    return (discovered.options||[]).map(option=>{
+      if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
+        option.transitionKey="action:"+option.presentation.sourceKeys.join("&");
+      return option;
+    });
+  };
   if(new URLSearchParams(location.search).get("maddoxxWorker")==="1"){
     const workerResultHost=el("div","planner-worker-results"),status=el("p","row-detail","Recherche en arrière-plan…");
     const budgetLabel=el("label","planner-target","Budget de transitions"),budgetSelect=el("select","strategy-worker-budget");
@@ -2307,10 +2349,10 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         runs.push(workerProfile);if(runs.length>50)runs.splice(0,runs.length-50);window.__MADDOXX_PROFILE_RUNS__=runs;
       };
       try{
-        const run=startDynamicSearchWorker({input,baseRoster:Array.isArray(state.roster)?state.roster:[],discoverOptions:dynamicDiscover,
+        const run=startDynamicSearchWorker({input,baseRoster:Array.isArray(state.roster)?state.roster:[],discoverOptions:dynamicDiscoverCooperative,
           onProgress:result=>{
             if(requestId!==state.strategySearchRequestId)return;
-            const candidate=result.strategies?.[0],candidateKey=candidate?JSON.stringify(candidate):null,nowAt=performance.now();
+            const candidate=result.strategies?.[0],candidateKey=candidate?.steps?.length?JSON.stringify(candidate):null,nowAt=performance.now();
             if(candidateKey&&candidateKey!==provisionalKey&&(!provisionalKey||nowAt-lastProgressRenderAt>=1000)){
               renderDynamicWorkerResult(workerResultHost,{...result,unknown},analysis,selectedRows,id,missing,keys,getCost,stockFor);
               provisionalKey=candidateKey;lastProgressRenderAt=nowAt;
