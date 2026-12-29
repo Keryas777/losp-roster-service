@@ -248,6 +248,10 @@ const wave26Event=lang=>{
 };
 const wave25Gear=Array.from({length:14},(_,i)=>({itemId:"GEAR_TEST_"+i,quantity:100+i}));
 const phase2Art="https://assets.marvelstrikeforce.com/key_art/Leaderboard_AcolytesofDoom_EventCard_6b16176065bceee724ac1e42df59734e5763.jpg";
+const phase2RewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.tiers)[0];
+phase2Event.milestone.brackets[0].objective.tiers[phase2RewardTier].rewards={
+  allOf:[{item:{id:"REWARD_REF_TEST"},quantity:1}]
+};
 phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
@@ -337,8 +341,8 @@ const server=createServer(async(req,res)=>{
       {id:"MODOK",nameFr:"M.O.D.O.K.",nameEn:"M.O.D.O.K.",yellowStarShardItemId:"SHARD_MODOK"},
       {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
     else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
-      id,status:"known",name:id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
-      icon:phase2GearImages[id]||(id.startsWith("GEAR_TEST_")?Object.values(phase2GearImages)[Number(id.slice(10))%4]:null)|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
+      id,status:"known",language:"fr",name:id==="REWARD_REF_TEST"?"Récompense de test":id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
+      icon:id==="REWARD_REF_TEST"?art:phase2GearImages[id]||(id.startsWith("GEAR_TEST_")?Object.values(phase2GearImages)[Number(id.slice(10))%4]:null)|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
         SHARD_MOLE_MAN:phase2Portraits.MoleMan,SHARD_MODOK:phase2Portraits.MODOK}[id]||null):null)|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
         id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art)
     }))};
@@ -666,6 +670,14 @@ try{
       await capture("avant-analyse");
       await browser.close();await new Promise(r=>server.close(r));process.exit(0);
     }
+    const rewardDetails=page.locator("#selected-event details.event-source-details").first();
+    await rewardDetails.locator(":scope > summary").click();
+    const rewardBracket=rewardDetails.locator("details.event-bracket-details").first();
+    await rewardBracket.locator(":scope > summary").click();
+    const resolvedReward=rewardDetails.locator(".event-data-reward").filter({hasText:"Récompense de test"}).first();
+    await resolvedReward.waitFor();
+    assert.equal(await resolvedReward.locator("img.reward-icon").count(),1,
+      "event detail rewards load their official reference label and icon");
     const today=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
     await today.locator(":scope > summary").click();
     await today.getByText("Combattre dans l’arène dimensionnelle",{exact:true}).waitFor();
