@@ -118,13 +118,15 @@ export function groupRewardSearchRows(rows,{filter="remaining"}={}){
   for(const row of Array.isArray(rows)?rows:[]){
     if(filter!=="all"&&row?.status==="earned")continue;
     const key=rewardSearchIdentity(row?.reward);
-    if(!groups.has(key))groups.set(key,{key,reward:row.reward,sources:[],claimableQuantity:0});
+    if(!groups.has(key))groups.set(key,{key,reward:row.reward,sources:[],claimableQuantity:0,claimableChoiceSources:0});
     const group=groups.get(key);
-    const sourceKey=JSON.stringify([row.eventId,row.source,row.objectiveId??null,row.tier??null,key]);
+    const sourceKey=JSON.stringify([row.eventId,row.source,row.objectiveId??null,row.tier??null,key,row.reward?.choice===true]);
     if(group.sources.some(source=>source.sourceKey===sourceKey))continue;
     group.sources.push({...row,sourceKey});
-    if(row.status==="claimable"&&integer(row.reward?.quantity))
-      group.claimableQuantity+=row.reward.quantity;
+    if(row.status==="claimable"&&integer(row.reward?.quantity)){
+      if(row.reward.choice===true)group.claimableChoiceSources++;
+      else group.claimableQuantity+=row.reward.quantity;
+    }
   }
   return [...groups.values()].sort((a,b)=>
     String(a.reward?.nameFr||a.reward?.name||a.reward?.id||"").localeCompare(
