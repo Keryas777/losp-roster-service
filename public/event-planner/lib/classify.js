@@ -69,6 +69,8 @@ export function parseRequirements(text = '') {
 }
 
 const MODE_INDEX = new Map(Object.entries(DATA.modes).flatMap(([key, mode]) => mode.en.map((name) => [name.toLowerCase(), key])));
+const AVAILABILITY_GATED_MODES=new Set(["dimensionArena","dangerRoom","battleworld","countdownGroel"]);
+const modeUnit=mode=>mode==="countdownGroel"?"activity":mode==="battleworld"?"wave":null;
 
 // « Arena, War, RTA, or Crucible » → ['arena', 'war', 'rta', 'crucible'] ; null si un mode est inconnu
 function parseModes(text) {
@@ -100,7 +102,9 @@ function parseFight(rest) {
     const modes = pre ? parseModes(pre) : [];
     if (!modes) return unknown('unknownMode');
     const mode = modes.length === 0 ? 'any' : modes.length === 1 ? modes[0] : 'multi';
-    if (!withMatch) return modes.length ? { kind: 'mode', mode, modes } : unknown('unknownForm');
+    if (!withMatch) return modes.length ? { kind: 'mode', mode, modes,
+        ...(modes.some(item=>AVAILABILITY_GATED_MODES.has(item))?{requiresAvailability:true}:{}),
+        ...(modes.length===1&&modeUnit(mode)?{unit:modeUnit(mode)}:{}) } : unknown('unknownForm');
     let subjectBody=withMatch.groups.subject;
     const role=subjectBody.match(/\s+on\s+(?:offen[cs]e|attack|defen[cs]e)(?:\s+or\s+(?:offen[cs]e|attack|defen[cs]e))?\s*$/i);
     let combatRole=null;
@@ -110,7 +114,10 @@ function parseFight(rest) {
         subjectBody=subjectBody.slice(0,role.index);
     }
     const [subjectText, requirementText = ''] = subjectBody.split(/\s+at\s+(?=\d|GT|Gear Tier|Level)/i);
-    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText),...(combatRole?{combatRole}:{}) };
+    return { kind: 'fight', mode, modes, subject: parseSubject(subjectText.trim()), requirements: parseRequirements(requirementText),
+        ...(combatRole?{combatRole}:{}),
+        ...(modes.some(item=>AVAILABILITY_GATED_MODES.has(item))?{requiresAvailability:true}:{}),
+        ...(modes.length===1&&modeUnit(mode)?{unit:modeUnit(mode)}:{}) };
 }
 
 function parseUpgrade(text) {
