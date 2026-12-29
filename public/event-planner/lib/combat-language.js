@@ -11,7 +11,7 @@ const modes=[
   ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["countdownGroel",/\b(?:countdown to groel|groel countdown|compte a rebours de groel)\b/],["campaign",/\b(?:campaign|campagne)\b/]
 ];
 const modeRequiresAvailability=mode=>["dimensionArena","dangerRoom","battleworld","countdownGroel"].includes(mode);
-const modeUnit=mode=>mode==="countdownGroel"?"activity":mode==="battleworld"?"wave":null;
+const modeUnit=mode=>mode==="countdownGroel"?"activity":null;
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
   if(/^terminer une carte d'arene dimensionnelle[.!]?$/.test(s))
