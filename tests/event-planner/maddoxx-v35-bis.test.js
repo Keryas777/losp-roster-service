@@ -53,6 +53,7 @@ test("remaining action counts use the action's unit and French agreement",()=>{
   assert.equal(actionCountLabel(2,"card"),"2 cartes restantes");
   assert.equal(actionCountLabel(1,"activity"),"1 partie restante");
   assert.equal(actionCountLabel(2,"combat"),"2 combats restants");
+  assert.match(actionCountLabel(2500,"combat"),/^2[\u00a0\u202f ]500 combats restants$/);
   assert.equal(actionCountLabel(1,"unmapped"),"1 action restante");
 });
 
