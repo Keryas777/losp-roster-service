@@ -236,3 +236,19 @@ test("one confirmed action for the same character satisfies multiple minimum gea
   assert.equal(crossbones.rows.length,1);
   assert.equal(crossbones.events[0].points,7);
 });
+
+
+test("the plan options reuse one confirmed same-character action across minimum gear thresholds",()=>{
+  const row=event("emerald");
+  row.actions=[
+    {index:0,kind:"fight",mode:"blitz",status:"doable",pointsPerAction:10,remaining:10,fightsLeft:1,
+      phasePoints:10,character,subject:{type:"character"},requirements:{gearTier:19}},
+    {index:1,kind:"fight",mode:"blitz",status:"doable",pointsPerAction:20,remaining:20,fightsLeft:1,
+      phasePoints:20,character,subject:{type:"character"},requirements:{gearTier:20}}
+  ];
+  row.groups=[{actions:[0,1]}];
+  const result=buildStrategicOptimization({analyses:[row],targets:{emerald:1},now});
+  const actions=result.options.filter(option=>option.kind==="action");
+  assert.equal(actions.length,1);
+  assert.deepEqual(actions[0].presentation.sourceKeys,["emerald:0","emerald:1"]);
+});
