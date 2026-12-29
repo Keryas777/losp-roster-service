@@ -71,7 +71,7 @@ test('modes seuls, liste de modes, mode inconnu', () => {
     assert.deepEqual(classifyObjective('Defend in the Dimensional Arena'),
         {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true,unit:'defense'});
     assert.deepEqual(classifyObjective('Win a match in the Dimensional Arena'),
-        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,winRequired:true});
+        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'victory',winRequired:true});
     assert.deepEqual(classifyObjective('Participate in a battle in the Dimensional Arena'),
         {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,winRequired:false});
     assert.deepEqual(classifyObjective('Play Galactic Tag with Ultron'), { kind: 'unknown', reasonCode: 'unknownMode' });
