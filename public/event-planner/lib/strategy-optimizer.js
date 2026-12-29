@@ -631,8 +631,8 @@ function dynamicRosterRowSignature(row){
   return [String(row?.id||""),row?.level,row?.gearTier,row?.activeYellow,row?.activeRed,
     row?.abilities,row?.iso8,row?.gearSlots].map(value=>JSON.stringify(value)).join(":");
 }
-function dynamicRosterSignature(roster){
-  return (Array.isArray(roster)?roster:[]).map(dynamicRosterRowSignature).sort().join("|");
+function dynamicRosterSignature(roster,signatureForRow=dynamicRosterRowSignature){
+  return (Array.isArray(roster)?roster:[]).map(row=>signatureForRow(row)).sort().join("|");
 }
 function dynamicStateKey(state,events,rosterSignature=dynamicRosterSignature(state.roster)){
   return [rosterSignature,events.map(event=>state.points[event.id]||0).join(","),
@@ -870,9 +870,15 @@ export function optimizeDynamicStrategicPlan({events=[],targets={},stock={},init
     claimMode:eventByIdRaw.get(event.id)?.claimMode||null}));
   if(!validEvents.length)return {status:"unavailable",reason:"event-progress-or-targets-unknown",strategies:[],searchMode:"none"};
   const selectedTargets=targetMap(validEvents,targets),knownStock={};
-  const rowIdBySignature=new Map();let nextRosterRowId=1;
+  const rowIdBySignature=new Map(),rowSignatures=new WeakMap();let nextRosterRowId=1;
+  const rosterRowSignatureFor=row=>{
+    if(!row||typeof row!=="object")return dynamicRosterRowSignature(row);
+    let signature=rowSignatures.get(row);
+    if(signature===undefined){signature=dynamicRosterRowSignature(row);rowSignatures.set(row,signature);}
+    return signature;
+  };
   const rosterRowIdFor=row=>{
-    const signature=dynamicRosterRowSignature(row);
+    const signature=rosterRowSignatureFor(row);
     let id=rowIdBySignature.get(signature);
     if(id===undefined){
       if(nextRosterRowId>0xffffffff)throw new Error("Roster row id space exhausted");
@@ -911,7 +917,7 @@ export function optimizeDynamicStrategicPlan({events=[],targets={},stock={},init
   const searchCache={
     rosterSignatureFor(roster){
       let signature=rosterSignatures.get(roster);
-      if(signature===undefined){signature=dynamicRosterSignature(roster);rosterSignatures.set(roster,signature);}
+      if(signature===undefined){signature=dynamicRosterSignature(roster,rosterRowSignatureFor);rosterSignatures.set(roster,signature);}
       return signature;
     },
     stateKeyFor(state){
