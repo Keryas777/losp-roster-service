@@ -68,8 +68,10 @@ a{color:var(--planner-blue)}
 .objective-list,.action-list,.tier-list,.resource-list{list-style:none;margin:.4rem 0 0;padding:0;display:grid;gap:.6rem}
 .objective-row,.action-row,.tier-row,.resource-row{padding:.6rem;border:1px solid var(--border);border-radius:11px;background:rgba(0,0,0,.2)}
 .objective-row strong,.action-row strong{display:block}
-.action-row{display:flex;align-items:flex-start;gap:.65rem}.action-row__portrait-slot{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;overflow:hidden}.action-row__portrait-slot>.character-portrait{display:block;width:40px;height:40px;max-width:100%;object-fit:contain;object-position:center;border-radius:6px}
-.action-row__copy{flex:1;min-width:0}
+.action-list{gap:.78rem}.action-row{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:start;gap:.65rem;padding:.72rem .75rem;background:rgba(255,255,255,.035);border-color:rgba(255,255,255,.16)}
+.action-row__portrait-slot{grid-column:1;grid-row:1;width:42px;height:42px;flex:0 0 42px;aspect-ratio:1/1;display:grid;place-items:center;overflow:visible}
+.action-row__portrait-slot>.character-portrait{display:block;width:42px;height:42px;max-width:none;object-fit:contain;object-position:center;border-radius:6px}
+.action-row__copy{grid-column:2;min-width:0}.action-row>.button{grid-column:2;justify-self:start}
 .row-detail{font-size:.82rem;color:var(--muted);margin-top:.25rem}
 .status{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .status--done{color:var(--planner-green)}
@@ -276,7 +278,7 @@ footer a{color:var(--muted)}
 .objective-completed-summary{font-size:12px;color:var(--muted);padding:.4rem 0}
 .objective-progress{height:6px;margin-top:7px;border-radius:6px;background:var(--panel2);overflow:hidden}
 .objective-progress span{display:block;height:100%;border-radius:inherit;background:var(--planner-blue,#75baff)}
-@media(max-width:560px){.command-center-missions .action-row{flex-direction:column;align-items:stretch}.command-center-missions .action-row__copy{width:100%}.command-center-missions .action-row>.button{width:100%;white-space:normal}.command-center-missions .status{display:block;margin-top:3px}.command-center-missions .row-detail{display:block;line-height:1.45}.plan-tier-head{flex-direction:column;align-items:stretch}.plan-tier-state{margin-left:0;white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:560px){.command-center-missions .action-row{grid-template-columns:42px minmax(0,1fr);align-items:start}.command-center-missions .action-row__copy{width:auto}.command-center-missions .action-row>.button{width:auto;white-space:normal}.command-center-missions .status{display:block;margin-top:3px}.command-center-missions .row-detail{display:block;line-height:1.45}.plan-tier-head{flex-direction:column;align-items:stretch}.plan-tier-state{margin-left:0;white-space:normal;overflow-wrap:anywhere}}
 .inventory-controls{display:grid;grid-template-columns:1fr;gap:5px;margin:.6rem 0}
 .inventory-controls label{font-size:11px;color:var(--muted)}
 .inventory-controls input,.inventory-controls select{width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:var(--text)}
@@ -336,7 +338,7 @@ footer a{color:var(--muted)}
 .upgrade-cost-list li{line-height:1.4}
 
 /* Small-screen recommendations keep the character portrait secondary to costs and actions. */
-.planner-detail-content .action-row__portrait-slot,#plan-view .action-row__portrait-slot{width:34px;height:34px;flex-basis:34px}
+.planner-detail-content .action-row__portrait-slot,#plan-view .action-row__portrait-slot{width:42px;height:42px;flex-basis:42px}
 .manual-stock-field{display:grid;grid-template-columns:minmax(0,1fr) minmax(78px,108px);align-items:center;gap:.45rem;min-width:0;line-height:1.3}
 .manual-stock-input{width:100%;min-width:0}
 .completed-objectives>summary,.completed-tiers>summary,.strategy-card details>summary{cursor:pointer;color:var(--muted);font-size:.82rem;font-weight:700}
