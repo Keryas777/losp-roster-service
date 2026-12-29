@@ -340,7 +340,7 @@ const server=createServer(async(req,res)=>{
       {id:"MoleMan",nameFr:"Homme-taupe",nameEn:"Mole Man",yellowStarShardItemId:"SHARD_MOLE_MAN"},
       {id:"MODOK",nameFr:"M.O.D.O.K.",nameEn:"M.O.D.O.K.",yellowStarShardItemId:"SHARD_MODOK"},
       {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
-    else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
+    else if(resource==="item-references"&&(phase2Enabled||v32Enabled))body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
       id,status:"known",language:"fr",name:id==="REWARD_REF_TEST"?"Récompense de test":id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
       icon:id==="REWARD_REF_TEST"?art:phase2GearImages[id]||(id.startsWith("GEAR_TEST_")?Object.values(phase2GearImages)[Number(id.slice(10))%4]:null)|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
         SHARD_MOLE_MAN:phase2Portraits.MoleMan,SHARD_MODOK:phase2Portraits.MODOK}[id]||null):null)|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
