@@ -1196,11 +1196,11 @@ function compactDetails(parent,title,build){
   });
   parent.append(details);return details;
 }
-function compactMode(mode){return ({blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel"})[mode]||"Combat";}
+function compactMode(mode){return ({blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers"})[mode]||"Combat";}
 function compactActionLabel(group){
   if(group.login)return "Connexion quotidienne";
   const names=group.characters.map(characterNameFr);
-  const subject=names.length?names.join(" + "):group.trait?"Équipe de trait":"Personnage admissible";
+  const subject=names.length?names.join(" + "):group.trait?"Équipe de trait":"Personnage de votre choix";
   return compactMode(group.mode)+" · "+subject;
 }
 function compactActionList(parent,groups,{phase=false}={}){
@@ -1208,8 +1208,7 @@ function compactActionList(parent,groups,{phase=false}={}){
   for(const group of groups){
     const row=el("li","planner-compact-row"),copy=el("div","planner-compact-copy");
     addSafeImage(row,group.characters[0]?.portrait,"planner-mini-portrait");
-    const count=group.login?`${fmt(group.uses)} connexion${group.uses===1?"":"s"} estimée${group.uses===1?"":"s"}`:
-      `${fmt(group.uses)} combat${group.uses===1?"":"s"}`;
+    const count=actionCountLabel(group.uses,group.login?"login":group.unit||"combat");
     copy.append(el("strong","",compactActionLabel(group)),el("span","row-detail",count+(group.rows.some(item=>item.premium)?" · Passe Premium":"")));
     row.append(copy);if(group.points>0)row.append(el("span","planner-gain",`+${fmt(group.points)}`+(phase?" pts de phase":" pts")));
     list.append(row);
