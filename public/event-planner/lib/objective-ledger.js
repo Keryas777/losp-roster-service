@@ -147,7 +147,7 @@ export function rewardsForCompletedObjectives(rows, completedIds) {
     if(!row||seen.has(row.id)||!completedIds.has(row.id)||row.completed===true)continue;
     seen.add(row.id);
     if(!integer(row.points))known=false;else points+=row.points;
-    if(Array.isArray(row.rewards))items.push(...row.rewards);
+    if(Array.isArray(row.rewards))items.push(...row.rewards.filter(item=>item?.choice!==true));
   }
   return {points:known?points:null,items:mergeRewardItems(items)};
 }
