@@ -37,7 +37,9 @@ function frenchCombat(s){
     name=name.replace(/^tous (?:les|ces) (?:personnages )?/,"").replace(/^des personnages /,"")
       .replace(/^(?:le |la |les |l')/,"").trim();
     const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
-    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements};
+    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements,
+      ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
+      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
   }
   if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true};
   if(/^(?:jouer|jouez) (?:au|a la|a l\x27) .+/.test(s)&&!modes.some(([,p])=>p.test(s)))
@@ -80,7 +82,9 @@ export function parseCombatDescription(text){
     .replace(/\s+(?:together|characters|personnages)$/,"");
   if(!subject)return null;
   return {kind:"fight",mode,modes:[mode],subject:{type:"named",name:subject,all},
-    requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win};
+    requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win,
+    ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
+    ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
 }
 // Match a localized team name only when all known team members share one trait
 // with exactly the same complete membership. Broad traits are excluded.
