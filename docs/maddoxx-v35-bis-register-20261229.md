@@ -246,3 +246,13 @@ Production `losp-roster-service` n’a pas été modifiée. Aucun appel Scopely 
 - CI sur les têtes immédiatement précédentes : navigateur Chromium/WebKit #551 réussi; collecte #229 réussie. Le planificateur #537 et Worker/OAuth #1452 affichent encore l’ancien résultat « Clear Waves »; Worker/OAuth affiche en plus les cinq échecs historiques DD9/budgets (1 319/1 325). Le code actuel contient la correction d’unité et de disponibilité, mais cette correction n’est pas qualifiée tant qu’un workflow sur la tête courante ne la confirme pas.
 - Aucun déploiement, aucune collecte Scopely, aucune lecture des données personnelles et aucune modification Cloudflare n’ont été réalisés. La prévisualisation V3.5 BIS existante reste synthétique; elle n’est pas présentée comme une validation des données réelles.
 - Budget supplémentaire : 0 €. La recette physique iPhone demeure ouverte.
+
+
+## Addendum — qualification du correctif d’unité Battleworld — 29 décembre 2026
+
+- Tête vérifiée de la PR #327 : `3b0129873b4eb20e93e663f37c9f4583a0589c42`. PR ouverte, en brouillon, non fusionnée. PR #326 n’a pas été modifiée.
+- Cause corrigée : le classifieur attribuait l’unité `wave` à tout objectif Battleworld. Désormais, cette unité est réservée à « Clear Waves / Éliminer des vagues »; une participation ou un combat Battleworld ne reçoit plus ce compteur sans preuve textuelle.
+- Fichiers du correctif : `public/event-planner/lib/classify.js`, `public/event-planner/lib/combat-language.js`, `tests/event-planner/classify.test.js`.
+- CI sur la tête courante : Event planner #542 529/529 et différentiel 1/1; Chromium/WebKit #556 réussis; collecte #234 réussie; Worker/OAuth #1457 1 320/1 325. Les cinq échecs restent les tests historiques DD9 #757–759 et budgets #776–777.
+- Aucun déploiement, aucune collecte Scopely, aucune lecture de données personnelles et aucune modification Cloudflare. V415 reste l’actif de production; l’aperçu BIS existant reste synthétique. Pas de recette iPhone revendiquée.
+- Budget supplémentaire : 0 €. La qualification authentifiée réelle, le référentiel d’items d’Arène dimensionnelle, les récompenses/personnages encore inconnus et le reste du registre V3.5 bis restent ouverts; la performance du planificateur reste au chantier #326.
