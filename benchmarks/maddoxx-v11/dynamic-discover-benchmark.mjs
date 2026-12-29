@@ -22,7 +22,7 @@ for(const budget of budgets){
       eventsReanalyzed:0,optionsReturned:0};
     const started=performance.now();
     const result=await optimizeDynamicStrategicPlanAsync({
-      events:scenario.initialModel.events.map(event=>({...event,freePoints:0})),targets:scenario.targets,
+      events:scenario.selectedRows.map(source=>({...source.analysis.event,freePoints:0})),targets:scenario.targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
       maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
