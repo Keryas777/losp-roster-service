@@ -1,0 +1,48 @@
+name: Maddoxx runtime cache equal-time depth benchmark
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - ".github/workflows/maddoxx-runtime-cache-equal-time.yml"
+      - "benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs"
+      - "benchmarks/maddoxx-v11/strategy-lab.js"
+      - "public/event-planner/lib/strategy-search-runtime.js"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maddoxx-runtime-cache-equal-time-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime-depth:
+    name: 6-event / 48-character synthetic cache depth sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run actual dynamicDiscover runtime across matched budgets
+        run: |
+          mkdir -p artifacts/maddoxx-v11
+          node --expose-gc benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs > artifacts/maddoxx-v11/dynamic-discover-equal-time.json
+        env:
+          MADDOXX_DISCOVERY_BUDGETS: "5000,10000,15000,20000"
+          MADDOXX_DISCOVERY_REPEATS: "3"
+          MADDOXX_DISCOVERY_EVENTS: "6"
+          MADDOXX_DISCOVERY_ROSTER: "48"
+      - name: Print aggregate result
+        run: cat artifacts/maddoxx-v11/dynamic-discover-equal-time.json
+      - name: Upload aggregate benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-runtime-cache-equal-time-depth
+          path: artifacts/maddoxx-v11/dynamic-discover-equal-time.json
+          if-no-files-found: error
+          retention-days: 14
