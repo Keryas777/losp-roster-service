@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems,rewardsForCompletedObjectives,objectiveReward} from "../../public/event-planner/lib/objective-ledger.js";
+import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems,rewardsForCompletedObjectives,objectiveReward,investmentSequence} from "../../public/event-planner/lib/objective-ledger.js";
 
 test("direct objective rows keep selectable alternatives separate from guaranteed phase points",()=>{
   const tier={rewards:[
