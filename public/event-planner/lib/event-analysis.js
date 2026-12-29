@@ -515,7 +515,11 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
                     threshold: other.threshold, points: other.points }));
             const uncappedPoints = crossed.reduce((total, other) => total + other.points, 0);
             // Actions plafonnées de ce personnage qui deviennent faisables (aucune action n'exige d'ISO)
-            const upgraded = field ? { ...rosterEntry, [field]: threshold } : rosterEntry;
+            const isoClass=kind==="iso"?rosterEntry?.iso8:null;
+            const upgraded = kind==="iso"&&typeof isoClass?.active==="string"&&
+                Number.isSafeInteger(isoClass[isoClass.active])
+                ?{...rosterEntry,iso8:{...isoClass,[isoClass.active]:threshold}}
+                :field?{...rosterEntry,[field]:threshold}:rosterEntry;
             const unlockedActions = !field ? [] : actions
                 .filter((action) => action.character?.id === id && action.status === 'blocked' && !unmetRequirement(upgraded, action.requirements))
                 .map((action) => ({ index: action.index, points: action.remaining }));
