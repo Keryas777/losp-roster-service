@@ -179,7 +179,7 @@ export function classifyObjective(description) {
     const clear = text.match(/^Clear Waves in (.+)$/i);
     if (clear) {
         const modes = parseModes(clear[1]);
-        return modes ? { kind: 'mode', mode: modes[0], modes } : unknown('unknownMode');
+        return modes ? { kind: 'mode', mode: modes[0], modes, unit: 'wave', requiresAvailability: true } : unknown('unknownMode');
     }
     const fight = text.match(/^(?:Play|Battle)\s+(.+)$/i);
     if (fight) return parseFight(fight[1]);
