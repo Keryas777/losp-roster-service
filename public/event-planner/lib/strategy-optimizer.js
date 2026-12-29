@@ -1174,6 +1174,7 @@ export async function optimizeDynamicStrategicPlanAsync({events=[],targets={},st
     if(typeof onProgress==="function"&&bestStates.length){
       const progressRanked=[...bestStates].sort((a,b)=>dynamicRankCompare(a,b,validEvents,selectedTargets,priorityEventId,criterion,strategicPolicy,resourceMeta,searchCache));
       const progressState=progressRanked[0],progressStrategy=dynamicStrategy(progressState,validEvents,selectedTargets,1,truncated?"bounded":"dynamic",now);
+      delete progressStrategy.remainingRoster;delete progressStrategy.remainingInventory;
       const needed=new Set(progressStrategy.selected.map(row=>row.id));
       const progressOptions=[...allOptions.values()].filter(option=>needed.has(option.id));
       try{onProgress({status:"available",searchMode:"dynamic-bounded",searchComplete:false,nodes,statesExplored,
