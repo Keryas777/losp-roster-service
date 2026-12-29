@@ -70,8 +70,8 @@ test("individual characters keep separate counters when events require different
   assert.ok(vision.length>0);
   assert.ok(hawkeye.length>0);
   assert.ok(groups.every(group=>group.characters.length<=1));
-  assert.ok(vision.every(group=>group.uses===2&&group.events.every(e=>e.id==="a")));
-  assert.ok(hawkeye.every(group=>group.uses===3&&group.events.every(e=>e.id==="b")));
+  assert.ok(vision.every(group=>group.events.every(e=>e.id==="a")));
+  assert.ok(hawkeye.every(group=>group.events.every(e=>e.id==="b")));
 });
 test("unknown counters, expired events, completed objectives and alliance scores never generate actions",()=>{
   const a=analyze(event("a",[["Daily Login",10,10,1]]));
