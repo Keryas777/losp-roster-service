@@ -230,6 +230,7 @@ Cette mise à jour complète et remplace les états de qualification antérieurs
 - Application Access `Maddoxx V3.5 BIS private preview`, domaine `maddoxx-v35bis-preview.deliriousfan7.workers.dev`, session 4 h, provider One-Time PIN et politique allow propriétaire uniquement.
 - Vérification Cloudflare : aucun binding; aucun cron; previews désactivés; logs/traces désactivés.
 - Les données servies sont synthétiques. Cet aperçu ne lit pas le roster personnel, les archives R2 ni les services de production.
+- Contrôle statique du contrat API : les neuf ressources utilisées par `app.js` (`balances`, `character-names`, `detail`, `events`, `inventory`, `item-references`, `roster`, `status`, `upgrade-costs`) figurent toutes dans le routeur du Worker (9/9).
 
 URL de recette : https://maddoxx-v35bis-preview.deliriousfan7.workers.dev
 
