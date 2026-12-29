@@ -77,12 +77,13 @@ const {instance}=await WebAssembly.instantiate(bytes);
 const initializationMs=performance.now()-started;
 const {memory,maddoxx_rank_batch:rank}=instance.exports;
 if(!(memory instanceof WebAssembly.Memory)||typeof rank!=="function")throw new Error("unexpected WASM exports");
-const outputPointer=Math.ceil(fixture.input.byteLength/8)*8;
+const inputPointer=8;
+const outputPointer=Math.ceil((inputPointer+fixture.input.byteLength)/8)*8;
 const totalBytes=outputPointer+fixture.stateCount*9*8;
 while(memory.buffer.byteLength<totalBytes)memory.grow(1);
 function wasmRankBatch(){
-  new Float64Array(memory.buffer,0,fixture.input.length).set(fixture.input);
-  const count=rank(0,outputPointer,fixture.stateCount,fixture.eventCount,fixture.tierCount,fixture.priorityEvent,fixture.criterion);
+  new Float64Array(memory.buffer,inputPointer,fixture.input.length).set(fixture.input);
+  const count=rank(inputPointer,outputPointer,fixture.stateCount,fixture.eventCount,fixture.tierCount,fixture.priorityEvent,fixture.criterion);
   assert.equal(count,fixture.stateCount);
   return new Float64Array(memory.buffer,outputPointer,fixture.stateCount*9);
 }
@@ -93,7 +94,7 @@ for(let i=0;i<3;i++){jsRankBatch();wasmRankBatch();}
 const jsRuns=[],wasmComputeRuns=[],wasmPackedRuns=[];
 for(let i=0;i<11;i++){
   let t=performance.now();jsRankBatch();jsRuns.push(performance.now()-t);
-  t=performance.now();rank(0,outputPointer,fixture.stateCount,fixture.eventCount,fixture.tierCount,fixture.priorityEvent,fixture.criterion);wasmComputeRuns.push(performance.now()-t);
+  t=performance.now();rank(inputPointer,outputPointer,fixture.stateCount,fixture.eventCount,fixture.tierCount,fixture.priorityEvent,fixture.criterion);wasmComputeRuns.push(performance.now()-t);
   t=performance.now();wasmRankBatch();wasmPackedRuns.push(performance.now()-t);
 }
 const summary=values=>({medianMs:percentile(values,0.5),p95Ms:percentile(values,0.95),maxMs:Math.max(...values),samplesMs:values});
