@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {createEnginePreviewScenario} from "../../public/event-planner/lib/strategy-lab.js";
+import {createEnginePreviewScenario} from "../../benchmarks/maddoxx-v11/strategy-lab.js";
 import {optimizeDynamicStrategicPlanAsync} from "../../public/event-planner/lib/strategy-optimizer.js";
 import {summarizeStrategyProfile} from "../../public/event-planner/lib/strategy-profile.js";
 

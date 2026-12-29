@@ -1,5 +1,5 @@
-import {analyzeMilestoneEvent} from "./event-analysis.js";
-import {buildStrategicOptimization} from "./strategy-model.js";
+import {analyzeMilestoneEvent} from "../../public/event-planner/lib/event-analysis.js";
+import {buildStrategicOptimization} from "../../public/event-planner/lib/strategy-model.js";
 
 const clock=()=>globalThis.performance?.now?.()??Date.now();
 const eventName=(index)=>"Événement synthétique "+(index+1);

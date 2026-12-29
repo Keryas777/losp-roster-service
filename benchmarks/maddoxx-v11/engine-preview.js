@@ -1,6 +1,6 @@
-import {startDynamicSearchWorker} from "./lib/strategy-search-client.js";
-import {createEnginePreviewScenario} from "./lib/strategy-lab.js";
-import {summarizeStrategyProfile} from "./lib/strategy-profile.js";
+import {startDynamicSearchWorker} from "../../public/event-planner/lib/strategy-search-client.js";
+import {createEnginePreviewScenario} from "./strategy-lab.js";
+import {summarizeStrategyProfile} from "../../public/event-planner/lib/strategy-profile.js";
 
 const $=id=>document.getElementById(id);
 const runButton=$("run"),cancelButton=$("cancel"),status=$("status"),output=$("profile"),copyButton=$("copy");

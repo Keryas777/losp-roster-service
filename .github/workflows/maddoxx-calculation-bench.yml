@@ -6,6 +6,10 @@ on:
       - work/maddoxx-v34-dynamic-planner
     paths:
       - "benchmarks/maddoxx-v10/**"
+      - "benchmarks/maddoxx-v11/**"
+      - "public/event-planner/lib/event-analysis.js"
+      - "public/event-planner/lib/strategy-model.js"
+      - "tests/event-planner/fixtures/objectives.json"
       - "public/event-planner/lib/strategy-optimizer.js"
       - ".github/workflows/maddoxx-calculation-bench.yml"
   workflow_dispatch:
@@ -83,5 +87,33 @@ jobs:
         with:
           name: maddoxx-v10-cpsat-worker-comparison
           path: artifacts/maddoxx-v10/cpsat-workers-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  business-discovery:
+    name: Actual event-analysis and strategic-model callback on public synthetic input
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run matched recursive searches
+        run: |
+          mkdir -p artifacts/maddoxx-v11
+          node --expose-gc benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs > artifacts/maddoxx-v11/dynamic-discover.json
+        env:
+          MADDOXX_DISCOVERY_BUDGETS: "1200,5000"
+          MADDOXX_DISCOVERY_REPEATS: "1"
+          MADDOXX_DISCOVERY_EVENTS: "4"
+          MADDOXX_DISCOVERY_ROSTER: "24"
+      - name: Print aggregate result
+        run: cat artifacts/maddoxx-v11/dynamic-discover.json
+      - name: Upload aggregate benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-dynamic-discover-business
+          path: artifacts/maddoxx-v11/dynamic-discover.json
           if-no-files-found: error
           retention-days: 14
