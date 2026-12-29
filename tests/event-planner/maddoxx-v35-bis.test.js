@@ -176,10 +176,11 @@ test("archived Tyrannie d’émeraude ISO P4 level 3 methods resolve through off
     "Jouer avec Cull Obsidian à l’iso-8 P4 niveau 3",
     "Jouer avec Ebony Maw à l’iso-8 P4 niveau 3"
   ];
-  const event={id:"emerald-iso-archive",startTime:1798405200,endTime:1799355600,
+  const event={id:"emerald-iso-archive",type:"milestone",startTime:1798405200,endTime:1799355600,
     milestone:{type:"solo",scoring:{methods:[],cappedScorings:descriptions.map(description=>({
       cap:1,soFar:0,methods:[{description,points:1}]
-    }))},brackets:[{objective:{progress:{points:0},tiers:{}}}]}};
+    }))},brackets:[{id:"default",objective:{progress:{points:0,completedTier:0,claimableTiers:[]},
+      tiers:{1:{goal:12,rewards:[]}}}}]}};
   const roster=characters.map((character,index)=>({id:character.id,
     iso8:{active:"striker",striker:index===0?18:17}}));
   const result=analyzeMilestoneEvent({eventEn:event,eventFr:event,characters,roster,now:1798500000,timeZone:"UTC"});
