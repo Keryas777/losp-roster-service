@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {buildStrategicOptimization,missingStrategicPrerequisiteLevers,summarizeSharedPlayableActions} from "../../public/event-planner/lib/strategy-model.js";
+import {buildStrategicOptimization,missingStrategicPrerequisiteLevers,summarizePlayableActions,summarizeSharedPlayableActions} from "../../public/event-planner/lib/strategy-model.js";
+import {actionCountLabel} from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
 const tiers=[{tier:1,goal:10,rewards:[{name:"Palier test",quantity:1}]}];
@@ -159,9 +160,25 @@ test("cross-event combat reuse requires the identical named characters and requi
   assert.equal(captain.presentation.mode,"blitz");
   assert.deepEqual(captain.presentation.characters.map(person=>person.id),["CaptainAmerica"]);
   assert.deepEqual(captain.presentation.events.sort(),["alpha","beta","epsilon"]);
+  const generic=actions.find(option=>option.gainRows.some(row=>row.eventId==="delta"));
+  assert.match(generic.label,/Personnage de votre choix/);
   assert.ok(actions.some(option=>option.presentation.characters.some(person=>person.id==="B")));
   assert.ok(actions.some(option=>option.presentation.characters.length===0));
   assert.ok(actions.some(option=>option.gainRows.some(row=>row.eventId==="epsilon")));
+});
+
+test("planning keeps specific game modes and real action units",()=>{
+  const row=event("battleworld");
+  row.actions=[{index:0,kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",status:"doable",
+    pointsPerAction:1,remaining:1,fightsLeft:1,subject:{type:"any"},requirements:{}}];
+  const summary=summarizePlayableActions({event:row.event,actions:row.actions})[0];
+  assert.equal(summary.mode,"battleworld");
+  assert.equal(summary.unit,"wave");
+  assert.equal(actionCountLabel(summary.uses,summary.unit),"1 vague restante");
+  const result=buildStrategicOptimization({analyses:[row],targets:{battleworld:1},now});
+  const option=result.options.find(item=>item.kind==="action");
+  assert.match(option.label,/Battleworld · Personnage de votre choix/);
+  assert.equal(option.presentation.unit,"wave");
 });
 
 test("incompatible modes and unverified trait squads are kept separate",()=>{
