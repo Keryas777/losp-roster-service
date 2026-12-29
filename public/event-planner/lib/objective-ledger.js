@@ -170,7 +170,7 @@ export function investmentSequence(steps, balances={}) {
     // A conditional or unfunded step cannot finance later steps.
     if(status!=="funded"||step.rewardsConfirmed!==true)continue;
     for(const reward of step.rewards||[]){
-      if(!reward?.id||!integer(reward.quantity)||!reward.key||rewardIds.has(reward.key))continue;
+      if(reward?.choice===true||!reward?.id||!integer(reward.quantity)||!reward.key||rewardIds.has(reward.key))continue;
       rewardIds.add(reward.key);receipts[reward.id]=(receipts[reward.id]||0)+reward.quantity;
       if(integer(available[reward.id]))available[reward.id]+=reward.quantity;
     }
