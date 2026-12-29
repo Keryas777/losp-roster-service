@@ -220,3 +220,22 @@ test("the twelve observed French ISO P4 level 3 objectives resolve through full 
   assert.equal(result.actions[1].reason.have,17);
   assert.equal(result.actions[1].reason.need,18);
 });
+
+
+test("Groel and Danger Room are recognized separately from unknown live availability",()=>{
+  const methods=[
+    {id:"groel",cap:10,soFar:0,methods:[{description:"Jouer au Compte à rebours de Groël",points:1}]},
+    {id:"danger",cap:1,soFar:0,methods:[{description:"Terminer un passage dans la salle des dangers",points:10}]}
+  ];
+  const sample={id:"mode-event",type:"milestone",startTime:1,endTime:2_000_000_000,
+    milestone:{type:"solo",scoring:{methods:[],cappedScorings:methods},
+      brackets:[{id:"default",objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{1:{goal:20}}}}]}};
+  const unknown=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,characters,roster,now:1_900_000_000});
+  assert.deepEqual(unknown.actions.map(action=>action.mode),["countdownGroel","dangerRoom"]);
+  assert.ok(unknown.actions.every(action=>action.interpretationState==="recognized"));
+  assert.ok(unknown.actions.every(action=>action.status==="unknown"&&action.reason.code==="combatAvailabilityUnknown"));
+  const available=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,characters,roster,now:1_900_000_000,
+    combatAvailability:{countdownGroel:{complete:10},dangerRoom:{complete:1}}});
+  assert.deepEqual(available.actions.map(action=>action.status),["doable","doable"]);
+  assert.deepEqual(available.actions.map(action=>action.doablePoints),[10,10]);
+});
