@@ -1,4 +1,4 @@
-import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardsForActionMembers} from "./lib/objective-ledger.js";
+import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardsForActionMembers} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -854,7 +854,7 @@ function addActionRow(list,action,{portrait=true}={}){
     details.push(`${fmt(windows)} connexion${windows===1?"":"s"} restante${windows===1?"":"s"} estimée${windows===1?"":"s"}`);
     if(windows===0)details.push("La connexion d’aujourd’hui n’est pas fournie par le compteur.");
   }
-  else if(action.fightsLeft!=null)details.push(fmt(action.fightsLeft)+(action.fightsLeft===1?" action restante":" actions restantes"));
+  else if(action.fightsLeft!=null)details.push(actionCountLabel(action.fightsLeft,action.unit));
   else if(action.status==="unknown")details.push("Nombre d’actions restantes indéterminé");
   if(action.reason?.code){
     const rosterText=rosterRequirementText(action.reason.code,action.reason);
@@ -1137,7 +1137,7 @@ function appendCommandCombatPlan(parent,plan){
       const first=action.lines?.[0],source=action.sourceAction;
       const unit=source?.unit||"combat",noun=({card:"carte",wave:"vague",login:"connexion",activity:"partie"})[unit]||"combat";
       const count=action.kind==="spend"?`${fmt(action.units?.remaining)} ${action.units?.resourceLabel||"à dépenser"}`:
-        action.fights==null?"Nombre inconnu":frenchCount(action.fights,noun);
+        action.fights==null?"Nombre inconnu":actionCountLabel(action.fights,source?.unit);
       head.append(el("span","cc-plan-action-count",count));card.append(head);
       if(action.points!==null)card.append(el("p","row-detail",`Jusqu’à +${frenchCount(action.points,"point")} de phase.`));
       else card.append(el("p","row-detail","Points de phase indisponibles pour cette série."));
@@ -1556,7 +1556,7 @@ function compactObjectiveRows(parent,actions,{phase=false}={}){
     const progress=Number.isSafeInteger(action.progress)&&Number.isSafeInteger(action.cap)
       ?` · ${fmt(action.progress)} / ${fmt(action.cap)}`:"";
     const count=action.status!=="done"&&Number.isSafeInteger(action.fightsLeft)&&action.fightsLeft>0
-      ?` · ${frenchCount(action.fightsLeft,({card:"carte",wave:"vague",login:"connexion",activity:"partie"})[action.unit]||"combat",["card","wave","login","activity"].includes(action.unit)?"restante":"restant")}`:"";
+      ?` · ${actionCountLabel(action.fightsLeft,action.unit)}`:"";
     const requirement=action.status==="blocked"&&action.reason?rosterRequirementText(action.reason.code,action.reason):null;
     copy.append(el("strong","",label));
     if(action.subject?.type==="team")copy.append(el("span","row-detail",combatInstruction(action.mode,action.combatRole,action.subject.all,action.winRequired)));
@@ -2486,7 +2486,7 @@ function renderTodo(){
       if(Number.isSafeInteger(action.progress)&&Number.isSafeInteger(action.cap))
         copy.append(el("span","row-detail",`${fmt(action.progress)} / ${pointCount(action.cap)}`));
       if(Number.isSafeInteger(action.fightsLeft)&&action.fightsLeft>0)
-        copy.append(el("span","row-detail",`${frenchCount(action.fightsLeft,action.unit==="wave"?"vague":action.unit==="activity"?"partie":"action","restante")} si le mode devient accessible`));
+        copy.append(el("span","row-detail",`${actionCountLabel(action.fightsLeft,action.unit)} si le mode devient accessible`));
       if(action.requirementDetails?.length)renderRequirementFacts(copy,action);
       const points=Number.isSafeInteger(action.phasePoints)?action.phasePoints:action.pointsPerAction;
       if(Number.isSafeInteger(points)&&points>0)copy.append(el("span","row-detail",`À la validation · +${pointCount(points)} · ${entry.eventName}`));
