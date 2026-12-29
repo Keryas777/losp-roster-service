@@ -1,0 +1,9 @@
+[package]
+name = "maddoxx-rank-kernel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Experimental exact rank-vector kernel for Maddoxx candidate exploration"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
