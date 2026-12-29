@@ -47,9 +47,15 @@ test('modes seuls, liste de modes, mode inconnu', () => {
     assert.deepEqual(classifyObjective('Clear Waves in Battleworld'),
         {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play Battleworld'),
-        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true});
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true,unit:'combat'});
     assert.deepEqual(classifyObjective('Play a Battle in Battleworld'),
-        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true,winRequired:false});
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true,unit:'combat',winRequired:false});
+    assert.deepEqual(classifyObjective('Combattre dans l’arène dimensionnelle'),
+        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'combat'});
+    assert.deepEqual(classifyObjective('Défendre dans l’arène dimensionnelle'),
+        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true,unit:'defense'});
+    assert.deepEqual(classifyObjective('Terminer une carte d’arène dimensionnelle'),
+        {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'});
     assert.deepEqual(parseCombatDescription('Éliminer des vagues sur Battleworld'),
         {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play Countdown to Groel'),
