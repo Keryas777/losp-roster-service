@@ -101,8 +101,14 @@ const progressOf = event => {
   return progress && typeof progress === "object" && !Array.isArray(progress) ? progress : null;
 };
 const validRewardList = tier => {
-  const list = tier?.rewards?.allOf || tier?.rewards?.anyOf;
-  return Array.isArray(list) ? list : null;
+  if(Array.isArray(tier?.rewards))return tier.rewards;
+  const allOf=Array.isArray(tier?.rewards?.allOf)?tier.rewards.allOf:null;
+  const anyOf=Array.isArray(tier?.rewards?.anyOf)?tier.rewards.anyOf:null;
+  if(!allOf&&!anyOf)return null;
+  return [
+    ...(allOf||[]).map(row=>({...row,choice:false})),
+    ...(anyOf||[]).map(row=>({...row,choice:true}))
+  ];
 };
 
 // Reprend les récompenses complètes des fiches originales de Maddoxx. Les clés
@@ -112,7 +118,7 @@ export function commandCenterTiersFromDetail(detail) {
   if (!objective?.tiers || typeof objective.tiers !== "object" || Array.isArray(objective.tiers)) return null;
   return Object.fromEntries(Object.entries(objective.tiers).map(([tierId, tier]) => [tierId, {
     goal: finiteNonNegative(tier?.goal) ? tier.goal : null,
-    choice: !Array.isArray(tier?.rewards?.allOf) && Array.isArray(tier?.rewards?.anyOf),
+    choice: Array.isArray(tier?.rewards?.anyOf) && tier.rewards.anyOf.length > 0,
     unknownRewardCount: (validRewardList(tier)||[]).filter(row=>{
       const item=row?.item&&typeof row.item==="object"?row.item:row;
       return typeof item?.id!=="string"||!finiteNonNegative(row?.quantity);
@@ -130,10 +136,12 @@ export function commandCenterTiersFromDetail(detail) {
 }
 
 export function splitCommandCenterRewards(tier) {
-  if (!tier || tier.choice || !Array.isArray(tier.rewards)) return { points: null, items: null };
-  const meta = tier.rewards.filter(reward => reward.id.startsWith("EVTA_META_"));
-  const items = tier.rewards.filter(reward => !reward.id.startsWith("EVTA_META_"));
-  const points = meta.every(reward => finiteNonNegative(reward.quantity))
+  if (!tier || !Array.isArray(tier.rewards)) return { points: null, items: null };
+  const rewards=tier.rewards.filter(reward=>reward?.choice!==true);
+  const meta = rewards.filter(reward => reward.id.startsWith("EVTA_META_"));
+  const hasSelectablePoints=tier.rewards.some(reward=>reward?.choice===true&&reward?.id?.startsWith("EVTA_META_"));
+  const items = rewards.filter(reward => !reward.id.startsWith("EVTA_META_"));
+  const points = hasSelectablePoints ? null : meta.every(reward => finiteNonNegative(reward.quantity))
     ? meta.reduce((total, reward) => total + reward.quantity, 0) : null;
   return { points, items };
 }
