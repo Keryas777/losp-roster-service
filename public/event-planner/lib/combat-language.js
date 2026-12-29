@@ -6,7 +6,7 @@ const modes=[
   ["crucible",/\b(?:cosmic crucible|crucible|epreuve cosmique)\b/],
   ["war",/\b(?:alliance war|war|guerre(?: d'alliances?)?)\b/],
   ["blitz",/\b(?:blitz|choc)\b/],["raid",/\braids?\b/],
-  ["dimensionArena",/\b(?:dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
+  ["dimensionArena",/\b(?:dimensional arena|dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
   ["arena",/\b(?:arena|arene)\b(?! dimensionnelle| en temps reel)/],["battleworld",/\bbattleworld\b/],
   ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["countdownGroel",/\b(?:countdown to groel|groel countdown|compte a rebours de groel)\b/],["campaign",/\b(?:campaign|campagne)\b/]
 ];
