@@ -129,7 +129,7 @@ export function commandCenterTiersFromDetail(detail) {
       return id ? { id, characterId: typeof item.characterId === "string" ? item.characterId : null,
         name: typeof item.name === "string" ? item.name : null,
         icon: typeof item.icon === "string" ? item.icon : null,
-        premium:Boolean(row?.isPremium||item.isPremium),
+        premium:Boolean(row?.isPremium||item.isPremium),choice:Boolean(row?.choice||item.choice),
         quantity: finiteNonNegative(row?.quantity) ? row.quantity : null } : null;
     }).filter(Boolean) ?? null,
   }]));
