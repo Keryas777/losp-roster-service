@@ -50,3 +50,24 @@ test("cancel terminates the Worker and ignores stale messages",()=>{
   assert.equal(worker.terminated,true);
   assert.equal(completed,false);
 });
+
+
+test("async discovery can yield and cancellation aborts pending bridge work",async()=>{
+  FakeWorker.instances.length=0;
+  let receivedSignal=null,finished=false;
+  const run=startDynamicSearchWorker({input:{},baseRoster:[],WorkerCtor:FakeWorker,
+    discoverOptions:async(_state,{signal})=>{
+      receivedSignal=signal;
+      await new Promise(resolve=>setTimeout(resolve,20));
+      return [{id:"late"}];
+    }});
+  const worker=FakeWorker.instances[0];
+  worker.emit("message",{type:"discover-request",runId:run.runId,requestId:11,state:{points:{},receipts:{},rosterPatches:[]}});
+  await new Promise(resolve=>setTimeout(resolve,5));
+  run.cancel();
+  await new Promise(resolve=>setTimeout(resolve,30));
+  finished=true;
+  assert.equal(receivedSignal.aborted,true);
+  assert.equal(worker.messages.some(message=>message.type==="discover-response"),false);
+  assert.equal(finished,true);
+});
