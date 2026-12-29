@@ -103,16 +103,23 @@ function unmetRequirement(rosterEntry, requirements) {
     return null;
 }
 
-function tierRewards(tier) {
+export function normalizeTierRewards(tier) {
     const allOf=tier?.rewards?.allOf,anyOf=tier?.rewards?.anyOf;
     const items=Array.isArray(allOf)&&allOf.length?allOf:
         Array.isArray(anyOf)?anyOf:Array.isArray(allOf)?allOf:[];
     const choice=items===anyOf&&Array.isArray(anyOf);
+    const semanticFields=["type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+        "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId"];
     return items.map((reward) => {
         const item = reward.item || reward;
-        return { id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
+        const normalized={ id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
             quantity: reward.quantity ?? null, icon: item.icon || null, premium:Boolean(reward.isPremium||item.isPremium),
             choice };
+        for(const field of semanticFields){
+            const value=item[field]??reward[field];
+            if(typeof value==="string"||typeof value==="number"||typeof value==="boolean")normalized[field]=value;
+        }
+        return normalized;
     });
 }
 
@@ -460,7 +467,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             const rewardSource=hasRewardData(localizedTier)?localizedTier:
                 hasRewardData(tier)?tier:(localizedTier||tier);
             return {tier:Number(key)+offset,goal:Number(tier.goal)||0,
-                rewards:tierRewards(rewardSource),rewardDataKnown:hasRewardData(rewardSource)};
+                rewards:normalizeTierRewards(rewardSource),rewardDataKnown:hasRewardData(rewardSource)};
         })
         .sort((a, b) => a.tier - b.tier);
     const tierFor = (total) => tiers.filter((tier) => tier.goal <= total).reduce((best, tier) => Math.max(best, tier.tier), 0);
