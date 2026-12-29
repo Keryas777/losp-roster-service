@@ -12,7 +12,7 @@ export function commandFixture(now,full=false){
   const wrapper={id:"cc3200000000000000000001",name,type:"milestone",locationHints:["lohub_wrapper"],
     startTime:now-86400,endTime:now+86400*12,milestone:{type:"solo",scoring:{cappedScorings:[],methods:[]},
     brackets:[{id:"default",objective:{progress:{points:10,completedTier:5,claimableTiers:[]},
-      tiers:{6:{goal:12,rewards:{allOf:[reward("HC","Noyaux d’énergie",50)]}},
+      tiers:{6:{goal:12,rewards:{allOf:[reward("HC","Noyaux d’énergie",50),reward("REWARD_REF_TEST",null,1)]}},
         7:{goal:20,rewards:{allOf:[reward("SC","Or",1000000)]}}}}}]}};
   const feeder=(id,end,lines,tiers)=>({id,name,type:"milestone",locationHints:["lohub_feeder"],
     startTime:now-100,endTime:now+end,milestone:{type:"solo",scoring:{cappedScorings:lines,methods:[]},
