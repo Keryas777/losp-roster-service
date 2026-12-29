@@ -61,12 +61,16 @@ export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCo
     return {status:"known",costQuality:"exact",costs:[{itemId,quantity:Math.max(1,Math.ceil((Number(lever.to)-Number(lever.from))/5))}],
       prerequisite:{status:"met"}};
   };
-  const analyze=(source,simulated,dynamicStockFor)=>{
-    const next=analyzeMilestoneEvent({eventEn:source.eventEn,eventFr:source.eventFr,roster:simulated.roster,
-      rosterKnown:Array.isArray(simulated.roster),characters,traitCatalog:[],teamAliases:[],now,stock:dynamicStockFor});
-    return next.supported?{...next,event:{...next.event,
-      points:(Number.isSafeInteger(next.event.points)?next.event.points:0)+(simulated.points?.[source.id]||0),progressState:"available",name:source.name}}:null;
+  const analyzeBase=(source,roster,dynamicStockFor)=>{
+    const next=analyzeMilestoneEvent({eventEn:source.eventEn,eventFr:source.eventFr,roster,
+      rosterKnown:Array.isArray(roster),characters,traitCatalog:[],teamAliases:[],now,stock:dynamicStockFor});
+    return next.supported?next:null;
   };
+  const withDynamicPoints=(source,base,simulated)=>base?{...base,event:{...base.event,
+    points:(Number.isSafeInteger(base.event.points)?base.event.points:0)+(simulated.points?.[source.id]||0),
+    progressState:"available",name:source.name}}:null;
+  const analyze=(source,simulated,dynamicStockFor)=>
+    withDynamicPoints(source,analyzeBase(source,simulated.roster,dynamicStockFor),simulated);
   const buildModel=(analyses,simulated,dynamicStockFor,discoverOnly)=>{
     return buildStrategicOptimization({analyses,targets,now,
       getCost:lever=>getCost(lever,simulated?.roster),stockFor:dynamicStockFor||stockFor,resourceFor,resourceMeta:{},
@@ -76,25 +80,39 @@ export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCo
     ...source,analysis:analyze(source,{roster,points:{}},stockFor)
   })).filter(source=>source.analysis?.supported);
   const initialModel=buildModel(selectedRows.map(source=>source.analysis),{roster,points:{}},stockFor,false);
-  function createDynamicDiscover({profile=null,yieldBetweenEvents=true}={}){
+  function createDynamicDiscover({profile=null,yieldBetweenEvents=true,cacheAnalysis=false}={}){
+    const analysisCache=new WeakMap();
     return async (simulated,{signal}={})=>{
       const discoverStartedAt=clock();
       const dynamicStockFor=(resource,kind)=>{
         const base=stockFor(resource,kind),rewarded=Number.isSafeInteger(simulated.receipts?.[resource])?simulated.receipts[resource]:0;
         return {...base,quantity:base.quantity+rewarded};
       };
+      const receiptKey=Object.entries(simulated.receipts||{}).filter(([,quantity])=>Number.isSafeInteger(quantity)&&quantity>0)
+        .sort(([a],[b])=>a.localeCompare(b)).map(([id,quantity])=>id+"="+quantity).join("|");
+      let byReceipt=cacheAnalysis&&Array.isArray(simulated.roster)?analysisCache.get(simulated.roster):null;
+      if(cacheAnalysis&&Array.isArray(simulated.roster)&&!byReceipt){byReceipt=new Map();analysisCache.set(simulated.roster,byReceipt);}
+      let bySource=byReceipt?.get(receiptKey);
+      if(cacheAnalysis&&byReceipt&&!bySource){bySource=new Map();byReceipt.set(receiptKey,bySource);}
       const analyses=[];
       for(const source of selectedRows){
         if(yieldBetweenEvents)await new Promise(resolve=>setTimeout(resolve,0));
         if(signal?.aborted)return [];
         const startedAt=profile?clock():0;
-        const next=analyze(source,simulated,dynamicStockFor);
+        let base=cacheAnalysis?bySource?.get(source.id):null;
+        const cacheHit=Boolean(base);
+        if(!cacheHit){
+          base=analyzeBase(source,simulated.roster,dynamicStockFor);
+          if(cacheAnalysis)bySource?.set(source.id,base);
+        }
+        const next=withDynamicPoints(source,base,simulated);
         if(next)analyses.push(next);
         if(profile){
           const elapsed=clock()-startedAt;
           profile.dynamicEventAnalysisMs=(profile.dynamicEventAnalysisMs||0)+elapsed;
           profile.maxDynamicEventAnalysisMs=Math.max(profile.maxDynamicEventAnalysisMs||0,elapsed);
-          profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;
+          if(cacheHit)profile.analysisCacheHits=(profile.analysisCacheHits||0)+1;
+          else {profile.analysisCacheMisses=(profile.analysisCacheMisses||0)+1;profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;}
         }
       }
       if(signal?.aborted)return [];
