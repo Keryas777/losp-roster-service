@@ -790,8 +790,13 @@ function dynamicTransition(state,option,events,knownStock,now,rosterRowIdFor){
     if(next.roster!==rosterBefore){
       const changedIndex=next.roster.findIndex(row=>String(row?.id)===String(option.presentation?.character?.id||""));
       if(changedIndex>=0){
-        const rowIds=new Uint32Array(state.rosterRowIds||[]);
-        rowIds[changedIndex]=rosterRowIdFor(next.roster[changedIndex]);next.rosterRowIds=rowIds;
+        const id=rosterRowIdFor(next.roster[changedIndex]);
+        let rowIds=state.rosterRowIds instanceof Uint32Array?
+          new Uint32Array(state.rosterRowIds):new Uint16Array(state.rosterRowIds||[]);
+        if(id>0xffff&&rowIds instanceof Uint16Array){
+          const wide=new Uint32Array(rowIds.length);wide.set(rowIds);rowIds=wide;
+        }
+        rowIds[changedIndex]=id;next.rosterRowIds=rowIds;
       }
     }
     next.selectedUpgrades.add(option.id);
@@ -887,8 +892,14 @@ export function optimizeDynamicStrategicPlan({events=[],targets={},stock={},init
     return id;
   };
   const makeRosterRowIds=roster=>{
-    const ids=new Uint32Array(roster.length);
-    for(let i=0;i<roster.length;i++)ids[i]=rosterRowIdFor(roster[i]);
+    let ids=new Uint16Array(roster.length);
+    for(let i=0;i<roster.length;i++){
+      const id=rosterRowIdFor(roster[i]);
+      if(id>0xffff&&ids instanceof Uint16Array){
+        const wide=new Uint32Array(ids.length);wide.set(ids);ids=wide;
+      }
+      ids[i]=id;
+    }
     return ids;
   };
   const initialPendingClaims=[];
