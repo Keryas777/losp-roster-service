@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers} from "../../public/event-planner/lib/objective-ledger.js";
+import {projectedTierRows,projectedTierRewardSources,directRewardGroupsForActionMembers,mergeRewardItems} from "../../public/event-planner/lib/objective-ledger.js";
 
 test("the free projection keeps every crossed tier when one tier's rewards are unavailable",()=>{
   const rows=[{name:"Tyrannie d’émeraude",analysis:{event:{id:"emerald",name:"Tyrannie d’émeraude",points:343000},tiers:[
@@ -27,5 +27,19 @@ test("direct rewards keep their event attribution and deduplicate only within on
   assert.deepEqual(directRewardGroupsForActionMembers(members,3),[
     {eventId:"a",eventName:"Tyrannie d’émeraude",items:[reward("GOLD",125)]},
     {eventId:"b",eventName:"Événement secondaire",items:[reward("GOLD",70)]}
+  ]);
+});
+
+
+test("reward merging preserves character and promotion variants",()=>{
+  assert.deepEqual(mergeRewardItems([
+    {id:"CHARACTER_PROMOTION",characterId:"jubilee",diamondLevel:2,quantity:1},
+    {id:"CHARACTER_PROMOTION",characterId:"cull",diamondLevel:2,quantity:1},
+    {id:"CHARACTER_PROMOTION",characterId:"jubilee",diamondLevel:2,quantity:2},
+    {id:"CHARACTER_PROMOTION",characterId:"jubilee",diamondLevel:3,quantity:1}
+  ]),[
+    {id:"CHARACTER_PROMOTION",characterId:"jubilee",diamondLevel:2,quantity:3},
+    {id:"CHARACTER_PROMOTION",characterId:"cull",diamondLevel:2,quantity:1},
+    {id:"CHARACTER_PROMOTION",characterId:"jubilee",diamondLevel:3,quantity:1}
   ]);
 });
