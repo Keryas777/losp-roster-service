@@ -141,7 +141,7 @@ function costOptions(candidate,candidates,strategicFor){
   });
 }
 
-const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers"};
+const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers",countdownGroel:"Compte à rebours de Groël"};
 const modeLabel=mode=>modeNames[mode]||"Combat";
 function actionModes(action){
   const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
