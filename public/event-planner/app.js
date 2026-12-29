@@ -1,4 +1,4 @@
-import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardGroupsForActionMembers} from "./lib/objective-ledger.js";
+import {frenchCount,actionCountLabel,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,tierRewardEntries,actionMembersForCharacter,directRewardGroupsForActionMembers} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -988,7 +988,7 @@ function renderCommandCenterLines(parent,mission){
   parent.append(list);
 }
 function rewardListRows(parent,rewards){
-  const values=Array.isArray(rewards?.allOf)?rewards.allOf:Array.isArray(rewards?.anyOf)?rewards.anyOf:[];
+  const values=tierRewardEntries(rewards);
   if(!values.length)return;
   const list=el("ul","event-data-rewards");
   for(const entry of values){
@@ -998,6 +998,7 @@ function rewardListRows(parent,rewards){
     if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
     row.append(el("span","",label));
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
+    if(entry.choice===true)row.append(el("span","status status--unknown","Au choix"));
     list.append(row);
   }
   parent.append(list);
