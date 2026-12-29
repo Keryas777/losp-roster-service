@@ -237,5 +237,5 @@ test("Groel and Danger Room are recognized separately from unknown live availabi
   const available=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,characters,roster,now:1_900_000_000,
     combatAvailability:{countdownGroel:{complete:10},dangerRoom:{complete:1}}});
   assert.deepEqual(available.actions.map(action=>action.status),["doable","doable"]);
-  assert.deepEqual(available.actions.map(action=>action.doablePoints),[10,10]);
+  assert.deepEqual(available.actions.map(action=>action.doablePoints),[10,1]);
 });
