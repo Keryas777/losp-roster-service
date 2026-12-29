@@ -2140,6 +2140,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
   const profile=profileEnabled?{schema:"maddoxx-strategy-profile-v1",redraw,startedAt:performance.now(),
     inputPreparationMs:0,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,modelBuildMs:0,dynamicDiscoverMs:0,
     eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:false,firstResultMs:null}:null;
+  let activeProfile=profile;
   let host=parent;
   if(!redraw){
     host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
@@ -2220,13 +2221,13 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
   const resourceFor=key=>{const resource=RESOURCES[key],item=inventoryCatalogItem(key);return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:item?.id?{itemId:item.id,label:item.names?.fr||key}:null;};
   const dynamicDiscover=simulated=>{
-    const discoverStartedAt=profile?performance.now():0;
+    const discoverStartedAt=activeProfile?performance.now():0;
     const dynamicStockFor=(resource,kind)=>{
       const base=stockFor(resource,kind),rewarded=Number.isSafeInteger(simulated.receipts?.[resource])?simulated.receipts[resource]:0;
       if(base&&Number.isSafeInteger(base.quantity))return {...base,quantity:base.quantity+rewarded};
       return rewarded>0?{quantity:rewarded,source:"récompense simulée"}:base;
     };
-    const analysisStartedAt=profile?performance.now():0;
+    const analysisStartedAt=activeProfile?performance.now():0;
     const simulatedAnalyses=selectedRows.map(source=>{
       const eventId=String(source.analysis.event.id);
       if(source.command){
@@ -2242,15 +2243,15 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       return nextAnalysis.supported?{...nextAnalysis,event:{...nextAnalysis.event,
         points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}}:null;
     }).filter(Boolean);
-    if(profile){profile.dynamicEventAnalysisMs+=performance.now()-analysisStartedAt;
-      profile.eventsReanalyzed+=selectedRows.length;}
-    const modelStartedAt=profile?performance.now():0;
+    if(activeProfile){activeProfile.dynamicEventAnalysisMs+=performance.now()-analysisStartedAt;
+      activeProfile.eventsReanalyzed+=selectedRows.length;}
+    const modelStartedAt=activeProfile?performance.now():0;
     const discovered=buildStrategicOptimization({analyses:simulatedAnalyses,targets,now,
       getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
       stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
       criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
-    if(profile){profile.modelBuildMs+=performance.now()-modelStartedAt;profile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
-      profile.dynamicDiscoverCalls++;profile.optionsReturned+=(discovered.options||[]).length;}
+    if(activeProfile){activeProfile.modelBuildMs+=performance.now()-modelStartedAt;activeProfile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
+      activeProfile.dynamicDiscoverCalls++;activeProfile.optionsReturned+=(discovered.options||[]).length;}
     return (discovered.options||[]).map(option=>{
       if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
         option.transitionKey="action:"+option.presentation.sourceKeys.join("&");
@@ -2290,7 +2291,8 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         inputPreparationMs:performance.now()-profile.startedAt,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,
         modelBuildMs:profile.modelBuildMs,dynamicDiscoverMs:0,eventsReanalyzed:0,optionsReturned:0,
         optimizerMs:0,renderMs:0,workerMode:true,firstResultMs:null}:null;
-      let provisionalShown=false;
+      activeProfile=workerProfile;
+      let provisionalKey=null,lastProgressRenderAt=0;
       const input={events:(workerModel.events||[]).map(event=>({...event,freePoints:0})),targets,stock:workerModel.stock,
         resourceMeta:workerModel.resourceMeta,initialState:{roster:Array.isArray(state.roster)?state.roster:[]},now,
         priorityEventId:id,criterion:"priority",strategicPolicy:state.strategicPolicy,
@@ -2308,11 +2310,11 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         const run=startDynamicSearchWorker({input,baseRoster:Array.isArray(state.roster)?state.roster:[],discoverOptions:dynamicDiscover,
           onProgress:result=>{
             if(requestId!==state.strategySearchRequestId)return;
-            if(result.strategies?.length&&!provisionalShown){
-              const firstResultAt=performance.now();
+            const candidate=result.strategies?.[0],candidateKey=candidate?JSON.stringify(candidate):null,nowAt=performance.now();
+            if(candidateKey&&candidateKey!==provisionalKey&&(!provisionalKey||nowAt-lastProgressRenderAt>=1000)){
               renderDynamicWorkerResult(workerResultHost,{...result,unknown},analysis,selectedRows,id,missing,keys,getCost,stockFor);
-              provisionalShown=true;
-              if(workerProfile)workerProfile.firstResultMs=firstResultAt-workerStartedAt;
+              provisionalKey=candidateKey;lastProgressRenderAt=nowAt;
+              if(workerProfile&&workerProfile.firstResultMs===null)workerProfile.firstResultMs=nowAt-workerStartedAt;
             }
             status.textContent="Résultat provisoire · "+fmt(result.nodes||0)+" transitions · profondeur "+
               fmt(result.strategies?.[0]?.steps?.length||0)+" · recherche en cours.";
