@@ -572,14 +572,14 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 .objective-team-row{display:flex!important;flex-direction:column;align-items:flex-start!important}
 .alliance-progress-unavailable{display:block;color:#ff666b;font-weight:600;white-space:nowrap;font-size:clamp(7px,2.3vw,12px);line-height:1.35;max-width:100%}
 .planner-event-card .ev-card-copy:has(.alliance-progress-unavailable){min-width:0}
-.personal-action{position:relative;border:1px solid var(--border);border-radius:10px;padding:10px;margin:9px 0;background:rgba(255,255,255,.025);isolation:isolate}
+.personal-action{position:relative;border:1px solid var(--border);border-radius:12px;padding:12px;margin:12px 0;background:rgba(255,255,255,.04);isolation:isolate}
 .personal-action.is-urgent{border-color:#e45159}
 .personal-action.is-urgent::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;box-shadow:0 0 9px 2px #e4515980;animation:personal-urgency 3s ease-in-out infinite;z-index:-1}
 @keyframes personal-urgency{0%,100%{opacity:.35}50%{opacity:1}}
 @media(prefers-reduced-motion:reduce){.personal-action.is-urgent::after{animation:none;opacity:.7}}
 .planner-event-card:has(> .alliance-progress-unavailable){flex-wrap:wrap}
 .planner-event-card > .alliance-progress-unavailable{flex:1 0 100%;width:100%;padding:0 6px 6px;box-sizing:border-box;font-size:clamp(9px,2.7vw,12px);text-align:center}
-.personal-action{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:6px 8px}
+.personal-action{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:8px 10px}
 .personal-action > .planner-compact-copy:only-child,.personal-action:not(:has(> img,> .team-portraits)) > .planner-compact-copy{grid-column:2}
 .personal-action:has(> .team-portraits){grid-template-columns:minmax(0,1fr)}
 .personal-action:has(> .team-portraits) > .planner-compact-copy{grid-column:1}
@@ -604,8 +604,8 @@ body.ev-body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events
 @media(min-width:620px){.reward-resource__summary{grid-template-columns:48px minmax(0,1fr) auto}.reward-resource__claimable{grid-column:auto}.ev-alliance-group .ev-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* Give each objective a distinct visual block on narrow screens. */
-.planner-compact-list{gap:7px}
-.planner-compact-row{padding:9px;border:1px solid rgba(255,255,255,.13);border-radius:9px;background:rgba(255,255,255,.025)}
+.planner-compact-list{gap:10px}
+.planner-compact-row{padding:11px;border:1px solid rgba(255,255,255,.2);border-radius:11px;background:rgba(255,255,255,.055)}
 .planner-compact-row:last-child{border-bottom:1px solid rgba(255,255,255,.13)}
 .cc-lines{gap:9px}
 .cc-line{gap:6px;padding:10px;border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.025)}
