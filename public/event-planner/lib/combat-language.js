@@ -8,8 +8,10 @@ const modes=[
   ["blitz",/\b(?:blitz|choc)\b/],["raid",/\braids?\b/],
   ["dimensionArena",/\b(?:dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
   ["arena",/\b(?:arena|arene)\b(?! dimensionnelle| en temps reel)/],["battleworld",/\bbattleworld\b/],
-  ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["campaign",/\b(?:campaign|campagne)\b/]
+  ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["countdownGroel",/\b(?:countdown to groel|groel countdown|compte a rebours de groel)\b/],["campaign",/\b(?:campaign|campagne)\b/]
 ];
+const modeRequiresAvailability=mode=>["dimensionArena","dangerRoom","battleworld","countdownGroel"].includes(mode);
+const modeUnit=mode=>mode==="countdownGroel"?"activity":mode==="battleworld"?"wave":null;
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
   if(/^terminer une carte d'arene dimensionnelle[.!]?$/.test(s))
@@ -43,7 +45,8 @@ function frenchCombat(s){
   if(/^(?:combattre|jouer|jouez|combattez)\b/.test(s)){
     const found=modes.filter(([,p])=>p.test(s)).map(([m])=>m);
     if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found,
-      ...(found.includes("dimensionArena")?{requiresAvailability:true}:{})};
+      ...(found.some(modeRequiresAvailability)?{requiresAvailability:true}:{}),
+      ...(found.length===1&&modeUnit(found[0])?{unit:modeUnit(found[0])}:{})};
   }
   if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",requiresAvailability:true};
   return null;
