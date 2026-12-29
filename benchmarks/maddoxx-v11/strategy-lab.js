@@ -99,8 +99,8 @@ export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCo
         if(yieldBetweenEvents)await new Promise(resolve=>setTimeout(resolve,0));
         if(signal?.aborted)return [];
         const startedAt=profile?clock():0;
-        let base=cacheAnalysis?bySource?.get(source.id):null;
-        const cacheHit=Boolean(base);
+        const cacheHit=cacheAnalysis===true&&bySource?.has(source.id)===true;
+        let base=cacheHit?bySource.get(source.id):null;
         if(!cacheHit){
           base=analyzeBase(source,simulated.roster,dynamicStockFor);
           if(cacheAnalysis)bySource?.set(source.id,base);
