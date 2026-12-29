@@ -99,3 +99,12 @@ Google Colab ne garantit ni matériel ni quotas, ajuste dynamiquement les limite
 - Cloudflare Workers pricing: https://developers.cloudflare.com/workers/platform/pricing/
 - Google Colab FAQ: https://research.google.com/colaboratory/faq.html
 - Kaggle Notebooks: https://www.kaggle.com/docs/notebooks
+
+
+## Mise à jour expérimentale — 29 décembre 2026
+
+**Représentation compacte des IDs de roster — mesurée, conservée pour son gain mémoire.** Le commit `94667e4c04c8057a3018dbd07de57ea90081adc9` utilise `Uint16Array` jusqu’à 65 535 IDs, avec promotion automatique et exacte vers `Uint32Array`. Ablation appariée sur le même runner Node 22, E synthétique, stratégies exactement égales : à 1 200 transitions, ArrayBuffers retenus 2,45 → 1,20 MB et RSS froid 300,55 → 300,58 MB; à 10 000, 21,45 → 10,63 MB et RSS froid 785,54 → 610,38 MB. Le temps médian à 10 000 est 1,8 % plus long. Pas de gain iPhone revendiqué. Voir le [workflow d’ablation](https://github.com/Keryas777/losp-roster-service/actions/runs/52424190463) et le [rapport cumulatif](https://github.com/Keryas777/losp-roster-service/blob/work/maddoxx-calculation-engine-v10-20261228/docs/maddoxx-calculation-engine-v11-20261229.md).
+
+**Profilage du vrai callback métier — instrumentation présente, mesure terrain en attente.** Le mode `?maddoxxProfile=1` agrège en mémoire préparation, réanalyse des événements, construction du modèle, `dynamicDiscover`, optimiseur, rendu et nombre de transitions. Les benchmarks A–E utilisent encore un callback synthétique; ils ne qualifient pas le coût métier réel. Aucun snapshot personnel ni appareil physique n’a été utilisé.
+
+**État des architectures.** CP-SAT reste un outil de sous-problème/oracle, pas un remplacement démontré; Cloudflare DO, Rust/WASM, Workers navigateur, parallélisme, GPU et caches persistants restent non qualifiés ou non prototypés dans ce lot. Aucun service distant, donnée personnelle, Worker, R2, binding, cron ou forfait n’a été modifié.
