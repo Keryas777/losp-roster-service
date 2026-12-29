@@ -246,3 +246,34 @@ test("Sunday repairs only missing guest Saturday trophies using true source time
   assert.deepEqual(after.snapshots[0].alliances.map(a=>a.allianceKey),
     ["endgame-revolution-orange"]);
 });
+
+test("only duplicate guest onboarding points disappear; official plateaus and differing initial values remain",async()=>{
+  for(const initial of [3121,3100]){
+    const f=fixture();
+    f.data.set(GUEST_APPROVAL_KEY,JSON.stringify({version:1,
+      alliances:[{fingerprint:guest,allianceKey:"french-legion"}]}));
+    const id="00000000-aaaa-4bbb-8ccc-111111111111";
+    const rows=[
+      ["2026-11-26","2026-11-27T23:58:08Z",initial,true],
+      ["2026-11-28","2026-11-28T02:10:50Z",3121,false],
+      ["2026-12-03","2026-12-03T02:10:50Z",3121,false]
+    ].map(([collectionDayUtc,capturedAt,warTrophies,onboarding])=>({
+      collectionDayUtc,capturedAt,expected:2,complete:!onboarding,
+      alliances:[{publicId:id,nameAtCapture:"French Legion",capturedAt,warTrophies,
+        ...(onboarding?{attribution:"initial-sync-later-observation"}:{})}]
+    }));
+    const key=BATCH_PREFIX+"trophy-history/rolling.json";
+    const raw=JSON.stringify({version:1,kind:"connected-alliance-trophy-history",
+      ids:{[guest]:id},snapshots:rows});
+    f.data.set(key,raw);
+    const res=await publicTrophyHistory(new Request(url),f.env,
+      Date.parse("2026-12-03T03:00:00Z"));
+    assert.equal(res.status,200);
+    const payload=await res.json();
+    assert.deepEqual(payload.snapshots.map(s=>s.collectionDayUtc),
+      initial===3121?["2026-11-28","2026-12-03"]:
+        ["2026-11-26","2026-11-28","2026-12-03"]);
+    assert.equal(f.data.get(key),raw);
+    assert.ok(f.ops.every(([op])=>op==="get"));
+  }
+});
