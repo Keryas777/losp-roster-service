@@ -6,7 +6,7 @@
 fn rank_one(
     current_points: &[f64],
     target_goals: &[f64],
-    tier_offsets: &[usize],
+    tier_offsets: &[f64],
     tier_goals: &[f64],
     state_points: &[f64],
     pending_claims: f64,
@@ -24,8 +24,8 @@ fn rank_one(
 
     for event_index in 0..current_points.len() {
         let score = current_points[event_index] + state_points[event_index];
-        let start = tier_offsets[event_index];
-        let end = tier_offsets[event_index + 1];
+        let start = tier_offsets[event_index] as usize;
+        let end = tier_offsets[event_index + 1] as usize;
         let mut reached = 0.0;
         for goal in &tier_goals[start..end] {
             if *goal <= score {
@@ -81,9 +81,8 @@ pub unsafe extern "C" fn maddoxx_rank_batch(
     cursor += e;
     let target_goals = &input[cursor..cursor + e];
     cursor += e;
-    let raw_offsets = &input[cursor..cursor + e + 1];
+    let offsets = &input[cursor..cursor + e + 1];
     cursor += e + 1;
-    let offsets: Vec<usize> = raw_offsets.iter().map(|value| *value as usize).collect();
     let tier_goals = &input[cursor..cursor + t];
     cursor += t;
     let state_points = &input[cursor..cursor + n * e];
@@ -99,7 +98,7 @@ pub unsafe extern "C" fn maddoxx_rank_batch(
     for state_index in 0..n {
         let start = state_index * e;
         let rank = rank_one(
-            current_points, target_goals, &offsets, tier_goals,
+            current_points, target_goals, offsets, tier_goals,
             &state_points[start..start + e], pending[state_index], economics[state_index],
             spent[state_index], depth[state_index], priority_event as usize, criterion as usize,
         );
@@ -117,7 +116,7 @@ mod tests {
     fn matches_priority_and_balanced_rank_fields() {
         let current = [0.0, 5.0];
         let targets = [10.0, 20.0];
-        let offsets = [0, 2, 4];
+        let offsets = [0.0, 2.0, 4.0];
         let goals = [5.0, 10.0, 10.0, 20.0];
         let points = [10.0, 15.0];
         let priority = rank_one(&current, &targets, &offsets, &goals, &points, 1.0, 3.5, 7.0, 4.0, 0, 0);
@@ -129,7 +128,7 @@ mod tests {
 
     #[test]
     fn ignores_missing_targets_and_empty_event_tier_ranges() {
-        let rank = rank_one(&[0.0], &[-1.0], &[0, 0], &[], &[0.0], 0.0, 0.0, 0.0, 0.0, 0, 2);
+        let rank = rank_one(&[0.0], &[-1.0], &[0.0, 0.0], &[], &[0.0], 0.0, 0.0, 0.0, 0.0, 0, 2);
         assert_eq!(&rank[..5], &[0.0, 0.0, 0.0, 0.0, 0.0]);
     }
 }
