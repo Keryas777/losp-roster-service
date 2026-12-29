@@ -950,7 +950,8 @@ function queueRewardReferences(rewards){
       if(!node.querySelector(".reward-icon,.planner-mini-portrait")&&ref.icon)
         addSafeImage(node,ref.icon,"reward-icon");
       const label=node.querySelector("[data-reward-label]");
-      if(label&&ref.language==="fr"&&ref.name)label.textContent=fmt(Number(node.dataset.rewardQuantity))+" "+ref.name;
+      if(label&&ref.language==="fr"&&ref.name)label.textContent=node.dataset.rewardNameOnly==="true"
+        ?ref.name:fmt(Number(node.dataset.rewardQuantity))+" "+ref.name;
     }
     if(state.tab==="rewards")renderRewardSearch();
   }).finally(()=>{
@@ -993,18 +994,26 @@ function renderCommandCenterLines(parent,mission){
 function rewardListRows(parent,rewards){
   const values=tierRewardEntries(rewards);
   if(!values.length)return;
-  const list=el("ul","event-data-rewards");
+  const list=el("ul","event-data-rewards"),lookup=[];
   for(const entry of values){
     const item=entry?.item&&typeof entry.item==="object"?entry.item:entry;
-    const label=rewardNameFr(item);
-    const row=el("li","event-data-reward");
-    if(typeof item?.icon==="string")addSafeImage(row,item.icon,"reward-icon");
-    row.append(el("span","",label));
+    const id=typeof item?.id==="string"?item.id:"";
+    const reference=id?state.itemReferences.get(id):null,catalog=id?inventoryCatalogItem(id):null;
+    const label=rewardNameFr(item),row=el("li","event-data-reward");
+    row.dataset.rewardReference=id;
+    row.dataset.rewardQuantity=String(entry?.quantity??"");
+    row.dataset.rewardNameOnly="true";
+    const icon=item?.icon||reference?.icon||catalog?.icon;
+    if(typeof icon==="string")addSafeImage(row,icon,"reward-icon");
+    const name=el("span","",label);name.dataset.rewardLabel="";
+    row.append(name);
     if(typeof entry?.quantity==="number"&&Number.isFinite(entry.quantity))row.append(el("strong","",`×${fmt(entry.quantity)}`));
     const choice=rewardChoiceLabel(entry);if(choice)row.append(el("span","status status--unknown",choice));
     list.append(row);
+    if(id)lookup.push({...item,quantity:entry?.quantity??null});
   }
   parent.append(list);
+  queueRewardReferences(lookup);
 }
 function renderMilestoneData(parent,milestone,title="Paliers et objectifs"){
   if(!milestone||typeof milestone!=="object")return;
