@@ -10,6 +10,7 @@ import { installCalendarSnapshot, selectCalendar, personalEventEligibility, enri
 import { resolveCharacterNames } from "./lib/character-catalog.js";
 import { buildStrategicProfiles, strategicRelevance } from "./lib/strategic-relevance.js";
 import { startDynamicSearchWorker } from "./lib/strategy-search-client.js";
+import { summarizeStrategyProfile } from "./lib/strategy-profile.js";
 import { selectCostCandidates } from "./lib/candidate-selection.js";
 import { summarizePlayableActions, summarizeSharedPlayableActions, summarizeConditionalActions } from "./lib/strategy-model.js";
 import {upgradeIdentity,normalizePersonalChoices,selectPersonalUpgrade,reconcilePersonalChoices,personalCostSummary,rewardSearchRows,groupRewardSearchRows,possibleUpgradeOption,personalProjectedScores} from "./lib/personal-planning.js";
@@ -2133,19 +2134,56 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
   }
   if(conditional&&strategy.missingStocks?.length)panel.append(el("p","row-detail","Vérifie les stocks indiqués avant de suivre ce plan."));
 }
+function startStrategyFrameMonitor(profile){
+  if(typeof requestAnimationFrame!=="function")return ()=>{};
+  let active=true,lastFrame=null,frameId=0;
+  const tick=stamp=>{
+    if(!active)return;
+    if(lastFrame!==null){
+      const gap=Math.max(0,stamp-lastFrame);
+      profile.maxFrameGapMs=Math.max(profile.maxFrameGapMs||0,gap);
+      if(gap>=100)profile.frameGapsOver100ms=(profile.frameGapsOver100ms||0)+1;
+    }
+    lastFrame=stamp;frameId=requestAnimationFrame(tick);
+  };
+  frameId=requestAnimationFrame(tick);
+  return ()=>{active=false;if(frameId&&typeof cancelAnimationFrame==="function")cancelAnimationFrame(frameId);};
+}
+function renderStrategyProfilePanel(){
+  const panel=el("details","strategy-profile"),status=el("p","row-detail","Profil de calcul local · rien n’est transmis.");
+  panel.open=true;
+  const output=el("textarea","strategy-profile-output");
+  output.readOnly=true;output.rows=8;output.setAttribute("aria-label","Mesures agrégées du moteur de calcul");
+  const copy=el("button","button button-secondary","Copier les mesures");copy.type="button";
+  copy.addEventListener("click",async()=>{
+    try{
+      if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(output.value);
+      else{output.focus();output.select();document.execCommand?.("copy");}
+      status.textContent="Profil copié.";
+    }catch{
+      output.focus();output.select();status.textContent="Profil sélectionné · copie possible depuis le menu iOS.";
+    }
+  });
+  panel.append(el("summary","","Profil de calcul (local)"),status,output,copy);
+  return {element:panel,update(profile){output.value=JSON.stringify(summarizeStrategyProfile(profile),null,2);}};
+}
 function renderEmbeddedPlanning(parent,analysis,redraw=false){
   if(!analysis?.supported||!state.storageNamespace)return;
   if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
   const profileEnabled=new URLSearchParams(location.search).get("maddoxxProfile")==="1";
   const profile=profileEnabled?{schema:"maddoxx-strategy-profile-v1",redraw,startedAt:performance.now(),
-    inputPreparationMs:0,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,modelBuildMs:0,dynamicDiscoverMs:0,
-    eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:false,firstResultMs:null}:null;
+    inputPreparationMs:0,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
+    modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
+    eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:false,firstResultMs:null,
+    maxFrameGapMs:0,frameGapsOver100ms:0}:null;
   let activeProfile=profile;
   let host=parent;
   if(!redraw){
     host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
   }
   host.replaceChildren();
+  const profilePanel=profile?renderStrategyProfilePanel():null;
+  if(profilePanel)profilePanel.update(profile);
   const id=String(analysis.event.id),score=analysis.event.points;
   const tiers=analysis.tiers.filter(t=>Number.isSafeInteger(score)&&t.goal>score);
   if(!tiers.length){host.append(el("p","row-detail","Aucun palier restant accessible avec les données actuelles."));return;}
@@ -2243,14 +2281,17 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       return nextAnalysis.supported?{...nextAnalysis,event:{...nextAnalysis.event,
         points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}}:null;
     }).filter(Boolean);
-    if(activeProfile){activeProfile.dynamicEventAnalysisMs+=performance.now()-analysisStartedAt;
+    if(activeProfile){const elapsed=performance.now()-analysisStartedAt;
+      activeProfile.dynamicEventAnalysisMs+=elapsed;activeProfile.maxDynamicEventAnalysisMs=Math.max(activeProfile.maxDynamicEventAnalysisMs||0,elapsed);
       activeProfile.eventsReanalyzed+=selectedRows.length;}
     const modelStartedAt=activeProfile?performance.now():0;
     const discovered=buildStrategicOptimization({analyses:simulatedAnalyses,targets,now,
       getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
       stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
       criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
-    if(activeProfile){activeProfile.modelBuildMs+=performance.now()-modelStartedAt;activeProfile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
+    if(activeProfile){const modelElapsed=performance.now()-modelStartedAt,discoverElapsed=performance.now()-discoverStartedAt;
+      activeProfile.modelBuildMs+=modelElapsed;activeProfile.maxModelBuildMs=Math.max(activeProfile.maxModelBuildMs||0,modelElapsed);
+      activeProfile.dynamicDiscoverMs+=discoverElapsed;activeProfile.maxDynamicDiscoverMs=Math.max(activeProfile.maxDynamicDiscoverMs||0,discoverElapsed);
       activeProfile.dynamicDiscoverCalls++;activeProfile.optionsReturned+=(discovered.options||[]).length;}
     return (discovered.options||[]).map(option=>{
       if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
@@ -2284,7 +2325,9 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
             points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}});
         }
       }
-      if(activeProfile){activeProfile.dynamicEventAnalysisMs+=performance.now()-eventStartedAt;activeProfile.eventsReanalyzed++;}
+      if(activeProfile){const elapsed=performance.now()-eventStartedAt;
+        activeProfile.dynamicEventAnalysisMs+=elapsed;activeProfile.maxDynamicEventAnalysisMs=Math.max(activeProfile.maxDynamicEventAnalysisMs||0,elapsed);
+        activeProfile.eventsReanalyzed++;}
     }
     if(signal?.aborted)return [];
     const modelStartedAt=activeProfile?performance.now():0;
@@ -2292,7 +2335,9 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
       stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
       criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
-    if(activeProfile){activeProfile.modelBuildMs+=performance.now()-modelStartedAt;activeProfile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
+    if(activeProfile){const modelElapsed=performance.now()-modelStartedAt,discoverElapsed=performance.now()-discoverStartedAt;
+      activeProfile.modelBuildMs+=modelElapsed;activeProfile.maxModelBuildMs=Math.max(activeProfile.maxModelBuildMs||0,modelElapsed);
+      activeProfile.dynamicDiscoverMs+=discoverElapsed;activeProfile.maxDynamicDiscoverMs=Math.max(activeProfile.maxDynamicDiscoverMs||0,discoverElapsed);
       activeProfile.dynamicDiscoverCalls++;activeProfile.optionsReturned+=(discovered.options||[]).length;}
     return (discovered.options||[]).map(option=>{
       if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
@@ -2310,6 +2355,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     budgetLabel.append(budgetSelect);
     const cancelButton=el("button","button button-secondary","Annuler la recherche");cancelButton.type="button";
     host.append(budgetLabel,status,cancelButton,workerResultHost);
+    if(profilePanel)host.append(profilePanel.element);
     const modelStartedAt=profile?performance.now():0;
     const workerModel=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,
       resourceMeta:strategyResourceMetadata(),criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,
@@ -2330,21 +2376,26 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       status.textContent="Recherche en arrière-plan · "+fmt(budget)+" transitions maximum.";
       cancelButton.disabled=false;
       const workerStartedAt=performance.now(),workerProfile=profile?{...profile,startedAt:workerStartedAt,
-        inputPreparationMs:performance.now()-profile.startedAt,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,
-        modelBuildMs:profile.modelBuildMs,dynamicDiscoverMs:0,eventsReanalyzed:0,optionsReturned:0,
-        optimizerMs:0,renderMs:0,workerMode:true,firstResultMs:null}:null;
+        inputPreparationMs:performance.now()-profile.startedAt,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
+        modelBuildMs:profile.modelBuildMs,maxModelBuildMs:profile.maxModelBuildMs||0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
+        eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:true,firstResultMs:null,
+        maxFrameGapMs:0,frameGapsOver100ms:0}:null;
       activeProfile=workerProfile;
+      const stopFrameMonitor=workerProfile?startStrategyFrameMonitor(workerProfile):()=>{};let profileRecorded=false;
+      if(profilePanel)profilePanel.update(workerProfile);
       let provisionalKey=null,lastProgressRenderAt=0;
       const input={events:(workerModel.events||[]).map(event=>({...event,freePoints:0})),targets,stock:workerModel.stock,
         resourceMeta:workerModel.resourceMeta,initialState:{roster:Array.isArray(state.roster)?state.roster:[]},now,
         priorityEventId:id,criterion:"priority",strategicPolicy:state.strategicPolicy,
         maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5};
       const recordProfile=()=>{
-        if(!workerProfile)return;
+        if(!workerProfile||profileRecorded)return;
+        profileRecorded=true;stopFrameMonitor();
         workerProfile.optimizerMs=performance.now()-workerStartedAt;
         workerProfile.renderStartedAt=workerProfile.renderStartedAt||performance.now();
         workerProfile.renderMs=performance.now()-workerProfile.renderStartedAt;
         workerProfile.totalMs=performance.now()-workerProfile.startedAt;workerProfile.recordedAt=Date.now();
+        if(profilePanel)profilePanel.update(workerProfile);
         const runs=Array.isArray(window.__MADDOXX_PROFILE_RUNS__)?window.__MADDOXX_PROFILE_RUNS__:[];
         runs.push(workerProfile);if(runs.length>50)runs.splice(0,runs.length-50);window.__MADDOXX_PROFILE_RUNS__=runs;
       };
@@ -2360,6 +2411,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
             }
             status.textContent="Résultat provisoire · "+fmt(result.nodes||0)+" transitions · profondeur "+
               fmt(result.strategies?.[0]?.steps?.length||0)+" · recherche en cours.";
+            if(profilePanel)profilePanel.update(workerProfile);
           },
           onComplete:result=>{
             if(requestId!==state.strategySearchRequestId)return;
@@ -2388,7 +2440,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         };
       }catch(error){
         status.textContent="Worker indisponible · "+String(error?.message||"échec du démarrage");
-        cancelButton.disabled=true;
+        cancelButton.disabled=true;if(workerProfile){workerProfile.workerError=true;recordProfile();}
       }
     };
     budgetSelect.addEventListener("change",startWorkerSearch);
@@ -2437,9 +2489,11 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     more.dataset.expandPersonalSearch="";host.append(more);
   }
   if(result.searchMode==="bounded")host.append(el("p","row-detail","Une meilleure combinaison peut exister."));
+  if(profilePanel)host.append(profilePanel.element);
   if(profile){
     profile.renderMs=performance.now()-profile.renderStartedAt;profile.totalMs=performance.now()-profile.startedAt;
     profile.recordedAt=Date.now();
+    if(profilePanel)profilePanel.update(profile);
     const runs=Array.isArray(window.__MADDOXX_PROFILE_RUNS__)?window.__MADDOXX_PROFILE_RUNS__:[];
     runs.push(profile);if(runs.length>50)runs.splice(0,runs.length-50);
     window.__MADDOXX_PROFILE_RUNS__=runs;
