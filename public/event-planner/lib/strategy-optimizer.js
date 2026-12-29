@@ -1134,7 +1134,7 @@ export async function optimizeDynamicStrategicPlanAsync({events=[],targets={},st
     const nextFrontier=[];
     for(const state of frontier){
       let rawOptions=[];
-      try{rawOptions=await discoverOptions(state)||[];}catch(error){rawOptions=[];}
+      try{rawOptions=await discoverOptions(state,initial)||[];}catch(error){rawOptions=[];}
       const options=[];
       for(const raw of rawOptions){
         if(!raw||raw.available===false)continue;
