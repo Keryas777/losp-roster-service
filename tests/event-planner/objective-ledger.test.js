@@ -13,6 +13,18 @@ test("direct objective rows keep selectable alternatives separate from guarantee
   assert.deepEqual(result.items,tier.rewards.filter(row=>!row.id.startsWith("EVTA_META_")));
 });
 
+test("selectable tier rewards cannot fund a later investment step",()=>{
+  const result=investmentSequence([{
+    id:"claim-tier",costs:[],costQuality:"exact",rewardsConfirmed:true,
+    rewards:[
+      {id:"GOLD",quantity:4000000,key:"gold-tier-1"},
+      {id:"JUBILEE_DIAMOND",quantity:1,key:"jubilee-choice",choice:true}
+    ]
+  }],{GOLD:0,JUBILEE_DIAMOND:0});
+  assert.deepEqual(result.receipts,{GOLD:4000000});
+  assert.deepEqual(result.projectedBalances,{GOLD:4000000,JUBILEE_DIAMOND:0});
+});
+
 test("selectable tier rewards stay visible but are not credited into projected inventory",()=>{
   const rows=[{id:"goal-1",completed:false,points:5,rewards:[
     {id:"GOLD",quantity:4000000,choice:false},
