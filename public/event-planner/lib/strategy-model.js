@@ -149,6 +149,10 @@ function actionModes(action){
   return [...new Set(modes)].sort();
 }
 function requirementsEmpty(action){return !Object.values(action.requirements||{}).some(value=>Number.isFinite(value)&&value>0);}
+function requirementsCompatible(group,row){
+  return group.requirements===JSON.stringify(row.action.requirements||{})||
+    Boolean(group.requirementsSatisfiedForSharing&&row.requirementsSatisfiedForSharing);
+}
 
 // Chaque ligne est affectée à une seule équipe. Les modes doivent avoir une
 // intersection explicite. Les traits exigent une équipe complète dans le modèle
@@ -188,19 +192,22 @@ function sharedCombatGroups(rows){
       return namedIds.size===named.length&&namedIds.size===group.characters.size&&
         [...namedIds].every(id=>group.characters.has(id))&&
         Boolean(action.subject?.team||action.subject?.all)===group.team&&
-        JSON.stringify(action.requirements||{})===group.requirements;
+        requirementsCompatible(group,row);
     };
     let group=groups.find(canJoin);
     if(!group){
       group={login,fight,modes,trait,any,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
         role:action.combatRole||null,winRequired:Boolean(action.winRequired),
-        requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
+        requirements:JSON.stringify(action.requirements||{}),
+        requirementsSatisfiedForSharing:Boolean(row.requirementsSatisfiedForSharing),
+        characters:new Map(),blocked:false,rows:[]};
       groups.push(group);
     }else if(modes.length){
       group.modes=group.modes.length?group.modes.filter(mode=>modes.includes(mode)):modes;
     }
     for(const person of named)group.characters.set(person.id,person);
     group.blocked ||= row.requiresAny.length>0;
+    group.requirementsSatisfiedForSharing&&=Boolean(row.requirementsSatisfiedForSharing);
     group.rows.push(row);
   }
   return groups;
@@ -463,7 +470,7 @@ export function summarizePlayableActions(analysis){
   const eventId=String(analysis?.event?.id||"");
   const rows=(analysis?.actions||[]).filter(action=>action.status==="doable"&&(!Object.hasOwn(action,"phasePoints")||Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0)&&
     Number.isSafeInteger(action.remaining)&&action.remaining>0&&Number.isSafeInteger(action.pointsPerAction)&&action.pointsPerAction>0)
-    .map(action=>({eventId,action,requiresAny:[],available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
+    .map(action=>({eventId,action,requiresAny:[],requirementsSatisfiedForSharing:action.status==="doable",available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
       action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction))}))
     .filter(row=>row.available>0);
   return sharedCombatGroups(rows).map(group=>{
@@ -493,7 +500,8 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
             Number.isSafeInteger(action.doablePoints)?Math.ceil(action.doablePoints/action.pointsPerAction):Infinity));
       const deadline=Number.isFinite(action.deadline)?Math.min(event.endTime,action.deadline):event.endTime;
       if(available<=0||deadline<=now)continue;
-      rows.push({eventId:String(event.id),eventName:event.name,endTime:deadline,action,available,requiresAny:[]});
+      rows.push({eventId:String(event.id),eventName:event.name,endTime:deadline,action,available,requiresAny:[],
+        requirementsSatisfiedForSharing:action.status==="doable"});
     }
   }
   return sharedCombatGroups(rows).map(group=>{
