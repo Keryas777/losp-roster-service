@@ -268,6 +268,29 @@ Un profilage agrégé, sans contenu personnel, est ajouté à renderEmbeddedPlan
 
 Cette instrumentation permet une mesure sur les données du navigateur existantes, sans nouvelle collecte. Elle n’a pas encore été exécutée sur un snapshot personnel ni sur iPhone. Les profils internes plus fins des coûts, prérequis, objectifs et allocations restent à ajouter si le profil broad du callback confirme que ces phases dominent.
 
+### Allocation sampling V8 et deuxième balayage mémoire
+
+Le workflow [52415237485](https://github.com/Keryas777/losp-roster-service/actions/runs/52415237485) a réussi les empreintes exactes, le sweep et le profil d’allocations. Le profil a été pris avec le profilage V8 échantillonné de Node 22, intervalle moyen demandé de 32 768 octets, pour E à 1 200 et 10 000 transitions. Il commence au démarrage du processus et inclut donc le chargement Node et les fixtures. Les sommes de l’arbre représentent des estimations échantillonnées, pas le total des allocations.
+
+| Budget | Échantillons du profil | Bytes estimés dans l’arbre | Principales fonctions de l’optimiseur (bytes estimés) |
+|---:|---:|---:|---|
+| 1 200 | 48 | 1 601 824 | `dynamicRankCompare` 83 184; `optimizeDynamicStrategicPlan` 77 760; `dynamicPointsFor` 37 376; `dynamicTransition` 34 832; `registerSeen` 32 832 |
+| 10 000 | 42 | 1 380 264 | `dynamicTransition` 111 664; `dynamicRosterRowSignature` 97 832; `optimizeDynamicStrategicPlan` 44 928; `dynamicRankCompare` 33 120; `dynamicRank` 33 088; `registerSeen` 32 832 |
+
+Les fonctions Node de chargement des modules font aussi partie des plus grosses entrées. Avec seulement 42–48 échantillons, ce premier profil sert à cibler les fonctions à examiner; il ne permet pas de classer précisément toutes les allocations ni d’expliquer les centaines de MB de RSS temporaire. Il suggère de mesurer en priorité les clones de transition, les signatures de lignes de roster et le classement/déduplication. Les profils bruts et résumés sont conservés dans l’artefact `maddoxx-v11-allocation-profiles` du run, avec rétention de quatorze jours.
+
+Le second balayage mémoire de ce commit (même workflow) confirme l’ordre de grandeur tout en montrant le bruit d’exécution :
+
+| Budget E | Médiane / p95 chaud | Profondeur / paliers | RSS maximal du processus froid | Tas JS après GC | External après GC | ArrayBuffers après GC |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 200 | 827 / 828 ms | 2 / 6 | 311,7 MB | 5,80 MB | 4,75 MB | 2,04 MB |
+| 2 500 | 1 788 / 1 860 ms | 4 / 12 | 532,9 MB | 5,82 MB | 7,63 MB | 4,92 MB |
+| 5 000 | 3 613 / 3 633 ms | 8 / 24 | 742,2 MB | 5,84 MB | 13,15 MB | 10,04 MB |
+| 7 000 | 5 317 / 5 329 ms | 11 / 33 | 746,3 MB | 5,91 MB | 17,59 MB | 14,75 MB |
+| 10 000 | 7 255 / 7 282 ms | 16 / 48 | 761,9 MB | 5,91 MB | 24,19 MB | 21,01 MB |
+
+Le heap delta juste après la recherche varie de 110 à 443 MB avant de revenir près de 6 MB après GC. Le pic RSS reste inférieur à la première mesure V1.0 à 10 000 transitions (1,877 GB), mais ces runs ne sont pas un test comparatif simultané sur le même runner. Ces chiffres Node n’établissent aucun seuil de mémoire iOS.
+
 ### État de reprise
 
-Tête actuellement vérifiée : `d113c56387dd22ed248ce5d3532a4c8cecdc889a`, sur la branche dédiée et toujours dans la PR #326 en brouillon. Le profilage ne modifie pas les paramètres de recherche. La suite suivante est : profiler les sites d’allocation par échantillonnage V8; mesurer le callback réel sur un snapshot déjà disponible ou une fixture métier autorisée; instrumenter davantage strategy-model.js sur fixtures si nécessaire; expliquer la rétention des ArrayBuffers; ensuite construire un worker candidat qui garde la récursion dynamique, puis comparer Rust/WASM uniquement sur les noyaux dominants. Aucune recette physique, prévisualisation, migration distante ou fusion n’est acquise.
+Tête actuellement vérifiée : `67dad0b8b39cbc5eefd0ada5fe4174846bc1fe16`, sur la branche dédiée et toujours dans la PR #326 en brouillon. Le profil d’allocations reste un diagnostic initial sur Node; le profilage métier réel de dynamicDiscover, le Worker navigateur, Rust/WASM, le calcul distant et la recette physique iPhone ne sont pas encore qualifiés. Prochaines étapes : profilage ciblé des clones/signatures/rangs; mesure sur fixtures métier; puis prototype de worker conservant la découverte récursive, sans présenter son déplacement comme accélération intrinsèque.
