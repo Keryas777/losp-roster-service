@@ -43,7 +43,12 @@ test('sujets : n’importe quel personnage, trait, équipe', () => {
 test('modes seuls, liste de modes, mode inconnu', () => {
     assert.deepEqual(classifyObjective('Play Arena, War, RTA, or Crucible').modes, ['arena', 'war', 'rta', 'crucible']);
     assert.equal(classifyObjective('Play 1 Arena Battle').mode, 'arena');
-    assert.equal(classifyObjective('Clear Waves in Battleworld').mode, 'battleworld');
+    assert.deepEqual(classifyObjective('Clear Waves in Battleworld'),
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
+    assert.deepEqual(classifyObjective('Play Countdown to Groel'),
+        {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
+    assert.deepEqual(classifyObjective('Jouer au Compte à rebours de Groël'),
+        {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
     assert.deepEqual(classifyObjective('Play Galactic Tag with Ultron'), { kind: 'unknown', reasonCode: 'unknownMode' });
 });
 
