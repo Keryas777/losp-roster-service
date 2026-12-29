@@ -43,8 +43,10 @@ test("the same source objective is credited once per card",()=>{
 test("character portraits and portrait-free cards share the same reserved column",async()=>{
   const css=await readFile(new URL("../../public/event-planner/styles.css",import.meta.url),"utf8");
   assert.match(css,/\.planner-mini-portrait\{[^}]*object-fit:contain/);
-  assert.match(css,/\.cc-plan-action-head\{display:grid;grid-template-columns:34px minmax\(0,1fr\) auto/);
-  assert.match(css,/\.planner-compact-row\{display:grid;grid-template-columns:34px minmax\(0,1fr\)/);
+  assert.match(css,/\.cc-plan-action-head\{display:grid;grid-template-columns:40px minmax\(0,1fr\) auto/);
+  assert.match(css,/\.planner-compact-row\{display:grid;grid-template-columns:40px minmax\(0,1fr\)/);
+  assert.match(css,/\.shared-upgrade-recommendation\{display:grid;grid-template-columns:40px minmax\(0,1fr\)/);
+  assert.match(css,/\.planner-mini-portrait\{width:40px;height:40px;flex:0 0 40px/);
   assert.match(css,/\.personal-action > \.planner-compact-copy:only-child,\.personal-action:not\(:has\(> img,> \.team-portraits\)\) > \.planner-compact-copy\{grid-column:2\}/);
 });
 
