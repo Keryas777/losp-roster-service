@@ -203,3 +203,36 @@ Pour chaque ligne : correction/règle demandée dans la section source; cause et
 - Route privée : `https://losp-roster-service.deliriousfan7.workers.dev/admin/events-planner`. App Access `/admin/*`, allow propriétaire seule, provider One-Time PIN présent. Le navigateur de contrôle a affiché l’app et « Aucun compte MSF n’est connecté dans ce navigateur »; cela ne qualifie pas le parcours Scopely personnel.
 - Budget additionnel : 0 €. Aucun nouvel appel Scopely, aucune lecture de données personnelles R2, aucune modification Cloudflare, aucune dépense.
 - Retour arrière : aucun déploiement BIS à annuler; V415 reste actif. La référence précédente V414/commit `dffaa1cd392cdf31ffd72fc15de3c9dd69098abc` demeure la base de rollback si un déploiement futur est explicitement validé.
+
+
+## Qualification BIS et aperçu privé — 29 décembre 2026
+
+Cette mise à jour complète et remplace les états de qualification antérieurs de la reprise du 29 décembre. Le code fonctionnel qualifié est le commit `e521af47985675e5d0ce977f8c0902d124436897`; la PR #327 reste ouverte, en brouillon et non fusionnée.
+
+### Corrections BIS confirmées dans le code
+
+- Le partage d’une action entre événements exige le même ensemble exact d’identifiants de personnages nommés, les mêmes propriétés d’équipe et les mêmes exigences compatibles. Deux personnages distincts ne sont plus fusionnés.
+- Les récompenses directes sont groupées par événement; l’interface n’additionne pas les récompenses de plusieurs événements.
+- L’étiquette d’équipement indique la transition seulement si elle est nécessaire; une condition déjà satisfaite et une valeur inconnue reçoivent des états distincts.
+- Toutes les variantes de portraits visées utilisent `contain`, sans déformation; les lignes sans image conservent la colonne du portrait. L’écart entre objectifs est augmenté.
+
+### Résultats CI au commit de code
+
+- Event planner #495 : 521 tests réussis, 0 échec; contrôle différentiel 1/1 réussi.
+- Event planner mobile browsers #509 : Chromium et WebKit réussis.
+- Validate collection reliability #187 : réussi.
+- Worker OAuth #1410 : 1 312 réussis sur 1 317; les échecs restent les tests #749, #750, #751 (files/réponses DD9) et #768, #769 (budgets partagés historiques). Ils ne sont pas corrigés ni comptés comme réussis dans cette livraison.
+
+### Prévisualisation privée prête pour recette
+
+- Worker `maddoxx-v35bis-preview`, version Cloudflare `1ba8fcd9-014a-4803-93af-cbcda38223f6`, déploiement `e317ad3b-f0e6-408b-8bde-7d9a3ceeeae2`, à 100 %.
+- Assets épinglés sur le commit de code `e521af47985675e5d0ce977f8c0902d124436897`.
+- Application Access `Maddoxx V3.5 BIS private preview`, domaine `maddoxx-v35bis-preview.deliriousfan7.workers.dev`, session 4 h, provider One-Time PIN et politique allow propriétaire uniquement.
+- Vérification Cloudflare : aucun binding; aucun cron; previews désactivés; logs/traces désactivés.
+- Les données servies sont synthétiques. Cet aperçu ne lit pas le roster personnel, les archives R2 ni les services de production.
+
+URL de recette : https://maddoxx-v35bis-preview.deliriousfan7.workers.dev
+
+La recette visuelle Chromium/WebKit est passée, mais les captures automatisées n’ont pas été inspectées visuellement dans cette reprise. La validation physique iPhone et la comparaison des portraits, du recalage du texte et de la séparation des objectifs restent à effectuer par le propriétaire dans l’aperçu ci-dessus. Il faut également vérifier les données personnelles dans le parcours habituel; aucune donnée personnelle actuelle n’a été lue.
+
+Production `losp-roster-service` n’a pas été modifiée. Aucun appel Scopely supplémentaire, aucune lecture de données personnelles, aucun binding ou cron ajouté, aucune dépense.
