@@ -49,7 +49,7 @@ test('modes seuls, liste de modes, mode inconnu', () => {
     assert.deepEqual(classifyObjective('Play Battleworld'),
         {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play a Battle in Battleworld'),
-        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true});
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true,winRequired:false});
     assert.deepEqual(parseCombatDescription('Éliminer des vagues sur Battleworld'),
         {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play Countdown to Groel'),
