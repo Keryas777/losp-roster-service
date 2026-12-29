@@ -70,7 +70,7 @@ export function parseRequirements(text = '') {
 
 const MODE_INDEX = new Map(Object.entries(DATA.modes).flatMap(([key, mode]) => mode.en.map((name) => [name.toLowerCase(), key])));
 const AVAILABILITY_GATED_MODES=new Set(["dimensionArena","dangerRoom","battleworld","countdownGroel"]);
-const modeUnit=mode=>mode==="countdownGroel"?"activity":mode==="battleworld"?"wave":null;
+const modeUnit=mode=>mode==="countdownGroel"?"activity":null;
 
 // « Arena, War, RTA, or Crucible » → ['arena', 'war', 'rta', 'crucible'] ; null si un mode est inconnu
 function parseModes(text) {
