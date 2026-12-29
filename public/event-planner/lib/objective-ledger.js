@@ -35,8 +35,8 @@ export function futureOccurrences(period, now, end) {
 }
 export function objectiveReward(tiers, row) {
   const tier = integer(row?.rewardTier) && row.rewardTier > 0 ? tiers?.[String(row.rewardTier-1)] : null;
-  if (!Array.isArray(tier?.rewards) || tier.choice) return {points:null,items:null};
-  const meta=tier.rewards.filter(item=>item?.id?.startsWith("EVTA_META_"));
+  if (!Array.isArray(tier?.rewards)) return {points:null,items:null};
+  const meta=tier.rewards.filter(item=>item?.id?.startsWith("EVTA_META_")&&item.choice!==true);
   const items=tier.rewards.filter(item=>item?.id&&!item.id.startsWith("EVTA_META_"));
   return {points:meta.length&&meta.every(item=>integer(item.quantity))
     ?meta.reduce((sum,item)=>sum+item.quantity,0):null,items};
