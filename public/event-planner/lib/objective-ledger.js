@@ -170,8 +170,9 @@ export function actionCountLabel(count, unit) {
   return frenchCount(count,descriptor.noun,descriptor.feminine?"restante":"restant");
 }
 export function frenchCount(count, noun, adjective="") {
-  const plural=count!==1, suffix=plural?"s":"";
-  return String(count)+" "+noun+suffix+(adjective?" "+adjective+suffix:"");
+  const numeric=Number(count),plural=numeric!==1,suffix=plural?"s":"";
+  const formatted=Number.isFinite(numeric)?numeric.toLocaleString("fr-FR"):String(count);
+  return formatted+" "+noun+suffix+(adjective?" "+adjective+suffix:"");
 }
 
 // Adjacent matching occurrences are evidence of a past pattern. Future
