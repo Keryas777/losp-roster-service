@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
+
+const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
+  character:{id},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
+});
+
+test("Vision and Crossbones keep their direct rewards on their own action cards",()=>{
+  const members=[
+    {action:action("Vision","vision-g19",[{id:"STRIKE",quantity:20},{id:"GOLD",quantity:250000}]),available:1},
+    {action:action("Crossbones","crossbones-g19",[{id:"STRIKE",quantity:30},{id:"GOLD",quantity:250000}]),available:1}
+  ];
+  const vision=actionMembersForCharacter(members,"Vision");
+  const crossbones=actionMembersForCharacter(members,"Crossbones");
+  assert.deepEqual(directRewardsForActionMembers(vision,1),[
+    {id:"STRIKE",quantity:20},{id:"GOLD",quantity:250000}
+  ]);
+  assert.deepEqual(directRewardsForActionMembers(crossbones,1),[
+    {id:"STRIKE",quantity:30},{id:"GOLD",quantity:250000}
+  ]);
+});
+
+test("a personal card does not count an objective beyond its own available attempts",()=>{
+  const members=[
+    {action:action("Vision","vision-two-fights",[{id:"GOLD",quantity:100}],2,1),available:1},
+    {action:action("Crossbones","crossbones-one-fight",[{id:"GOLD",quantity:50}],1,1),available:4}
+  ];
+  assert.deepEqual(directRewardsForActionMembers(actionMembersForCharacter(members,"Vision"),4),[]);
+  assert.deepEqual(directRewardsForActionMembers(actionMembersForCharacter(members,"Crossbones"),4),[
+    {id:"GOLD",quantity:50}
+  ]);
+});
+
+test("the same source objective is credited once per card",()=>{
+  const member={action:action("Vision","vision-g19",[{id:"GOLD",quantity:250000}]),available:1};
+  assert.deepEqual(directRewardsForActionMembers([member,member],2),[
+    {id:"GOLD",quantity:250000}
+  ]);
+});
+
+test("character portraits and portrait-free cards share the same reserved column",async()=>{
+  const css=await readFile(new URL("../../public/event-planner/styles.css",import.meta.url),"utf8");
+  assert.match(css,/\.planner-mini-portrait\{[^}]*object-fit:contain/);
+  assert.match(css,/\.cc-plan-action-head\{display:grid;grid-template-columns:34px minmax\(0,1fr\) auto/);
+  assert.match(css,/\.planner-compact-row\{display:grid;grid-template-columns:34px minmax\(0,1fr\)/);
+  assert.match(css,/\.personal-action > \.planner-compact-copy:only-child,\.personal-action:not\(:has\(> img,> \.team-portraits\)\) > \.planner-compact-copy\{grid-column:2\}/);
+});
