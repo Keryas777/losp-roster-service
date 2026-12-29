@@ -2177,13 +2177,14 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:false,firstResultMs:null,
     maxFrameGapMs:0,frameGapsOver100ms:0}:null;
   let activeProfile=profile;
+  let stopFrameMonitor=profile?startStrategyFrameMonitor(profile):()=>{};
   let host=parent;
   if(!redraw){
     host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
   }
   host.replaceChildren();
   const profilePanel=profile?renderStrategyProfilePanel():null;
-  if(profilePanel)profilePanel.update(profile);
+  if(profilePanel){profilePanel.update(profile);host.append(profilePanel.element);}
   const id=String(analysis.event.id),score=analysis.event.points;
   const tiers=analysis.tiers.filter(t=>Number.isSafeInteger(score)&&t.goal>score);
   if(!tiers.length){host.append(el("p","row-detail","Aucun palier restant accessible avec les données actuelles."));return;}
@@ -2381,7 +2382,13 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:true,firstResultMs:null,
         maxFrameGapMs:0,frameGapsOver100ms:0}:null;
       activeProfile=workerProfile;
-      const stopFrameMonitor=workerProfile?startStrategyFrameMonitor(workerProfile):()=>{};let profileRecorded=false;
+      if(workerProfile){
+        stopFrameMonitor();
+        workerProfile.maxFrameGapMs=profile?.maxFrameGapMs||0;
+        workerProfile.frameGapsOver100ms=profile?.frameGapsOver100ms||0;
+        stopFrameMonitor=startStrategyFrameMonitor(workerProfile);
+      }
+      let profileRecorded=false;
       if(profilePanel)profilePanel.update(workerProfile);
       let provisionalKey=null,lastProgressRenderAt=0;
       const input={events:(workerModel.events||[]).map(event=>({...event,freePoints:0})),targets,stock:workerModel.stock,
@@ -2491,6 +2498,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
   if(result.searchMode==="bounded")host.append(el("p","row-detail","Une meilleure combinaison peut exister."));
   if(profilePanel)host.append(profilePanel.element);
   if(profile){
+    stopFrameMonitor();
     profile.renderMs=performance.now()-profile.renderStartedAt;profile.totalMs=performance.now()-profile.startedAt;
     profile.recordedAt=Date.now();
     if(profilePanel)profilePanel.update(profile);
