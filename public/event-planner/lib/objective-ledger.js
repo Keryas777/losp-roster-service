@@ -64,13 +64,19 @@ export function objectiveRewardRows(feeder, tiers, parent) {
       period:objectivePeriod(feeder,row),deadline:objectiveDeadline(feeder,row)};
   });
 }
+const REWARD_IDENTITY_FIELDS=["characterId","type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+  "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId"];
+function rewardIdentityKey(item){
+  return JSON.stringify([item.id,...REWARD_IDENTITY_FIELDS.map(field=>item[field]??null),
+    Boolean(item.premium),Boolean(item.choice)]);
+}
 export function mergeRewardItems(items) {
   const totals=new Map();
   for(const item of items||[]){
     if(!item?.id||!integer(item.quantity))continue;
-    const old=totals.get(item.id);
+    const key=rewardIdentityKey(item),old=totals.get(key);
     if(old)old.quantity+=item.quantity;
-    else totals.set(item.id,{...item});
+    else totals.set(key,{...item});
   }
   return [...totals.values()];
 }
