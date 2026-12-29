@@ -197,3 +197,26 @@ test("a known star upgrade creates a costable lever only when it unlocks the nam
   assert.deepEqual(starLever.unlockedActions.map(item=>item.index),[0],
     "a star upgrade does not claim the second fight while its gear prerequisite is unmet");
 });
+
+test("the twelve observed French ISO P4 level 3 objectives resolve through full event analysis",()=>{
+  const names=["Maestro","Blue Marvel","Tornade (Puissante)","Morph","Angel","Wolverine","Jubilé",
+    "Surfer d’argent (Briseur)","Ronan l’Accusateur","Minn-Erva","Cull Obsidian","Ebony Maw"];
+  const people=names.map((name,index)=>({id:"iso-"+index,nameEn:"ISO "+index,nameFr:name,traits:[]}));
+  const current=people.map((person,index)=>({id:person.id,activeYellow:7,activeRed:0,gearTier:21,level:110,
+    iso8:{active:"raider",raider:index===1?17:18}}));
+  const isoEvent={id:"iso-event",type:"milestone",startTime:1,endTime:2_000_000_000,
+    milestone:{type:"solo",scoring:{methods:[],cappedScorings:names.map((name,index)=>({id:"iso-goal-"+index,
+      cap:1,soFar:0,methods:[{description:"Jouer avec "+name+" à l’ISO-8 P4 niveau 3",points:1}]}))},
+      brackets:[{id:"default",objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{1:{goal:12}}}}]}};
+  const result=analyzeMilestoneEvent({eventEn:isoEvent,eventFr:isoEvent,characters:people,roster:current,
+    now:1_900_000_000,timeZone:"UTC"});
+  assert.equal(result.actions.length,12);
+  assert.equal(result.unparsed.length,0);
+  assert.ok(result.actions.every(action=>action.interpretationState==="recognized"));
+  assert.equal(result.actions[0].character.id,"iso-0");
+  assert.equal(result.actions[0].requirements.iso,18);
+  assert.equal(result.actions[0].status,"doable");
+  assert.equal(result.actions[1].reason.code,"iso");
+  assert.equal(result.actions[1].reason.have,17);
+  assert.equal(result.actions[1].reason.need,18);
+});
