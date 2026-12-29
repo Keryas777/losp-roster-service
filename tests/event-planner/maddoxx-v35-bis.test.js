@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
-  character:{id},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
+  character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
 });
 
 test("Vision and Crossbones keep their direct rewards on their own action cards",()=>{
