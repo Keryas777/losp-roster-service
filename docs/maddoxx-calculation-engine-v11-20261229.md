@@ -305,3 +305,53 @@ Les écarts de temps restent sous 2 % et le RSS n’a pas baissé de manière co
 ### État de reprise
 
 Tête code de reprise vérifiée : `e8a9503603413417cb4c1a297e76e86fa962391a`, sur la branche dédiée et dans la PR #326 en brouillon. La version copy-on-write a été écartée après ablation appariée; le moteur actif conserve la candidate pré-COW dont les empreintes exactes A–E concordent avec V3.4. Restent à qualifier : le profil métier réel de dynamicDiscover, la comparaison à temps égal sur davantage de cas, le Worker navigateur, Rust/WASM, le calcul distant et la recette iPhone. Prochaine étape technique : réutiliser les signatures de lignes de roster partagées quand une nouvelle liste de roster ne change qu’une ligne, puis mesurer l’impact avant toute conservation.
+
+
+## Complément de reprise V1.1 — cache de signatures et architectures — 29 décembre 2026
+
+Le registre normalisé des familles techniques, décisions, mesures, quotas et limites est archivé dans [maddoxx-calculation-engine-v11-registre-technique-20261229.md](maddoxx-calculation-engine-v11-registre-technique-20261229.md). Il exploite aussi le document de consultation « Accélérer le moteur de planification de Maddoxx » (Manus AI, 28 décembre 2026) retrouvé dans la Library. Les 152 entrées brutes annoncées n’étaient pas accessibles dans le dépôt/Library; le registre ne les reconstitue pas et ne prétend pas les représenter individuellement.
+
+### Cache par identité des lignes de roster
+
+Commit code `b72d6397e336f33369fd56d07cf1601d3cfb38b0`. La candidate garde une WeakMap de signature par objet de ligne de roster. Les états partageant les lignes inchangées réutilisent ces signatures lors de la construction de clés canoniques; les signatures exactes et l’égalité de l’état ne changent pas.
+
+Ablation appariée du run [52420816435](https://github.com/Keryas777/losp-roster-service/actions/runs/52420816435), Node 22, E synthétique, une chauffe et trois répétitions:
+
+| Budget | Avant cache | Avec cache | Gain | Empreintes complètes |
+|---:|---:|---:|---:|---|
+| 1 200 transitions | 1 792,145 ms | 1 024,538 ms | ×1,75 | identiques |
+| 10 000 transitions | 15 441,694 ms | 9 539,924 ms | ×1,62 | identiques |
+
+Le cache est conservé sur la base de ce gain de calcul. Il n’apporte pas de gain mémoire démontré: à 10 000, le RSS du processus froid augmente dans cette ablation de 722,7 à 813,0 MB, alors que le RSS maximal médian des répétitions chaudes diminue de 772,1 à 677,6 MB. Le heap post-GC reste presque identique. Ce désaccord entre processus/mesures impose de traiter la mémoire comme non concluante.
+
+### Nouveau benchmark apparié après optimisation
+
+Le job JavaScript du run [52420816483](https://github.com/Keryas777/losp-roster-service/actions/runs/52420816483) a comparé V3.4 et la candidate sur un même runner, Node 22, avec neuf répétitions chaudes:
+
+| Cas | V3.4 médiane | Candidate médiane | Facteur | Transitions; profondeur; paliers |
+|---|---:|---:|---:|---:|
+| A | 3,022 ms | 1,367 ms | ×2,21 | 80; 6; 4 |
+| B | 185,969 ms | 29,419 ms | ×6,32 | 656; 32; 40 |
+| C | 3 377,996 ms | 165,803 ms | ×20,37 | 1 200; 7; 21 |
+| D | 1,216 ms | 1,126 ms | ×1,08 | 25; 26; 13 |
+| E | 11 674,386 ms | 451,696 ms | ×25,85 | 1 200; 2; 6 |
+
+Les états de recherche/compteurs appariés restent équivalents, et le workflow d’empreintes exactes A–E du run [52420816494](https://github.com/Keryas777/losp-roster-service/actions/runs/52420816494) a réussi. B, C et E restent tronqués, donc aucune optimalité n’est démontrée. Le résultat E à 10 000 transitions de cette exécution est 4 179,345 ms, profondeur 16, 48 paliers, RSS de processus froid 823 MB. Ces mesures sont Node sur fixtures synthétiques; elles ne qualifient pas un iPhone.
+
+Le balayage E du même workflow V1.1 a mesuré des médianes de 666,850 / 1 455,381 / 3 063,581 / 4 329,720 / 6 277,372 ms aux budgets 1 200 / 2 500 / 5 000 / 7 000 / 10 000. Les RSS froids (304,1 / 538,4 / 819,5 / 809,1 / 683,8 MB) restent non monotones. Heap post-GC (6,72 / 5,82 / 5,78 / 5,90 / 5,89 MB), mémoire externe (4,75 / 7,63 / 13,15 / 17,59 / 24,19 MB) et ArrayBuffers (2,38 / 5,40 / 10,37 / 14,78 / 21,26 MB) montrent une croissance de buffers retenus avec le budget. La RSS Node ne donne pas une limite Safari.
+
+### CP-SAT et parallélisme
+
+Le prototype OR-Tools CP-SAT 9.14.6206 du run [52420816483](https://github.com/Keryas777/losp-roster-service/actions/runs/52420816483) a été exécuté avec un et quatre workers. A est OPTIMAL en 26,334 ms / 26,509 ms et correspond à l’oracle. D est OPTIMAL en 304,274 ms / 332,115 ms et correspond au cas attendu. B reste FEASIBLE en 10 121,449 ms / 10 129,752 ms; l’optimum n’est pas démontré. Quatre workers n’ont pas accéléré ces scénarios. Cela ne conclut pas sur d’autres formulations ou sous-problèmes.
+
+### Quotas distants revalidés
+
+Les pages officielles Cloudflare consultées le 29 décembre distinguent les Workers HTTP Free ordinaires (10 ms CPU par requête) des Durable Objects. La page DO annonce 30 s de CPU actif par invocation par défaut, configurable jusqu’à 5 min, et le forfait gratuit décrit 100 000 requêtes/jour, 13 000 GB-s/jour, 5 millions de lignes lues/jour, 100 000 lignes écrites/jour et 5 GB de stockage total. Les Durable Objects sont single-threaded par objet; une hausse de concurrence requiert plusieurs objets. La limite mémoire documentée est 128 MB. Des passages des docs Cloudflare divergent sur le stockage maximal par objet; aucun calcul ne repose sur ce chiffre avant résolution.
+
+Cette piste n’est pas déclarée prête: le candidat a encore un RSS Node de plusieurs centaines de MB, non directement comparable mais incompatible avec une migration aveugle vers un isolate 128 MB. Aucun Durable Object n’a été créé, aucun service tiers n’a reçu de données personnelles et aucun déploiement n’a été fait. Colab/Kaggle restent des bancs expérimentaux temporaires dont disponibilité/quota ne garantissent pas la production.
+
+### Contrôles sur ce candidat
+
+Sur la version intégrant le cache de signatures: planificateur 510/510 tests réussis, empreintes complètes A–E réussies, Chromium et WebKit réussis, fiabilité des collectes réussie sans collecte. Worker/OAuth reste à 1 301/1 306: cinq échecs historiques (738–740 et 757–758, DD9/budgets), sans nouvelle famille d’échec Maddoxx. Les erreurs historiques n’ont pas été modifiées.
+
+Le Worker de production, ses bindings/crons, OAuth et R2 n’ont reçu aucune écriture de ce chantier. La PR #326 reste brouillon. Les mesures physiques iPhone, le vrai callback `dynamicDiscover`, Web Worker, Rust/WASM, cache persistant, dominance prouvée, bornes admissibles et prototype distant restent à qualifier.
