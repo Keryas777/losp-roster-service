@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RESOURCES, classifyObjective, createSubjectResolver, isIon, resourceForText, teamAliases } from '../../public/event-planner/lib/index.js';
+import { parseCombatDescription } from '../../public/event-planner/lib/combat-language.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/objectives.json', import.meta.url), 'utf8'));
 
@@ -44,6 +45,12 @@ test('modes seuls, liste de modes, mode inconnu', () => {
     assert.deepEqual(classifyObjective('Play Arena, War, RTA, or Crucible').modes, ['arena', 'war', 'rta', 'crucible']);
     assert.equal(classifyObjective('Play 1 Arena Battle').mode, 'arena');
     assert.deepEqual(classifyObjective('Clear Waves in Battleworld'),
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
+    assert.deepEqual(classifyObjective('Play Battleworld'),
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true});
+    assert.deepEqual(classifyObjective('Play a Battle in Battleworld'),
+        {kind:'mode',mode:'battleworld',modes:['battleworld'],requiresAvailability:true});
+    assert.deepEqual(parseCombatDescription('Éliminer des vagues sur Battleworld'),
         {kind:'mode',mode:'battleworld',modes:['battleworld'],unit:'wave',requiresAvailability:true});
     assert.deepEqual(classifyObjective('Play Countdown to Groel'),
         {kind:'mode',mode:'countdownGroel',modes:['countdownGroel'],requiresAvailability:true,unit:'activity'});
