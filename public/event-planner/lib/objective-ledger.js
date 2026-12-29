@@ -80,6 +80,11 @@ export function tierRewardEntries(rewards) {
   ];
 }
 
+// Keep selectable alternatives visible without counting them as guaranteed stock.
+export function rewardChoiceLabel(reward) {
+  return reward?.choice===true?"Au choix":"";
+}
+
 export function mergeRewardItems(items) {
   const totals=new Map();
   for(const item of items||[]){
