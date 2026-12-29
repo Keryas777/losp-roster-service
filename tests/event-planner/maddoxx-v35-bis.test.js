@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
+import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers, tierRewardEntries } from "../../public/event-planner/lib/objective-ledger.js";
 import { classifyObjective } from "../../public/event-planner/lib/classify.js";
 import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
 import { normalizeTierRewards } from "../../public/event-planner/lib/event-analysis.js";
@@ -142,4 +142,15 @@ test("observed French ISO-8 P4 level 3 descriptions resolve with the generic rul
     assert.deepEqual(parsed.requirements,{isoTier:4,isoLevel:3},name);
     assert.deepEqual(resolveSubject(parsed.subject),{type:"character",id:"iso-character-"+index},name);
   }
+});
+
+
+test("event detail reward rows keep guaranteed rewards and every selectable alternative",()=>{
+  const rows=tierRewardEntries({
+    allOf:[{item:{id:"SC"},quantity:4_000_000}],
+    anyOf:[{item:{id:"CHAR_JUBILEE"},quantity:1},{item:{id:"CHAR_CULL"},quantity:1}]
+  });
+  assert.deepEqual(rows.map(row=>[row.item.id,row.quantity,row.choice]),[
+    ["SC",4_000_000,false],["CHAR_JUBILEE",1,true],["CHAR_CULL",1,true]
+  ]);
 });
