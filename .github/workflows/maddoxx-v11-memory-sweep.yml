@@ -78,3 +78,33 @@ jobs:
           path: artifacts/maddoxx-v11/memory/*.json
           if-no-files-found: warn
           retention-days: 14
+
+  allocation-profile:
+    needs: memory-sweep
+    name: Sample allocation sites on synthetic E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Capture V8 heap allocation profiles at 1200 and 10000 transitions
+        run: |
+          for budget in 1200 10000; do
+            profile_dir="artifacts/maddoxx-v11/allocation/e-$budget"
+            mkdir -p "$profile_dir"
+            MADDOXX_BENCH_MAX_NODES="$budget" node --heap-prof --heap-prof-interval=32768 --heap-prof-dir="$profile_dir" benchmarks/maddoxx-v10/baseline.mjs --single E > "artifacts/maddoxx-v11/allocation/e-$budget-result.json"
+            profile="$(find "$profile_dir" -type f -name '*.heapprofile' -print -quit)"
+            test -n "$profile"
+            node benchmarks/maddoxx-v11/summarize-heap-profile.mjs "$profile" > "artifacts/maddoxx-v11/allocation/e-$budget-summary.json"
+            cat "artifacts/maddoxx-v11/allocation/e-$budget-summary.json"
+          done
+      - name: Upload raw profiles and summaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-allocation-profiles
+          path: artifacts/maddoxx-v11/allocation/**
+          if-no-files-found: warn
+          retention-days: 14
