@@ -264,7 +264,8 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
           finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
         if(available<=0)continue;
         available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
-        combatRows.push({eventId,action,available,requiresAny,endTime:analysis.event.endTime});
+        combatRows.push({eventId,action,available,requiresAny,endTime:analysis.event.endTime,
+          requirementsSatisfiedForSharing:action.status==="doable"});
       }
     }
     for(const action of analysis.actions||[]){
