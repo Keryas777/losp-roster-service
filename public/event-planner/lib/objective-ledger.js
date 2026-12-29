@@ -70,6 +70,16 @@ function rewardIdentityKey(item){
   return JSON.stringify([item.id,...REWARD_IDENTITY_FIELDS.map(field=>item[field]??null),
     Boolean(item.premium),Boolean(item.choice)]);
 }
+// Preserve guaranteed rewards and selectable alternatives as distinct sources.
+export function tierRewardEntries(rewards) {
+  const allOf=Array.isArray(rewards?.allOf)?rewards.allOf:[];
+  const anyOf=Array.isArray(rewards?.anyOf)?rewards.anyOf:[];
+  return [
+    ...allOf.map(entry=>({...entry,choice:false})),
+    ...anyOf.map(entry=>({...entry,choice:true}))
+  ];
+}
+
 export function mergeRewardItems(items) {
   const totals=new Map();
   for(const item of items||[]){
