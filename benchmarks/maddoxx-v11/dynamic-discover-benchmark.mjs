@@ -1,7 +1,7 @@
 import {readFile} from "node:fs/promises";
 import {performance} from "node:perf_hooks";
 import {optimizeDynamicStrategicPlanAsync} from "../../public/event-planner/lib/strategy-optimizer.js";
-import {createEnginePreviewScenario} from "../../public/event-planner/lib/strategy-lab.js";
+import {createEnginePreviewScenario} from "./strategy-lab.js";
 
 const fixture=JSON.parse(await readFile(new URL("../../tests/event-planner/fixtures/objectives.json",import.meta.url),"utf8"));
 const eventCount=Number(process.env.MADDOXX_DISCOVERY_EVENTS||4);
