@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers, tierRewardEntries } from "../../public/event-planner/lib/objective-ledger.js";
+import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers, tierRewardEntries, rewardChoiceLabel } from "../../public/event-planner/lib/objective-ledger.js";
 import { classifyObjective } from "../../public/event-planner/lib/classify.js";
+import { analyzeMilestoneEvent } from "../../public/event-planner/lib/event-analysis.js";
 import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
 import { normalizeTierRewards } from "../../public/event-planner/lib/event-analysis.js";
 
@@ -17,21 +18,6 @@ test("reward normalization carries official character and promotion attributes i
     icon:"official-jocasta",premium:false,choice:false,type:"diamondPromotion",diamondLevel:2}]);
 });
 
-test("tier rewards preserve required and choice sources with per-list English fallback",()=>{
-  const english={rewards:{
-    allOf:[{item:{id:"EN_GOLD",name:"Gold",icon:"gold-en"},quantity:200}],
-    anyOf:[{item:{id:"JOC_CHARACTER",name:"Jocasta",characterId:"Jocasta",icon:"jocasta-official"},quantity:45}]
-  }};
-  const french={rewards:{
-    allOf:[{item:{id:"FR_GOLD",name:"Or",icon:"gold-fr"},quantity:200}],
-    anyOf:[]
-  }};
-  const rewards=normalizeTierRewards(french,english);
-  assert.deepEqual(rewards.map(({id,name,characterId,quantity,icon,choice})=>({id,name,characterId,quantity,icon,choice})),[
-    {id:"FR_GOLD",name:"Or",characterId:null,quantity:200,icon:"gold-fr",choice:false},
-    {id:"JOC_CHARACTER",name:"Jocasta",characterId:"Jocasta",quantity:45,icon:"jocasta-official",choice:true}
-  ]);
-});
 
 test("tier rewards preserve required and choice sources with per-list English fallback",()=>{
   const english={rewards:{
@@ -153,4 +139,56 @@ test("event detail reward rows keep guaranteed rewards and every selectable alte
   assert.deepEqual(rows.map(row=>[row.item.id,row.quantity,row.choice]),[
     ["SC",4_000_000,false],["CHAR_JUBILEE",1,true],["CHAR_CULL",1,true]
   ]);
+});
+
+
+test("selectable reward sources keep their choice label",()=>{
+  assert.equal(rewardChoiceLabel({id:"CHAR_JUBILEE",choice:true}),"Au choix");
+  assert.equal(rewardChoiceLabel({id:"SC",choice:false}),"");
+});
+
+test("archived Tyrannie d’émeraude ISO P4 level 3 methods resolve through official characters",()=>{
+  const characters=[
+    {id:"Maestro",nameFr:"Maestro",nameEn:"Maestro"},
+    {id:"BlueMarvel",nameFr:"Blue Marvel",nameEn:"Blue Marvel"},
+    {id:"StormMighty",nameFr:"Tornade (Puissante)",nameEn:"Storm (Mighty)"},
+    {id:"Morph",nameFr:"Morph",nameEn:"Morph"},
+    {id:"Angel",nameFr:"Angel",nameEn:"Angel"},
+    {id:"Wolverine",nameFr:"Wolverine",nameEn:"Wolverine"},
+    {id:"Jubilee",nameFr:"Jubilé",nameEn:"Jubilee"},
+    {id:"SilverSurferBreaker",nameFr:"Surfer d’argent (Briseur)",nameEn:"Silver Surfer (Breaker)"},
+    {id:"Ronan",nameFr:"Ronan l’Accusateur",nameEn:"Ronan the Accuser"},
+    {id:"Minerva",nameFr:"Minn-Erva",nameEn:"Minerva"},
+    {id:"CullObsidian",nameFr:"Cull Obsidian",nameEn:"Cull Obsidian"},
+    {id:"EbonyMaw",nameFr:"Ebony Maw",nameEn:"Ebony Maw"}
+  ];
+  const descriptions=[
+    "Jouer avec Maestro à l’iso-8 P4 niveau 3",
+    "Jouer avec Blue Marvel à l’iso-8 P4 niveau 3",
+    "Jouer avec Tornade (Puissante) à l’iso-8 P4 niveau 3",
+    "Jouer avec Morph à l’iso-8 P4 niveau 3",
+    "Jouer avec Angel à l’iso-8 P4 niveau 3",
+    "Jouer avec Wolverine à l’iso-8 P4 niveau 3",
+    "Jouer avec Jubilé à l’iso-8 P4 niveau 3",
+    "Jouer avec le Surfer d’argent (Briseur) à l’iso-8 P4 niveau 3",
+    "Jouer avec Ronan l’Accusateur à l’iso-8 P4 niveau 3",
+    "Jouer avec Minn-Erva à l’iso-8 P4 niveau 3",
+    "Jouer avec Cull Obsidian à l’iso-8 P4 niveau 3",
+    "Jouer avec Ebony Maw à l’iso-8 P4 niveau 3"
+  ];
+  const event={id:"emerald-iso-archive",startTime:1798405200,endTime:1799355600,
+    milestone:{type:"solo",scoring:{methods:[],cappedScorings:descriptions.map(description=>({
+      cap:1,soFar:0,methods:[{description,points:1}]
+    }))},brackets:[{objective:{progress:{points:0},tiers:{}}}]}};
+  const roster=characters.map((character,index)=>({id:character.id,
+    iso8:{active:"striker",striker:index===0?18:17}}));
+  const result=analyzeMilestoneEvent({eventEn:event,eventFr:event,characters,roster,now:1798500000,timeZone:"UTC"});
+  assert.equal(result.supported,true);
+  assert.equal(result.actions.length,12);
+  assert.equal(result.unparsed.filter(row=>row.source==="capped").length,0);
+  assert.deepEqual(result.actions.map(action=>action.character?.id),characters.map(character=>character.id));
+  assert.ok(result.actions.every(action=>action.requirements.iso===18&&action.requirements.isoTier===4&&action.requirements.isoLevel===3));
+  assert.equal(result.actions[0].status,"doable");
+  assert.equal(result.actions[0].requirementDetails[0].facts[0].status,"met");
+  assert.ok(result.actions.slice(1).every(action=>action.status==="blocked"&&action.reason?.code==="iso"));
 });
