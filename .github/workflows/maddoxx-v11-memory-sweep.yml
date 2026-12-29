@@ -119,22 +119,23 @@ jobs:
         with:
           ref: 67dad0b8b39cbc5eefd0ada5fe4174846bc1fe16
           path: pre-cow-source
+      - uses: actions/checkout@v4
+        with:
+          ref: 6383d50c569b663a0ccd50089be808f4b4f734e5
+          path: post-cow-source
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Save post-copy-on-write optimizer
-        run: cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/maddoxx-post-cow-optimizer.js"
       - name: Compare pre and post copy-on-write at matched budgets
         run: |
           mkdir -p artifacts/maddoxx-v11/cow-ablation
           for budget in 1200 10000; do
             cp pre-cow-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
             MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/cow-ablation/pre-cow-$budget.json"
-            cp "$RUNNER_TEMP/maddoxx-post-cow-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+            cp post-cow-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
             MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/cow-ablation/post-cow-$budget.json"
-            node benchmarks/maddoxx-v11/compare-ablation.mjs "artifacts/maddoxx-v11/cow-ablation/pre-cow-$budget.json" "artifacts/maddoxx-v11/cow-ablation/post-cow-$budget.json" "$budget"
           done
-          cp "$RUNNER_TEMP/maddoxx-post-cow-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+          cp pre-cow-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
       - name: Upload ablation data
         if: always()
         uses: actions/upload-artifact@v4

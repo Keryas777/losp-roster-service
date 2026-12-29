@@ -385,7 +385,7 @@ test("bounded dynamic discovery can execute a ten-upgrade reward cascade",()=>{
 });
 
 
-test("copy-on-write roster and reward containers stay isolated across sibling dynamic branches",()=>{
+test("dynamic sibling branches keep roster and reward state isolated",()=>{
   const roster=[{id:"one",gearTier:1},{id:"two",gearTier:1}],observed=new Map();
   const events=[
     {...event("branches-one",[{tier:1,goal:1,rewards:[{id:"R1",quantity:1}]}]),claimMode:"automatic",claimableTiersKnown:true},

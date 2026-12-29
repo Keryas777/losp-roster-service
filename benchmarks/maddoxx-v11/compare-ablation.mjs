@@ -32,6 +32,8 @@ process.stdout.write(JSON.stringify({
   copyOnWriteP95Ms: newRun.wall.p95Ms,
   oldMaxRssBytes: oldRun.maxRssBytes.medianMs,
   copyOnWriteMaxRssBytes: newRun.maxRssBytes.medianMs,
+  oldColdProcessMaxRssBytes: before.scenarios[0].cold.processMaxRssBytes,
+  copyOnWriteColdProcessMaxRssBytes: after.scenarios[0].cold.processMaxRssBytes,
   oldRetainedHeapBytes: oldRun.memoryAfterGC.heapUsedBytes.medianMs,
   copyOnWriteRetainedHeapBytes: newRun.memoryAfterGC.heapUsedBytes.medianMs,
   oldRetainedExternalBytes: oldRun.memoryAfterGC.externalBytes.medianMs,
