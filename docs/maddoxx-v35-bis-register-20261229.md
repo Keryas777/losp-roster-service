@@ -256,3 +256,13 @@ Production `losp-roster-service` n’a pas été modifiée. Aucun appel Scopely 
 - CI sur la tête courante : Event planner #542 529/529 et différentiel 1/1; Chromium/WebKit #556 réussis; collecte #234 réussie; Worker/OAuth #1457 1 320/1 325. Les cinq échecs restent les tests historiques DD9 #757–759 et budgets #776–777.
 - Aucun déploiement, aucune collecte Scopely, aucune lecture de données personnelles et aucune modification Cloudflare. V415 reste l’actif de production; l’aperçu BIS existant reste synthétique. Pas de recette iPhone revendiquée.
 - Budget supplémentaire : 0 €. La qualification authentifiée réelle, le référentiel d’items d’Arène dimensionnelle, les récompenses/personnages encore inconnus et le reste du registre V3.5 bis restent ouverts; la performance du planificateur reste au chantier #326.
+
+
+## Addendum — unités d’action confirmées sur archive réelle — 29 décembre 2026
+
+- Tête de code qualifiée : `b317cef94b928aeeaf1d98cfac22e7cea0457318`. PR #327 reste ouverte en brouillon. PR #326 reste à `06d2cac1e9efd88296375730509186a289685cc5`, sans modification.
+- Le classifieur n’infère plus « vague » pour un combat Battleworld générique. Il conserve l’unité portée par la source : combat, défense, victoire, carte, partie/activité ou vague. Le cas Battleworld reste conditionnel quant à sa disponibilité personnelle.
+- Le test de bout en bout lit les descriptions officielles de la fixture d’archive `command-archive-v32.json` (D’Arène, Groël et Battleworld) et vérifie les unités distinctes.
+- Tests sur le code : Event planner #548 530/530 et différentiel 1/1; Chromium/WebKit #562 réussis; collecte #240 réussie. Worker/OAuth #1463 : 1 321/1 326, avec les cinq échecs historiques des files DD9 et budgets (#758–760, #777–778; numéros décalés par l’ajout de test).
+- Aucun déploiement, accès aux archives personnelles, appel Scopely ou changement Cloudflare. Production V415 et ses 33 bindings/quatre crons restent inchangés. L’aperçu privé existant demeure synthétique; recette physique iPhone non effectuée.
+- Budget supplémentaire : 0 €. La disponibilité d’une prévisualisation V3.5 BIS branchée aux données réelles, les métadonnées officielles manquantes et les autres éléments ouverts du registre restent à traiter.
