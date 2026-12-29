@@ -37,12 +37,12 @@ jobs:
         run: |
           for scenario in A B C D E; do
             cp baseline-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
-            MADDOXX_BENCH_SCENARIOS="$scenario" node benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/v34-js-reference-$scenario.json"
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/v34-js-reference-$scenario.json"
             cp "$RUNNER_TEMP/maddoxx-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
-            MADDOXX_BENCH_SCENARIOS="$scenario" node benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-$scenario.json"
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-$scenario.json"
           done
           cp "$RUNNER_TEMP/maddoxx-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
-          MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES=10000 node benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-E-10000-nodes.json"
+          MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES=10000 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-E-10000-nodes.json"
         env:
           MADDOXX_BENCH_REPEATS: "9"
           MADDOXX_BENCH_WARMUPS: "1"

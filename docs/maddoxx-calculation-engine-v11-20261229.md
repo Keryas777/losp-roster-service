@@ -1,6 +1,6 @@
-# Maddoxx — moteur de calcul V1.0
+# Maddoxx — moteur de calcul V1.1 : rapport cumulatif
 
-Point de reprise du laboratoire indépendant, 28 décembre 2026.
+Les mesures V1.0 ci-dessous restent une référence historique. Point de reprise actualisé le 29 décembre 2026.
 
 ## État initial vérifié
 
@@ -193,6 +193,51 @@ B, C et E restent tronqués. Leur optimum n’est pas démontré. Les valeurs so
 - Event planner tests : 510/510 tests réussis, plus un contrôle différentiel réussi.
 - Chromium et WebKit : workflows réussis.
 - Fiabilité des collectes : workflow réussi, aucune collecte déclenchée.
-- Worker/OAuth : 1 301/1 306; mêmes cinq tests historiques DD9/budgets (737–740 et 757–758 selon numérotation du run). Pas de nouvelle famille reliée à Maddoxx.
+- Worker/OAuth : 1 301/1 306; mêmes cinq tests historiques DD9/budgets (tests 738, 739, 740, 757 et 758 dans ce run). Pas de nouvelle famille reliée à Maddoxx.
 - Exactitude différentielle complète des cinq stratégies et mesures post-GC : script/workflow ajoutés dans le prochain commit de qualification; non encore exécutés.
 - Profilage du véritable callback dynamicDiscover et qualification physique iPhone : non réalisés.
+
+
+### Comparaison différentielle exacte
+
+Le workflow V1.1 exact quality du run 52411478916 a comparé les cinq stratégies complètes de V3.4 et de la candidate pour A, B, C, D et E. Les empreintes SHA-256 de la projection complète (étapes, choix, coûts, récompenses, roster restant, inventaire, claims et résultats d’événements) sont identiques dans les cinq cas. Le résultat confirme la conservation des recommandations pour ces scénarios aux limites comparées; il ne démontre pas l’optimum des cas tronqués B, C et E.
+
+### Balayage mémoire post-GC
+
+Le workflow V1.1 a mesuré E à 1 200, 2 500, 5 000, 7 000 et 10 000 transitions, un échauffement et trois mesures chaudes. Les snapshots retenus sont pris après un GC forcé dans Node 22. Le RSS ci-dessous est le pic du processus froid isolé pour chaque budget; le tas et buffers retenus sont la médiane des snapshots post-GC des répétitions. Les run times sont ceux de ce sweep et ne remplacent pas les runs appariés.
+
+| Budget | Médiane / p95 chaud | Profondeur / paliers | Pic RSS Node froid | Tas JS post-GC | External post-GC | ArrayBuffers post-GC |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 200 | 1 672 / 1 684 ms | 2 / 6 | 311,6 MB | 5,79 MB | 4,75 MB | 2,05 MB |
+| 2 500 | 3 512 / 3 582 ms | 4 / 12 | 533,9 MB | 5,82 MB | 7,63 MB | 5,17 MB |
+| 5 000 | 7 139 / 7 182 ms | 8 / 24 | 750,4 MB | 5,84 MB | 13,15 MB | 10,37 MB |
+| 7 000 | 10 091 / 10 120 ms | 11 / 33 | 761,1 MB | 5,88 MB | 17,59 MB | 14,77 MB |
+| 10 000 | 14 468 / 14 581 ms | 16 / 48 | 723,1 MB | 5,91 MB | 24,19 MB | 21,17 MB |
+
+Les pics RSS ne sont pas monotones entre ces exécutions. Le tas retenu varie peu, tandis que les compteurs externes et ArrayBuffers retenus augmentent avec le budget. La signification exacte de cette rétention ArrayBuffer après un seul GC forcé reste à isoler; une seconde passe avec fenêtre d’événements/GC et plusieurs processus froids est nécessaire avant d’attribuer cette mémoire à une structure précise. La mémoire reste trop élevée pour une validation mobile, et RSS Node n’est pas assimilé à Safari.
+
+### Série appariée répétée et bruit inter-run
+
+Le benchmark apparié relancé sur le commit 0c487e206296a96ffa215423e4f0eef35787c79e a terminé avec succès (run 52411478910). Les résultats de cette deuxième série sont conservés séparément :
+
+| Cas | V3.4 médiane | Candidate V1.1 médiane | Facteur | Transitions, profondeur, paliers |
+|---|---:|---:|---:|---|
+| A | 4,526 ms | 3,092 ms | 1,46× | 80; 6; 4 |
+| B | 323,557 ms | 70,538 ms | 4,59× | 656; 32; 40 |
+| C | 6 326,872 ms | 625,084 ms | 10,12× | 1 200; 7; 21 |
+| D | 2,183 ms | 1,419 ms | 1,54× | 25; 26; 13 |
+| E | 21 538,153 ms | 1 654,025 ms | 13,02× | 1 200; 2; 6 |
+
+Les médianes de E varient fortement entre les deux séries V1.1 (0,846 s puis 1,654 s), alors que les facteurs appariés restent proches (13,76× puis 13,02×). Les rapports exacts et les runs bruts doivent donc être conservés; aucun chiffre isolé ne constitue une performance iPhone. À 10 000 transitions, la série répétée a mesuré 14,523 s et 734,8 MB de pic RSS; le sweep a mesuré 14,468 s et 723,1 MB. Les deux séries postérieures se confirment davantage que le premier 7,671 s observé.
+
+La modification du script a relancé automatiquement le workflow V1.0, y compris CP-SAT, sans changement de formulation. Cette répétition n’est pas traitée comme une nouvelle expérimentation combinatoire; les résultats CP-SAT historiques restent la référence de cette formulation.
+
+### Profilage opt-in du callback métier
+
+Un profilage agrégé, sans contenu personnel, est ajouté à renderEmbeddedPlanning. Il s’active uniquement avec le paramètre URL maddoxxProfile=1 et conserve au plus cinquante résumés en mémoire dans window.__MADDOXX_PROFILE_RUNS__. Il distingue préparation d’entrée, analyse d’événements simulés, construction du modèle par dynamicDiscover, temps total du moteur et restitution DOM. Il enregistre seulement temps, volumes agrégés et statut tronqué; il n’écrit rien dans le stockage et n’envoie rien au réseau.
+
+Cette instrumentation permet une mesure sur les données du navigateur existantes, sans nouvelle collecte. Elle n’a pas encore été exécutée sur un snapshot personnel ni sur iPhone. Les profils internes plus fins des coûts, prérequis, objectifs et allocations restent à ajouter si le profil broad du callback confirme que ces phases dominent.
+
+### État de reprise
+
+Tête actuelle après commit d’instrumentation : à vérifier dans la PR. Le profilage ne modifie pas les paramètres de recherche. La suite suivante est : valider cette instrumentation par tests et navigateurs; instrumenter davantage strategy-model.js sur fixtures; rechercher la cause des buffers post-GC; mesurer dynamicDiscover réel; ensuite construire un worker candidat qui garde la récursion dynamique, puis comparer Rust/WASM uniquement sur les noyaux dominants. Aucune recette physique, prévisualisation, migration distante ou fusion n’est acquise.

@@ -2133,6 +2133,10 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
 }
 function renderEmbeddedPlanning(parent,analysis,redraw=false){
   if(!analysis?.supported||!state.storageNamespace)return;
+  const profileEnabled=new URLSearchParams(location.search).get("maddoxxProfile")==="1";
+  const profile=profileEnabled?{schema:"maddoxx-strategy-profile-v1",redraw,startedAt:performance.now(),
+    inputPreparationMs:0,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,modelBuildMs:0,dynamicDiscoverMs:0,
+    eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0}:null;
   let host=parent;
   if(!redraw){
     host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
@@ -2165,6 +2169,8 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
   const selectedRows=rows.filter(row=>Number.isSafeInteger(requested[String(row.analysis.event.id)])&&
     row.analysis.tiers.some(t=>t.tier===requested[String(row.analysis.event.id)]&&t.goal>row.analysis.event.points));
   const targets=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),requested[String(row.analysis.event.id)]]));
+  if(profile){profile.inputPreparationMs=performance.now()-profile.startedAt;profile.eventCount=selectedRows.length;
+    profile.rosterRows=Array.isArray(state.roster)?state.roster.length:0;}
   const getCost=lever=>resolvedUpgradeCost(upgradeCostTarget(lever)||{});
   const stockFor=(resource,kind)=>upgradeStockValue(resource,kind);
   const strategicFor=character=>strategicRelevance(state.strategicProfiles?.get(character),state.strategicPolicy,new Date(now*1000));
@@ -2211,11 +2217,13 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
   const resourceFor=key=>{const resource=RESOURCES[key],item=inventoryCatalogItem(key);return resource?.itemId?{itemId:resource.itemId,label:resource.label?.fr||key}:item?.id?{itemId:item.id,label:item.names?.fr||key}:null;};
   const dynamicDiscover=simulated=>{
+    const discoverStartedAt=profile?performance.now():0;
     const dynamicStockFor=(resource,kind)=>{
       const base=stockFor(resource,kind),rewarded=Number.isSafeInteger(simulated.receipts?.[resource])?simulated.receipts[resource]:0;
       if(base&&Number.isSafeInteger(base.quantity))return {...base,quantity:base.quantity+rewarded};
       return rewarded>0?{quantity:rewarded,source:"récompense simulée"}:base;
     };
+    const analysisStartedAt=profile?performance.now():0;
     const simulatedAnalyses=selectedRows.map(source=>{
       const eventId=String(source.analysis.event.id);
       if(source.command){
@@ -2231,19 +2239,28 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       return nextAnalysis.supported?{...nextAnalysis,event:{...nextAnalysis.event,
         points:nextAnalysis.event.points+(simulated.points?.[eventId]||0),name:source.name}}:null;
     }).filter(Boolean);
+    if(profile){profile.dynamicEventAnalysisMs+=performance.now()-analysisStartedAt;
+      profile.eventsReanalyzed+=selectedRows.length;}
+    const modelStartedAt=profile?performance.now():0;
     const discovered=buildStrategicOptimization({analyses:simulatedAnalyses,targets,now,
       getCost:lever=>{const target=upgradeCostTarget(lever,simulated.roster);return target?resolvedUpgradeCost(target):null;},
       stockFor:dynamicStockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
       criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
+    if(profile){profile.modelBuildMs+=performance.now()-modelStartedAt;profile.dynamicDiscoverMs+=performance.now()-discoverStartedAt;
+      profile.dynamicDiscoverCalls++;profile.optionsReturned+=(discovered.options||[]).length;}
     return (discovered.options||[]).map(option=>{
       if(option.kind==="action"&&Array.isArray(option.presentation?.sourceKeys)&&option.presentation.sourceKeys.length)
         option.transitionKey="action:"+option.presentation.sourceKeys.join("&");
       return option;
     });
   };
+  const optimizerStartedAt=profile?performance.now():0;
   const result=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,resourceMeta:strategyResourceMetadata(),
     criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,strategicFor,strategicPolicy:state.strategicPolicy,
     dynamicRoster:state.roster,dynamicDiscover,dynamicLimits:{maxStates:24,maxNodes:1200,maxDepth:32,maxAlternatives:5}});
+  if(profile){profile.optimizerMs=performance.now()-optimizerStartedAt;profile.transitions=result.nodes??null;
+    profile.statesExplored=result.statesExplored??null;profile.truncated=result.truncated===true;
+    profile.strategyCount=result.strategies?.length||0;profile.renderStartedAt=performance.now();}
   const optionMap=new Map();
   for(const option of [...(result.options||[]),...(result.conditionalOptions||[]),...(result.partialCostOptions||[])])
     if(option.kind==="upgrade"){
@@ -2279,6 +2296,13 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     more.dataset.expandPersonalSearch="";host.append(more);
   }
   if(result.searchMode==="bounded")host.append(el("p","row-detail","Une meilleure combinaison peut exister."));
+  if(profile){
+    profile.renderMs=performance.now()-profile.renderStartedAt;profile.totalMs=performance.now()-profile.startedAt;
+    profile.recordedAt=Date.now();
+    const runs=Array.isArray(window.__MADDOXX_PROFILE_RUNS__)?window.__MADDOXX_PROFILE_RUNS__:[];
+    runs.push(profile);if(runs.length>50)runs.splice(0,runs.length-50);
+    window.__MADDOXX_PROFILE_RUNS__=runs;
+  }
 }
 function personalUpgradeButton(parent,option){
   const identity=upgradeIdentity(option.presentation);if(!identity)return;
