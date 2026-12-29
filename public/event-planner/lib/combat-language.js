@@ -39,16 +39,16 @@ function frenchCombat(s){
     const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
     return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,...(all?{all:true}:{})},requirements,
       ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
-      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
+      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{unit:"combat"})};
   }
-  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true};
+  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true,unit:"defense"};
   if(/^(?:jouer|jouez) (?:au|a la|a l\x27) .+/.test(s)&&!modes.some(([,p])=>p.test(s)))
     return {kind:"activity",requiresAvailability:true,unit:"activity"};
   if(/^(?:combattre|jouer|jouez|combattez)\b/.test(s)){
     const found=modes.filter(([,p])=>p.test(s)).map(([m])=>m);
     if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found,
       ...(found.some(modeRequiresAvailability)?{requiresAvailability:true}:{}),
-      ...(found.length===1&&modeUnit(found[0])?{unit:modeUnit(found[0])}:{})};
+      ...(found.length===1?(modeUnit(found[0])?{unit:modeUnit(found[0])}:{unit:/^(?:combattre|combattez)\b/.test(s)?"combat":"activity"}):{})};
   }
   if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",requiresAvailability:true};
   return null;
@@ -63,18 +63,18 @@ export function parseCombatDescription(text){
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
   if(/^defend(?:ing)? in (?:the )?dimensional arena[.!]?$/.test(s))
-    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true};
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true,unit:'defense'};
   const modePlay=s.match(/^(participate in|play|fight|win) (?:a |one )?(battle|match|game) (?:in|on) (?:the )?(.+?)[.!]?$/);
   if(modePlay){
     const mode=modes.find(([,pattern])=>pattern.test(modePlay[3]))?.[0];
     if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
-      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{}),winRequired:modePlay[1]==='win'};
+      unit:modePlay[1]==='win'?'victory':'combat',winRequired:modePlay[1]==='win'};
   }
   const directMode=s.match(/^(?:participate in|play|fight) (?:the )?(dimensional arena|danger room|battleworld|countdown to groel)[.!]?$/);
   if(directMode){
     const mode=modes.find(([,pattern])=>pattern.test(directMode[1]))?.[0];
     if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
-      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
+      unit:modeUnit(mode)||'combat'};
   }
   const french=frenchCombat(s);if(french)return french;
   const isoFight=s.match(/^(?:play|fight|battle)\s+with\s+(.+?)\s+at\s+iso-?8\s+(?:p|tier\s*)(\d+)\s+(?:level|lvl)\s*(\d+)[.!]?$/);
