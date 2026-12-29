@@ -59,16 +59,19 @@ test("combat availability limits gains and an unknown count never becomes free p
   assert.equal(limited.actions[0].doablePoints,3);
   assert.equal(summarizeSharedPlayableActions([limited],1900000000)[0].uses,1);
 });
-test("individual characters retain their own counters while shared combats score once per event",()=>{
+test("individual characters keep separate counters when events require different characters",()=>{
   const a=analyze(event("a",[["Combattre avec Vision",10,2,2]]));
   const b=analyze(event("b",[["Combattre avec Hawkeye (Robot)",9,3,3]]));
   assert.equal(a.actions[0].character.id,"Vision");
   assert.equal(b.actions[0].character.id,"HawkeyeRobot");
   const groups=summarizeSharedPlayableActions([a,b],1900000000);
-  assert.equal(groups.length,1);
-  assert.equal(groups[0].characters.length,2);
-  assert.equal(groups[0].uses,4);
-  assert.deepEqual(groups[0].events.map(e=>e.points),[8,6]);
+  assert.equal(groups.length,2);
+  const vision=groups.find(group=>group.characters.some(person=>person.id==="Vision"));
+  const hawkeye=groups.find(group=>group.characters.some(person=>person.id==="HawkeyeRobot"));
+  assert.equal(vision.uses,2);
+  assert.equal(hawkeye.uses,3);
+  assert.deepEqual(vision.events.map(e=>e.points),[8]);
+  assert.deepEqual(hawkeye.events.map(e=>e.points),[6]);
 });
 test("unknown counters, expired events, completed objectives and alliance scores never generate actions",()=>{
   const a=analyze(event("a",[["Daily Login",10,10,1]]));

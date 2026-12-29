@@ -49,15 +49,17 @@ test("shared material totals and unknown balances remain distinct",()=>{
 const fight=(index,id,remaining)=>({index,kind:"fight",mode:"blitz",status:"doable",
   character:{id},subject:{type:"character"},remaining,pointsPerAction:5,fightsLeft:remaining/5});
 const analysis=(id,actions,endTime=100)=>({event:{id,name:id,points:10,endTime},actions});
-test("shared free fights and login are grouped, expired and unknown actions excluded",()=>{
+test("distinct named free fights stay separate while login groups and expired actions are excluded",()=>{
   const groups=summarizeSharedPlayableActions([
     analysis("A",[fight(0,"X",10),{index:1,kind:"login",status:"doable",remaining:10,pointsPerAction:5,remainingActions:2,loginResetWindows:2}]),
     analysis("B",[fight(0,"Y",15),{...fight(1,"Z",10),status:"done"}]),
     analysis("old",[fight(0,"Z",10)],20)
   ],30);
-  assert.equal(groups.length,2);
-  assert.equal(groups.find(g=>!g.login).uses,3);
-  assert.deepEqual(groups.find(g=>!g.login).events.map(e=>e.points),[10,15]);
+  const fights=groups.filter(g=>!g.login);
+  assert.equal(groups.length,3);
+  assert.equal(groups.find(g=>g.login).uses,2);
+  assert.deepEqual(fights.map(g=>g.uses),[2,3]);
+  assert.deepEqual(fights.map(g=>g.events.map(e=>e.id)),[["A"],["B"]]);
   assert.ok(groups.every(g=>g.events.every(e=>e.id!=="old")));
 });
 test("projections separate actual score and selected upgrades and deduplicate unlocks",()=>{
