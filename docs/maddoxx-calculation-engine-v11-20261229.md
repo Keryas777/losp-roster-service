@@ -390,3 +390,20 @@ Le run [52422389740](https://github.com/Keryas777/losp-roster-service/actions/ru
 | E | 23 493,991 ms | 848,739 ms | ×27,68 | 1 200; 2; 6 |
 
 Les empreintes exactes A–E de la même révision sont passées dans le run [52422389730](https://github.com/Keryas777/losp-roster-service/actions/runs/52422389730). B, C et E restent bornés par les limites; cela ne prouve pas l’optimum. E à 10 000 transitions a pris 7 803,936 ms, profondeur 16, 48 paliers et RSS de processus froid 797,9 MB. La comparaison appariée avant/après des IDs de roster montre ensuite que le compactage garde les sorties exactes avec un temps à 10 000 transitions de 6 384,853 ms sur son propre runner; les facteurs ne sont pas multipliés entre séries.
+
+
+### Cache borné dans le callback réel de `dynamicDiscover`
+
+Le workflow [52552379504](https://github.com/Keryas777/losp-roster-service/actions/runs/52552379504), job « Actual event-analysis and strategic-model callback on public synthetic input », a exercé directement `discoverDynamicStrategyOptions` dans `strategy-search-runtime.js`. Le jeu d’entrée public est synthétique : 140 objectifs, 4 événements et 24 personnages, sans données personnelles et sans appel de service. Trois répétitions Node 22 ont été faites par budget.
+
+Le test compare le cache désactivé et activé dans le même runtime et rejette tout résultat stratégique différent. Les empreintes de stratégies sont identiques dans chaque paire; les nœuds, états, profondeurs et nombres de stratégies sont identiques à budget égal.
+
+| Budget | Nœuds / états / profondeur / stratégies | Temps total off → on | `dynamicDiscover` off → on | Analyse événement off → on | Hits / misses du cache actif | Heap après GC off → on |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 200 | 1 200 / 50 / 3 / 2 | 172,527 → 102,184 ms (×1,69) | 156,533 → 85,022 ms | 77,880 → 6,820 ms (×11,42) | 44 / 4 | 7,89 → 8,74 MB |
+| 5 000 | 5 000 / 175 / 12 / 3 | 564,192 → 318,841 ms (×1,77) | 503,929 → 265,529 ms | 230,595 → 6,927 ms (×33,28) | 184 / 4 | 8,30 → 8,91 MB |
+| 10 000 | 6 047 / 193 / 12 / 3 | 654,953 → 388,223 ms (×1,69) | 585,316 → 320,172 ms | 261,800 → 7,757 ms (×33,75) | 224 / 4 | 8,50 → 8,96 MB |
+
+Le RSS après GC reste voisin dans ces séries (157,68–159,32 MB); ce n’est pas une mesure de pic et ce n’est pas une qualification mobile. Le coût heap observé du cache est de 0,46 à 0,61 MB. Il réduit le temps d’analyse, sans réduire la mémoire dans cette mesure. Le cache reste borné à quatre signatures de reçus par identité de roster et s’efface avec le snapshot, le roster et les objets source.
+
+Ce résultat valide un gain de calcul sur un callback synthétique fidèle au runtime. Il ne démontre ni l’équivalence d’un roster personnel, ni une profondeur supplémentaire à temps constant, ni la stabilité thermique ou mémoire sur iPhone. La prochaine ablation compare les profondeurs atteintes avec un temps plafond identique.
