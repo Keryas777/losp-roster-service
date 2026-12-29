@@ -222,6 +222,20 @@ test("the twelve observed French ISO P4 level 3 objectives resolve through full 
 });
 
 
+test("an ISO-8 upgrade lever unlocks the character's P4 level 3 action in the simulated roster",()=>{
+  const sample=event({points:0,completedTier:0,claimableTiers:[]},0);
+  sample.milestone.scoring.methods=[{description:"Upgrade any character to T4 Level 3 Iso-8",points:50}];
+  sample.milestone.scoring.cappedScorings=[{id:"iso-fight",cap:1,soFar:0,
+    methods:[{description:"Jouer avec Captain America à l’ISO-8 P4 niveau 3",points:10}]}];
+  const current=[{...roster[0],iso8:{active:"raider",raider:17}}];
+  const result=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,roster:current,characters,now:1_900_000_000});
+  assert.equal(result.actions[0].status,"blocked");
+  const iso=result.strategyLevers.find(lever=>lever.kind==="iso"&&lever.character.id==="CaptainAmerica"&&lever.to===18);
+  assert.ok(iso,"the dynamic candidate should reach the shared cumulative P4 level 3 threshold");
+  assert.deepEqual(iso.unlockedActions.map(item=>item.index),[0]);
+  assert.equal(iso.unlockedCappedPoints,10);
+});
+
 test("Groel and Danger Room are recognized separately from unknown live availability",()=>{
   const methods=[
     {id:"groel",cap:10,soFar:0,methods:[{description:"Jouer au Compte à rebours de Groël",points:1}]},
