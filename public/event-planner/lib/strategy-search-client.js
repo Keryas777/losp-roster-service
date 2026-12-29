@@ -3,7 +3,7 @@ let nextRunId=0;
 export function startDynamicSearchWorker({input,baseRoster,discoverOptions,onProgress=()=>{},onComplete=()=>{},onError=()=>{},
   WorkerCtor=globalThis.Worker}={}){
   if(typeof WorkerCtor!=="function")throw new Error("module-workers-unavailable");
-  if(typeof discoverOptions!=="function")throw new TypeError("dynamic-discovery-required");
+  if(typeof discoverOptions!=="function"&&!input?.searchSnapshot)throw new TypeError("dynamic-discovery-required");
   const runId=++nextRunId;
   const worker=new WorkerCtor(new URL("./strategy-search.worker.js",import.meta.url),{type:"module"});
   let active=true;

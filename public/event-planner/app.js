@@ -2358,19 +2358,68 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
     const cancelButton=el("button","button button-secondary","Annuler la recherche");cancelButton.type="button";
     host.append(budgetLabel,status,cancelButton,workerResultHost);
     if(profilePanel)host.append(profilePanel.element);
-    const modelStartedAt=profile?performance.now():0;
-    const workerModel=buildStrategicOptimization({analyses,targets,now,getCost,stockFor,resourceFor,
-      resourceMeta:strategyResourceMetadata(),criterion:"priority",priorityEventId:id,budgets:state.strategyBudgets,
-      strategicFor,strategicPolicy:state.strategicPolicy,discoverOnly:true});
-    if(profile)profile.modelBuildMs+=performance.now()-modelStartedAt;
-    const unknown={cost:0,stock:0,prerequisite:0,insufficientStock:0,upperBoundShortfall:0};
-    for(const option of workerModel.options||[])if(option.available===false){
-      if(option.reason==="unknown-stock")unknown.stock++;
-      else if(option.reason==="insufficient-known-stock")unknown.insufficientStock++;
-      else if(option.reason==="stock-below-upper-bound")unknown.upperBoundShortfall++;
-      else if(option.reason==="unknown-prerequisite")unknown.prerequisite++;
-      else unknown.cost++;
-    }
+    const buildWorkerSnapshot=()=>{
+      const sources=selectedRows.map(source=>{
+        const eventId=String(source.analysis.event.id);
+        if(source.command){
+          const wrapper=getEvent(eventId,"en")||source.analysis.event;
+          const listedEvents=plannerFeederEvents("en");
+          const feederRows=commandCenterFeeders(wrapper,listedEvents,now);
+          const tiersById={};
+          for(const item of [wrapper,...feederRows]){
+            const itemId=String(item.id),pair=state.details.get(itemId)||{};
+            const detail=pair.fr||getEvent(itemId,"fr")||item;
+            const tiers=commandCenterTiersFromDetail(detail);
+            if(tiers)tiersById[itemId]=tiers;
+          }
+          const feeders=feederRows.map(feeder=>{
+            const itemId=String(feeder.id),pair=state.details.get(itemId)||{};
+            const listed=getEvent(itemId,"en")||feeder;
+            const newerList=Number.isFinite(Date.parse(state.eventsEnRetrievedAt||""))&&
+              (!Number.isFinite(Date.parse(pair.enRetrievedAt||""))||Date.parse(state.eventsEnRetrievedAt)>=Date.parse(pair.enRetrievedAt));
+            const feederEn=withPersonalScoring(pair.en||listed,
+              newerList?[listed,pair.progressSource]:[pair.progressSource,listed],{preferSources:newerList});
+            return {feeder:feederEn,eventFr:pair.fr||getEvent(itemId,"fr")||null};
+          });
+          return {kind:"command",id:eventId,name:source.name,wrapper,feeders,tiersById};
+        }
+        const pair=state.details.get(eventId)||{};
+        return {kind:"milestone",id:eventId,name:source.name,
+          eventEn:pair.en||getEvent(eventId,"en"),eventFr:pair.fr||getEvent(eventId,"fr")||localizedCalendarEvent(eventId,"fr")};
+      });
+      const costTargets=upgradeCostTargets(discovery);
+      const costs={};
+      const stockIds=new Set(["SC","HC"]);
+      const resourceKeys=new Set(Object.keys(RESOURCES));
+      for(const item of state.resourceCatalog||[])if(typeof item?.id==="string"){
+        resourceKeys.add(item.id);stockIds.add(item.id);
+      }
+      for(const resource of Object.values(RESOURCES))if(typeof resource?.itemId==="string")stockIds.add(resource.itemId);
+      for(const [itemId] of state.manualStock)stockIds.add(itemId);
+      for(const itemId of Object.keys(state.inventory||{}))stockIds.add(itemId);
+      for(const itemId of Object.keys(state.balances||{}))stockIds.add(itemId);
+      for(const snapshot of Object.values(state.inventoryTypes||{}))
+        for(const row of snapshot?.rows||[])if(typeof inventoryItemId(row)==="string")stockIds.add(inventoryItemId(row));
+      for(const target of costTargets){
+        const key=upgradeCostKey(target),cost=resolvedUpgradeCost(target);
+        costs[key]=cost;
+        for(const item of cost?.costs||[])if(typeof item?.itemId==="string")stockIds.add(item.itemId);
+      }
+      const stock={};
+      for(const itemId of stockIds)stock[itemId]=stockFor(itemId);
+      const resourceByKey={};
+      for(const key of resourceKeys)resourceByKey[key]=resourceFor(key);
+      const strategicProfiles=state.strategicProfiles instanceof Map
+        ?[...state.strategicProfiles].map(([key,value])=>[typeof key==="string"?key:String(key?.id||""),value]).filter(row=>row[0])
+        :[];
+      return {analyses,targets,now,priorityEventId:id,budgets:state.strategyBudgets,
+        resourceMeta:strategyResourceMetadata(),resourceByKey,stock,costs,
+        strategicProfiles,strategicPolicy:state.strategicPolicy,
+        roster:Array.isArray(state.roster)?state.roster:[],
+        characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,
+        resourceCatalog:state.resourceCatalog,occurrences:state.eventsEn,sources};
+    };
+    const workerSnapshot=buildWorkerSnapshot();
     const startWorkerSearch=()=>{
       if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
       const requestId=++state.strategySearchRequestId,budget=Number(budgetSelect.value);
@@ -2379,7 +2428,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       cancelButton.disabled=false;
       const workerStartedAt=performance.now(),workerProfile=profile?{...profile,startedAt:workerStartedAt,
         inputPreparationMs:performance.now()-profile.startedAt,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
-        modelBuildMs:profile.modelBuildMs,maxModelBuildMs:profile.maxModelBuildMs||0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
+        modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
         eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:true,firstResultMs:null,
         maxFrameGapMs:0,frameGapsOver100ms:0}:null;
       activeProfile=workerProfile;
@@ -2392,9 +2441,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
       let profileRecorded=false;
       if(profilePanel)profilePanel.update(workerProfile);
       let provisionalKey=null,lastProgressRenderAt=0;
-      const input={events:(workerModel.events||[]).map(event=>({...event,freePoints:0})),targets,stock:workerModel.stock,
-        resourceMeta:workerModel.resourceMeta,initialState:{roster:Array.isArray(state.roster)?state.roster:[]},now,
-        priorityEventId:id,criterion:"priority",strategicPolicy:state.strategicPolicy,
+      const input={searchSnapshot:workerSnapshot,initialState:{roster:workerSnapshot.roster},
         maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5};
       const recordProfile=()=>{
         if(!workerProfile||profileRecorded)return;
@@ -2408,12 +2455,13 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
         runs.push(workerProfile);if(runs.length>50)runs.splice(0,runs.length-50);window.__MADDOXX_PROFILE_RUNS__=runs;
       };
       try{
-        const run=startDynamicSearchWorker({input,baseRoster:Array.isArray(state.roster)?state.roster:[],discoverOptions:dynamicDiscoverCooperative,
+        const run=startDynamicSearchWorker({input,
           onProgress:result=>{
             if(requestId!==state.strategySearchRequestId)return;
+            if(workerProfile&&result.profile)Object.assign(workerProfile,result.profile);
             const candidate=result.strategies?.[0],candidateKey=candidate?.steps?.length?JSON.stringify(candidate):null,nowAt=performance.now();
             if(candidateKey&&candidateKey!==provisionalKey&&(!provisionalKey||nowAt-lastProgressRenderAt>=1000)){
-              renderDynamicWorkerResult(workerResultHost,{...result,unknown},analysis,selectedRows,id,missing,keys,getCost,stockFor);
+              renderDynamicWorkerResult(workerResultHost,result,analysis,selectedRows,id,missing,keys,getCost,stockFor);
               provisionalKey=candidateKey;lastProgressRenderAt=nowAt;
               if(workerProfile&&workerProfile.firstResultMs===null)workerProfile.firstResultMs=nowAt-workerStartedAt;
             }
@@ -2424,14 +2472,16 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
           onComplete:result=>{
             if(requestId!==state.strategySearchRequestId)return;
             state.strategySearchWorker=null;
-            if(workerProfile)workerProfile.renderStartedAt=performance.now();
-            renderDynamicWorkerResult(workerResultHost,{...result,unknown},analysis,selectedRows,id,missing,keys,getCost,stockFor);
+            if(workerProfile){
+              Object.assign(workerProfile,result.profile||{});
+              workerProfile.transitions=result.nodes??null;workerProfile.statesExplored=result.statesExplored??null;
+              workerProfile.truncated=result.truncated===true;workerProfile.strategyCount=result.strategies?.length||0;recordProfile();
+            }
+            renderDynamicWorkerResult(workerResultHost,result,analysis,selectedRows,id,missing,keys,getCost,stockFor);
             status.textContent=result.truncated?
               "Recherche terminée avec une limite atteinte · "+fmt(result.nodes||0)+" transitions.":
               "Recherche terminée · "+fmt(result.nodes||0)+" transitions.";
             cancelButton.disabled=true;
-            if(workerProfile){workerProfile.transitions=result.nodes??null;workerProfile.statesExplored=result.statesExplored??null;
-              workerProfile.truncated=result.truncated===true;workerProfile.strategyCount=result.strategies?.length||0;recordProfile();}
           },
           onError:error=>{
             if(requestId!==state.strategySearchRequestId)return;
@@ -2447,7 +2497,7 @@ function renderEmbeddedPlanning(parent,analysis,redraw=false){
           cancelButton.disabled=true;if(workerProfile){workerProfile.cancelled=true;recordProfile();}
         };
       }catch(error){
-        status.textContent="Worker indisponible · "+String(error?.message||"échec du démarrage");
+        status.textContent="Worker indisponible · "+String(error?.message||"échec du calcul");
         cancelButton.disabled=true;if(workerProfile){workerProfile.workerError=true;recordProfile();}
       }
     };
