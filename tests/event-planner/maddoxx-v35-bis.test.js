@@ -47,6 +47,9 @@ test("character portraits and portrait-free cards share the same reserved column
   assert.match(css,/\.planner-compact-row\{display:grid;grid-template-columns:40px minmax\(0,1fr\)/);
   assert.match(css,/\.shared-upgrade-recommendation\{display:grid;grid-template-columns:40px minmax\(0,1fr\)/);
   assert.match(css,/\.planner-mini-portrait\{width:40px;height:40px;flex:0 0 40px/);
+  assert.match(css,/\.planner-compact-list\{gap:10px\}/);
+  assert.match(css,/\.planner-compact-row\{padding:11px;border:1px solid rgba\(255,255,255,\.2\);border-radius:11px;background:rgba\(255,255,255,\.055\)\}/);
+  assert.match(css,/\.personal-action\{display:grid;grid-template-columns:40px minmax\(0,1fr\);align-items:start;gap:8px 10px\}/);
   assert.match(css,/\.personal-action > \.planner-compact-copy:only-child,\.personal-action:not\(:has\(> img,> \.team-portraits\)\) > \.planner-compact-copy\{grid-column:2\}/);
 });
 
