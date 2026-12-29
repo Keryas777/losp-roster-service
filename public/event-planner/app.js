@@ -1,4 +1,4 @@
-import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows} from "./lib/objective-ledger.js";
+import {frenchCount,mergeRewardItems,upgradeRewardPreview,projectedTierRewards,projectedTierRows,investmentSequence,objectiveRewardRows,actionMembersForCharacter,directRewardsForActionMembers} from "./lib/objective-ledger.js";
 import {teamAliases} from "./lib/combat-language.js";
 import {BALANCE_RESOURCES,parseBalanceInput,normalizePersonalBalances} from "./lib/personal-balances.js";
 import {secondsRemaining,deadlineUrgent,durationLabel,remainingActionsLabel} from "./lib/deadlines.js";
@@ -2379,27 +2379,25 @@ function renderTodo(){
   const entries=[];
   for(const group of free){
     if(group.teamSubject){
-      entries.push({group,team:true,events:group.events,uses:group.uses});
+      entries.push({group,team:true,members:group.members||[],events:group.events,uses:group.uses});
     }else if(group.characters.length){
       for(const [personIndex,person] of group.characters.entries()){
-        const members=group.members.filter(m=>m.action.character?.id===person.id||
-          m.action.subject?.type==="characters"&&m.action.subject.characters?.some(c=>c.id===person.id)||
-          personIndex===0&&(m.action.kind==="mode"||m.action.subject?.type==="any"));
+        const members=actionMembersForCharacter(group.members,person.id,personIndex===0);
         if(members.length){
           const events=new Map();
           for(const m of members){
             if(!events.has(m.event.id))events.set(m.event.id,{...m.event,points:0});
             events.get(m.event.id).points+=m.event.points;
           }
-          entries.push({group,person,events:[...events.values()],uses:Math.max(...members.map(m=>m.available))});
+          entries.push({group,person,members,events:[...events.values()],uses:Math.max(...members.map(m=>m.available))});
         }
       }
-    }else entries.push({group,events:group.events,uses:group.uses});
+    }else entries.push({group,members:group.members||[],events:group.events,uses:group.uses});
   }
   const firstDeadline=events=>Math.min(...events.map(e=>Number(e.endTime)).filter(t=>t>Date.now()/1000));
   entries.sort((a,b)=>firstDeadline(a.events)-firstDeadline(b.events));
   for(const entry of entries){
-    const {group,person,events,uses,team}=entry;
+    const {group,person,events,uses,team,members:entryMembers=group.members||[]}=entry;
     const row=el("div","planner-result-row personal-action"),copy=el("div","planner-compact-copy");
     row.dataset.deadline=String(firstDeadline(events));
     row.classList.toggle("is-urgent",deadlineUrgent(firstDeadline(events)));
@@ -2426,14 +2424,7 @@ function renderTodo(){
     const units={card:"carte",wave:"vague",activity:"partie",login:"connexion",combat:"combat"};
     const noun=units[unit]||"combat",adjective=["carte","vague","partie","connexion"].includes(noun)?"restante":"restant";
     copy.append(el("span","row-detail",frenchCount(uses,noun,adjective)));
-    const completed=new Set(),rewards=[];
-    for(const member of group.members||[]){
-      const action=member.action,key=action.objectiveRewardId;
-      if(!key||completed.has(key)||!Number.isSafeInteger(action.remaining)||!Number.isSafeInteger(action.pointsPerAction)||
-        uses<Math.ceil(action.remaining/action.pointsPerAction))continue;
-      completed.add(key);rewards.push(...(action.directRewards||[]));
-    }
-    const items=mergeRewardItems(rewards);
+    const items=directRewardsForActionMembers(entryMembers,uses);
     if(items.length){
       const chips=el("div","cc-plan-rewards");
       for(const item of items)chips.append(renderCommandCenterReward(item));
