@@ -108,6 +108,7 @@ jobs:
           MADDOXX_DISCOVERY_REPEATS: "3"
           MADDOXX_DISCOVERY_EVENTS: "6"
           MADDOXX_DISCOVERY_ROSTER: "48"
+          MADDOXX_DISCOVERY_MAX_STATES: "24,48"
       - name: Print aggregate result
         run: cat artifacts/maddoxx-v11/dynamic-discover.json
       - name: Upload aggregate benchmark

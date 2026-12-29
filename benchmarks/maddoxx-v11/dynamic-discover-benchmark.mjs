@@ -34,6 +34,8 @@ const fixture=JSON.parse(await readFile(new URL("../../tests/event-planner/fixtu
 const eventCount=Number(process.env.MADDOXX_DISCOVERY_EVENTS||4);
 const rosterRows=Number(process.env.MADDOXX_DISCOVERY_ROSTER||24);
 const budgets=(process.env.MADDOXX_DISCOVERY_BUDGETS||"1200,5000").split(",").map(Number).filter(Number.isSafeInteger);
+const maxStateCaps=(process.env.MADDOXX_DISCOVERY_MAX_STATES||"24").split(",")
+  .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0);
 const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
 const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows});
 const searchEvents=scenario.selectedRows.map(source=>({
@@ -46,8 +48,9 @@ const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Ma
 const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
 const results=[];
 const baselineSignatures=new Map();
-for(const cacheAnalysis of [false,true]){
- for(const budget of budgets){
+for(const maxStates of maxStateCaps){
+ for(const cacheAnalysis of [false,true]){
+  for(const budget of budgets){
   const samples=[];
   let expectedStrategies=null;
   for(let repetition=0;repetition<repeats;repetition++){
@@ -61,7 +64,7 @@ for(const cacheAnalysis of [false,true]){
       events:searchEvents,targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
-      maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
+      maxStates,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
       discoverOptions:state=>discoverDynamicStrategyOptions(state,runtimeSnapshot,profile,()=>true,cacheAnalysis)
     });
     const elapsed=performance.now()-started;
@@ -69,7 +72,7 @@ for(const cacheAnalysis of [false,true]){
       steps:row.steps,events:row.events,costs:row.costs,selected:row.selected
     }));
     const signature=JSON.stringify(strategies);
-    const exactKey=budget+":"+repetition;
+    const exactKey=maxStates+":"+budget+":"+repetition;
     if(expectedStrategies===null)expectedStrategies=signature;
     else if(signature!==expectedStrategies)throw new Error("non-deterministic strategy output across matched repeats");
     if(cacheAnalysis){
@@ -80,7 +83,10 @@ for(const cacheAnalysis of [false,true]){
     samples.push({
       elapsedMs:elapsed,nodes:result.nodes||0,statesExplored:result.statesExplored||0,
       bestDepth:Math.max(0,...(result.strategies||[]).map(row=>row.steps?.length||0)),
+      bestTiersReached:result.strategies?.[0]?.tiersReached||0,
+      bestTargetsReached:result.strategies?.[0]?.targetsReached||0,
       strategyCount:result.strategies?.length||0,truncated:result.truncated===true,
+      searchComplete:result.searchComplete===true,
       dynamicDiscoverCalls:profile.dynamicDiscoverCalls,eventsReanalyzed:profile.eventsReanalyzed,
       optionsReturned:profile.optionsReturned,dynamicEventAnalysisMs:profile.dynamicEventAnalysisMs,
       maxDynamicEventAnalysisMs:profile.maxDynamicEventAnalysisMs,modelBuildMs:profile.modelBuildMs,
@@ -91,10 +97,12 @@ for(const cacheAnalysis of [false,true]){
     });
   }
   results.push({
-    cacheAnalysis:cacheAnalysis?"on":"off",budget,repeats,
+    cacheAnalysis:cacheAnalysis?"on":"off",maxStates,budget,repeats,
     medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
     medianNodes:median(samples.map(row=>row.nodes)),medianStatesExplored:median(samples.map(row=>row.statesExplored)),
-    medianBestDepth:median(samples.map(row=>row.bestDepth)),medianStrategyCount:median(samples.map(row=>row.strategyCount)),
+    medianBestDepth:median(samples.map(row=>row.bestDepth)),medianBestTiersReached:median(samples.map(row=>row.bestTiersReached)),
+    medianBestTargetsReached:median(samples.map(row=>row.bestTargetsReached)),searchComplete:samples.every(row=>row.searchComplete),
+    medianStrategyCount:median(samples.map(row=>row.strategyCount)),
     truncated:samples.some(row=>row.truncated),medianDiscoverCalls:median(samples.map(row=>row.dynamicDiscoverCalls)),
     medianEventsReanalyzed:median(samples.map(row=>row.eventsReanalyzed)),
     medianOptionsReturned:median(samples.map(row=>row.optionsReturned)),
@@ -110,11 +118,12 @@ for(const cacheAnalysis of [false,true]){
     medianArrayBuffersAfterGc:median(samples.map(row=>row.arrayBuffersAfterGc)),
     medianRssAfterGc:median(samples.map(row=>row.rssAfterGc))
   });
+  }
  }
 }
 console.log(JSON.stringify({
-  schema:"maddoxx-dynamic-discover-benchmark-v2",runtime:process.version,
+  schema:"maddoxx-dynamic-discover-benchmark-v3",runtime:process.version,
   input:{fixture:"tests/event-planner/fixtures/objectives.json",sourceObjectiveCount:scenario.sourceObjectiveCount,
-    eventCount:scenario.count,rosterRows:scenario.size,personalData:false,serviceCalls:0},
+    eventCount:scenario.count,rosterRows:scenario.size,maxStates:maxStateCaps,personalData:false,serviceCalls:0},
   results
 },null,2));
