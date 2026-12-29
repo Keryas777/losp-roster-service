@@ -1,10 +1,10 @@
 const PROFILE_FIELDS=Object.freeze([
-  "schema","eventCount","rosterRows","workerMode","inputPreparationMs",
+  "schema","eventCount","rosterRows","fixtureObjectives","workerMode","inputPreparationMs",
   "dynamicDiscoverCalls","dynamicEventAnalysisMs","maxDynamicEventAnalysisMs",
   "modelBuildMs","maxModelBuildMs","dynamicDiscoverMs","maxDynamicDiscoverMs",
   "eventsReanalyzed","optionsReturned","optimizerMs","renderMs","totalMs",
   "firstResultMs","maxFrameGapMs","frameGapsOver100ms","transitions","statesExplored",
-  "truncated","cancelled","workerError","recordedAt"
+  "truncated","cancelled","workerError","bestDepth","strategyCount","recordedAt"
 ]);
 export function summarizeStrategyProfile(profile){
   const source=profile&&typeof profile==="object"?profile:{},snapshot={};
