@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
+import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMembers } from "../../public/event-planner/lib/objective-ledger.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
   character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
@@ -46,4 +46,12 @@ test("character portraits and portrait-free cards share the same reserved column
   assert.match(css,/\.cc-plan-action-head\{display:grid;grid-template-columns:34px minmax\(0,1fr\) auto/);
   assert.match(css,/\.planner-compact-row\{display:grid;grid-template-columns:34px minmax\(0,1fr\)/);
   assert.match(css,/\.personal-action > \.planner-compact-copy:only-child,\.personal-action:not\(:has\(> img,> \.team-portraits\)\) > \.planner-compact-copy\{grid-column:2\}/);
+});
+
+test("remaining action counts use the action's unit and French agreement",()=>{
+  assert.equal(actionCountLabel(1,"wave"),"1 vague restante");
+  assert.equal(actionCountLabel(2,"card"),"2 cartes restantes");
+  assert.equal(actionCountLabel(1,"activity"),"1 partie restante");
+  assert.equal(actionCountLabel(2,"combat"),"2 combats restants");
+  assert.equal(actionCountLabel(1,"unmapped"),"1 action restante");
 });
