@@ -1,0 +1,75 @@
+import {readFile} from "node:fs/promises";
+import {performance} from "node:perf_hooks";
+import {optimizeDynamicStrategicPlanAsync} from "../../public/event-planner/lib/strategy-optimizer.js";
+import {createEnginePreviewScenario} from "../../public/event-planner/lib/strategy-lab.js";
+
+const fixture=JSON.parse(await readFile(new URL("../../tests/event-planner/fixtures/objectives.json",import.meta.url),"utf8"));
+const eventCount=Number(process.env.MADDOXX_DISCOVERY_EVENTS||4);
+const rosterRows=Number(process.env.MADDOXX_DISCOVERY_ROSTER||24);
+const budgets=(process.env.MADDOXX_DISCOVERY_BUDGETS||"1200,5000").split(",").map(Number).filter(Number.isSafeInteger);
+const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
+const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows});
+const median=values=>{const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)]||0;};
+const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
+const results=[];
+for(const budget of budgets){
+  const samples=[];
+  let expectedStrategies=null;
+  for(let repetition=0;repetition<repeats;repetition++){
+    global.gc?.();
+    const profile={dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
+      modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
+      eventsReanalyzed:0,optionsReturned:0};
+    const started=performance.now();
+    const result=await optimizeDynamicStrategicPlanAsync({
+      events:scenario.initialModel.events.map(event=>({...event,freePoints:0})),targets:scenario.targets,
+      stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
+      initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
+      maxStates:24,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
+      discoverOptions:scenario.createDynamicDiscover({profile,yieldBetweenEvents:true})
+    });
+    const elapsed=performance.now()-started;
+    const strategies=(result.strategies||[]).map(row=>JSON.stringify({
+      steps:row.steps,events:row.events,costs:row.costs,selected:row.selected
+    }));
+    const signature=JSON.stringify(strategies);
+    if(expectedStrategies===null)expectedStrategies=signature;
+    else if(signature!==expectedStrategies)throw new Error("non-deterministic strategy output across matched repeats");
+    global.gc?.();
+    const memory=process.memoryUsage();
+    samples.push({
+      elapsedMs:elapsed,nodes:result.nodes||0,statesExplored:result.statesExplored||0,
+      bestDepth:Math.max(0,...(result.strategies||[]).map(row=>row.steps?.length||0)),
+      strategyCount:result.strategies?.length||0,truncated:result.truncated===true,
+      dynamicDiscoverCalls:profile.dynamicDiscoverCalls,eventsReanalyzed:profile.eventsReanalyzed,
+      optionsReturned:profile.optionsReturned,dynamicEventAnalysisMs:profile.dynamicEventAnalysisMs,
+      maxDynamicEventAnalysisMs:profile.maxDynamicEventAnalysisMs,modelBuildMs:profile.modelBuildMs,
+      maxModelBuildMs:profile.maxModelBuildMs,dynamicDiscoverMs:profile.dynamicDiscoverMs,
+      maxDynamicDiscoverMs:profile.maxDynamicDiscoverMs,
+      heapUsedAfterGc:memory.heapUsed,arrayBuffersAfterGc:memory.arrayBuffers,rssAfterGc:memory.rss
+    });
+  }
+  results.push({
+    budget,repeats,medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
+    medianNodes:median(samples.map(row=>row.nodes)),medianStatesExplored:median(samples.map(row=>row.statesExplored)),
+    medianBestDepth:median(samples.map(row=>row.bestDepth)),medianStrategyCount:median(samples.map(row=>row.strategyCount)),
+    truncated:samples.some(row=>row.truncated),medianDiscoverCalls:median(samples.map(row=>row.dynamicDiscoverCalls)),
+    medianEventsReanalyzed:median(samples.map(row=>row.eventsReanalyzed)),
+    medianOptionsReturned:median(samples.map(row=>row.optionsReturned)),
+    medianDynamicEventAnalysisMs:round(median(samples.map(row=>row.dynamicEventAnalysisMs))),
+    maxDynamicEventAnalysisMs:round(Math.max(...samples.map(row=>row.maxDynamicEventAnalysisMs))),
+    medianModelBuildMs:round(median(samples.map(row=>row.modelBuildMs))),
+    maxModelBuildMs:round(Math.max(...samples.map(row=>row.maxModelBuildMs))),
+    medianDynamicDiscoverMs:round(median(samples.map(row=>row.dynamicDiscoverMs))),
+    maxDynamicDiscoverMs:round(Math.max(...samples.map(row=>row.maxDynamicDiscoverMs))),
+    medianHeapUsedAfterGc:median(samples.map(row=>row.heapUsedAfterGc)),
+    medianArrayBuffersAfterGc:median(samples.map(row=>row.arrayBuffersAfterGc)),
+    medianRssAfterGc:median(samples.map(row=>row.rssAfterGc))
+  });
+}
+console.log(JSON.stringify({
+  schema:"maddoxx-dynamic-discover-benchmark-v1",runtime:process.version,
+  input:{fixture:"tests/event-planner/fixtures/objectives.json",sourceObjectiveCount:scenario.sourceObjectiveCount,
+    eventCount:scenario.count,rosterRows:scenario.size,personalData:false,serviceCalls:0},
+  results
+},null,2));
