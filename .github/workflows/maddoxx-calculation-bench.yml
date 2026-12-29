@@ -104,8 +104,8 @@ jobs:
           mkdir -p artifacts/maddoxx-v11
           node --expose-gc benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs > artifacts/maddoxx-v11/dynamic-discover.json
         env:
-          MADDOXX_DISCOVERY_BUDGETS: "1200,5000"
-          MADDOXX_DISCOVERY_REPEATS: "1"
+          MADDOXX_DISCOVERY_BUDGETS: "1200,5000,10000"
+          MADDOXX_DISCOVERY_REPEATS: "3"
           MADDOXX_DISCOVERY_EVENTS: "4"
           MADDOXX_DISCOVERY_ROSTER: "24"
       - name: Print aggregate result
