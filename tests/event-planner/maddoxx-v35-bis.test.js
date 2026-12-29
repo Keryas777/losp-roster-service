@@ -96,6 +96,11 @@ test("portrait-free planner cards retain the same text column and portrait image
   assert.match(css,/\.shared-upgrade-recommendation \.action-row__copy\{grid-column:2\}/);
   assert.match(css,/\.objective-group-summary:not\(:has\(>\.objective-group-portrait\)\)::before/);
   assert.match(css,/\.objective-group-portrait\{[^}]*object-fit:contain/);
+  assert.match(css,/\.action-row\{display:grid;grid-template-columns:42px minmax\(0,1fr\)/);
+  assert.match(css,/\.action-row__portrait-slot\{[^}]*overflow:visible/);
+  assert.match(css,/\.action-row__portrait-slot>\.character-portrait\{[^}]*object-fit:contain/);
+  assert.match(css,/\.planner-detail-content \.action-row__portrait-slot,#plan-view \.action-row__portrait-slot\{width:42px;height:42px;flex-basis:42px\}/);
+  assert.doesNotMatch(css,/\.command-center-missions \.action-row\{flex-direction:column/);
 });
 
 
