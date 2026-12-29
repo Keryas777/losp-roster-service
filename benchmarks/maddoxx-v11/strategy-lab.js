@@ -65,7 +65,7 @@ export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCo
     const next=analyzeMilestoneEvent({eventEn:source.eventEn,eventFr:source.eventFr,roster:simulated.roster,
       rosterKnown:Array.isArray(simulated.roster),characters,traitCatalog:[],teamAliases:[],now,stock:dynamicStockFor});
     return next.supported?{...next,event:{...next.event,
-      points:(Number.isSafeInteger(next.event.points)?next.event.points:0)+(simulated.points?.[source.id]||0),name:source.name}}:null;
+      points:(Number.isSafeInteger(next.event.points)?next.event.points:0)+(simulated.points?.[source.id]||0),progressState:"available",name:source.name}}:null;
   };
   const buildModel=(analyses,simulated,dynamicStockFor,discoverOnly)=>{
     return buildStrategicOptimization({analyses,targets,now,
