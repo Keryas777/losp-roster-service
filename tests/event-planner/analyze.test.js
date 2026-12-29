@@ -225,7 +225,7 @@ test("the twelve observed French ISO P4 level 3 objectives resolve through full 
 test("an ISO-8 upgrade lever unlocks the character's P4 level 3 action in the simulated roster",()=>{
   const sample=event({points:0,completedTier:0,claimableTiers:[]},0);
   sample.milestone.scoring.methods=[{description:"Upgrade any character to T4 Level 3 Iso-8",points:50}];
-  sample.milestone.scoring.cappedScorings=[{id:"iso-fight",cap:1,soFar:0,
+  sample.milestone.scoring.cappedScorings=[{id:"iso-fight",cap:10,soFar:0,
     methods:[{description:"Jouer avec Captain America à l’ISO-8 P4 niveau 3",points:10}]}];
   const current=[{...roster[0],iso8:{active:"raider",raider:17}}];
   const result=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,roster:current,characters,now:1_900_000_000});
