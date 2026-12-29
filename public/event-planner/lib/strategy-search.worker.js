@@ -32,7 +32,7 @@ async function runSearch(runId,input){
     const profile={schema:"maddoxx-strategy-profile-v1",workerMode:true,eventCount:(snapshot.sources||[]).length,
       rosterRows:Array.isArray(snapshot.roster)?snapshot.roster.length:0,dynamicDiscoverCalls:0,
       dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,modelBuildMs:0,maxModelBuildMs:0,
-      dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,eventsReanalyzed:0,optionsReturned:0,
+      dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,eventsReanalyzed:0,analysisCacheHits:0,analysisCacheMisses:0,optionsReturned:0,
       optimizerMs:0,firstResultMs:null,maxFrameGapMs:0,frameGapsOver100ms:0};
     try{
       const model=buildDynamicSearchModel(snapshot,profile);
