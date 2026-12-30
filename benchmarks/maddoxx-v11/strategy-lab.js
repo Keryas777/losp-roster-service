@@ -5,9 +5,11 @@ const clock=()=>globalThis.performance?.now?.()??Date.now();
 const eventName=(index)=>"Événement synthétique "+(index+1);
 const tierGoals=[25,50,100,150,225,300];
 
-export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCount=24,now=Math.floor(Date.now()/1000)}={}){
-  const count=Math.max(1,Math.min(6,Number(eventCount)||4));
-  const size=Math.max(1,Math.min(48,Number(rosterCount)||24));
+export function createEnginePreviewScenario({objectives=[],eventCount=4,rosterCount=24,maxEventCount=6,maxRosterCount=48,now=Math.floor(Date.now()/1000)}={}){
+  const eventLimit=Math.max(1,Math.min(8,Number(maxEventCount)||6));
+  const rosterLimit=Math.max(1,Math.min(72,Number(maxRosterCount)||48));
+  const count=Math.max(1,Math.min(eventLimit,Number(eventCount)||4));
+  const size=Math.max(1,Math.min(rosterLimit,Number(rosterCount)||24));
   const sourceRows=Array.isArray(objectives)?objectives.filter(row=>row&&typeof row.en==="string"&&typeof row.fr==="string"):[];
   const capped=sourceRows.filter(row=>row.capped===true);
   const uncapped=sourceRows.filter(row=>row.capped===false&&row.expected?.kind!=="upgrade");
