@@ -1351,6 +1351,7 @@ function planningCompactSummary(parent,analysis,{phase=false}={}){
 function compactRewards(parent,analysis){
   const tiers=(analysis.tiers||[]).filter(tier=>tier.rewards?.length||tier.rewardDataKnown===false);
   if(!tiers.length)return;
+  queueRewardReferences(tiers.flatMap(tier=>tier.rewards||[]));
   compactDetails(parent,"Récompenses et paliers",details=>{
     const renderTier=(parent,tier)=>{
       const score=analysis.event.points,claimable=analysis.event.claimableTiers;

@@ -671,17 +671,16 @@ try{
       await capture("avant-analyse");
       await browser.close();await new Promise(r=>server.close(r));process.exit(0);
     }
-    const sourceSection=page.locator("#selected-event details.planner-more")
-      .filter({has:page.locator(":scope > summary").filter({hasText:"Paliers et sources de points"})}).first();
-    await sourceSection.locator(":scope > summary").click();
-    const rewardDetails=sourceSection.locator("details.event-source-details").first();
-    await rewardDetails.locator(":scope > summary").click();
-    const rewardBracket=rewardDetails.locator("details.event-bracket-details").first();
-    await rewardBracket.locator(":scope > summary").click();
-    const resolvedReward=rewardDetails.locator(".event-data-reward").filter({hasText:"Récompense de test"}).first();
+    assert.equal(await page.getByText("Paliers et sources de points",{exact:true}).count(),0,
+      "raw milestone scoring section is removed from the player view");
+    const rewardSection=page.locator("#selected-event details").filter({
+      has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})
+    }).first();
+    await rewardSection.locator(":scope > summary").click();
+    const resolvedReward=rewardSection.locator(".planner-reward-chip").filter({hasText:"Récompense de test"}).first();
     await resolvedReward.waitFor();
-    assert.equal(await resolvedReward.locator("img.reward-icon").count(),1,
-      "event detail rewards load their official reference label and icon");
+    assert.equal(await resolvedReward.locator("img.planner-mini-portrait").count(),1,
+      "consolidated milestone rewards load their official reference label and icon");
     const today=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
     await today.locator(":scope > summary").click();
     await today.getByText("Combattre dans l’arène dimensionnelle",{exact:true}).waitFor();
