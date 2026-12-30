@@ -88,7 +88,7 @@ async function api(params,{timeoutMs=0}={}){
   try{
     const response=await fetch(API+"?"+query.toString(),{method:"GET",credentials:"same-origin",cache:"no-store",
       headers:{Accept:"application/json"},...(controller?{signal:controller.signal}:{})});
-    let body;try{body=await response.json();}catch{body={error:"invalid-response"};}
+    let body;try{body=await response.json();}catch(error){if(controller?.signal.aborted)throw error;body={error:"invalid-response"};}
     if(!response.ok){const error=new Error(body.error||"request-failed");error.status=response.status;error.body=body;throw error;}
     return body;
   }catch(error){
@@ -2349,7 +2349,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     const job=ensureUpgradeCosts(discovery,(done,total)=>{
       if(state.storageNamespace!==namespace)return;
       state.strategyDiscoveryProgress={done,total};
-      if(profile){profile.costRequestsCompleted=done;profile.costRequestsTotal=total;}
+      if(activeProfile){activeProfile.costRequestsCompleted=done;activeProfile.costRequestsTotal=total;}
       if(costCount)costCount.textContent=total?` · ${fmt(done)}/${fmt(total)}`:"";
     });
     state.strategyDiscoveryJob=job;
@@ -2481,7 +2481,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     const cancelButton=el("button","button button-secondary","Annuler la recherche");cancelButton.type="button";
     host.append(budgetLabel,status,cancelButton,workerResultHost);
     if(profilePanel)host.append(profilePanel.element);
-    const buildWorkerSnapshot=()=>{
+    const buildWorkerSnapshot=async()=>{
       const sources=selectedRows.map(source=>{
         const eventId=String(source.analysis.event.id);
         if(source.command){
@@ -2514,27 +2514,48 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
       const costs={};
       const stockIds=new Set(["SC","HC"]);
       const resourceKeys=new Set(Object.keys(RESOURCES));
-      for(const item of state.resourceCatalog||[])if(typeof item?.id==="string"){
-        resourceKeys.add(item.id);stockIds.add(item.id);
+      let scanned=0;
+      for(const item of state.resourceCatalog||[]){
+        if(typeof item?.id==="string"){resourceKeys.add(item.id);stockIds.add(item.id);}
+        if(++scanned%250===0)await plannerYield();
       }
       for(const resource of Object.values(RESOURCES))if(typeof resource?.itemId==="string")stockIds.add(resource.itemId);
       for(const [itemId] of state.manualStock)stockIds.add(itemId);
-      for(const itemId of Object.keys(state.inventory||{}))stockIds.add(itemId);
-      for(const itemId of Object.keys(state.balances||{}))stockIds.add(itemId);
-      for(const snapshot of Object.values(state.inventoryTypes||{}))
-        for(const row of snapshot?.rows||[])if(typeof inventoryItemId(row)==="string")stockIds.add(inventoryItemId(row));
-      for(const target of costTargets){
-        const key=upgradeCostKey(target),cost=resolvedUpgradeCost(target);
+      for(const itemId of Object.keys(state.inventory||{})){
+        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();
+      }
+      for(const itemId of Object.keys(state.balances||{})){
+        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();
+      }
+      for(const snapshot of Object.values(state.inventoryTypes||{}))for(const row of snapshot?.rows||[]){
+        const itemId=inventoryItemId(row);if(typeof itemId==="string")stockIds.add(itemId);
+        if(++scanned%250===0)await plannerYield();
+      }
+      for(let index=0;index<costTargets.length;index++){
+        const target=costTargets[index],key=upgradeCostKey(target),cost=resolvedUpgradeCost(target);
         costs[key]=cost;
         for(const item of cost?.costs||[])if(typeof item?.itemId==="string")stockIds.add(item.itemId);
+        if(index%40===39)await plannerYield();
       }
-      const stock={};
-      for(const itemId of stockIds)stock[itemId]=stockFor(itemId);
-      const resourceByKey={};
-      for(const key of resourceKeys)resourceByKey[key]=resourceFor(key);
-      const strategicProfiles=state.strategicProfiles instanceof Map
-        ?[...state.strategicProfiles].map(([key,value])=>[typeof key==="string"?key:String(key?.id||""),value]).filter(row=>row[0])
-        :[];
+      const stock={};scanned=0;
+      for(const itemId of stockIds){
+        stock[itemId]=stockFor(itemId);
+        if(++scanned%250===0)await plannerYield();
+      }
+      const resourceByKey={};scanned=0;
+      for(const key of resourceKeys){
+        resourceByKey[key]=resourceFor(key);
+        if(++scanned%250===0)await plannerYield();
+      }
+      const strategicProfiles=[];
+      if(state.strategicProfiles instanceof Map){
+        scanned=0;
+        for(const [key,value] of state.strategicProfiles){
+          const id=typeof key==="string"?key:String(key?.id||"");
+          if(id)strategicProfiles.push([id,value]);
+          if(++scanned%250===0)await plannerYield();
+        }
+      }
       return {analyses,targets,now,priorityEventId:id,budgets:state.strategyBudgets,
         resourceMeta:strategyResourceMetadata(),resourceByKey,stock,costs,
         strategicProfiles,strategicPolicy:state.strategicPolicy,
@@ -2543,7 +2564,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
         resourceCatalog:state.resourceCatalog,occurrences:state.eventsEn,sources};
     };
     await plannerYield();if(renderToken!==plannerRenderSequence)return;
-    const snapshotStartedAt=performance.now(),workerSnapshot=buildWorkerSnapshot();
+    const snapshotStartedAt=performance.now(),workerSnapshot=await buildWorkerSnapshot();
     if(profile)profile.snapshotBuildMs=performance.now()-snapshotStartedAt;
     const startWorkerSearch=()=>{
       if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
