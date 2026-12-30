@@ -25,7 +25,8 @@ const DETAIL_BUDGET_KEY="losp-event-planner-detail-budget-v2";
 const ROSTER_SESSION_PREFIX="losp-event-planner-roster-session-v1:";
 const ROSTER_SESSION_ACTIVE_KEY=ROSTER_SESSION_PREFIX+"active-namespace";
 const ROSTER_FALLBACK_MAX_AGE_MS=15*60*1000;
-const UPGRADE_COST_RETRY_MS=Infinity;
+const UPGRADE_COST_RETRY_MS=60*1000;
+const UPGRADE_COST_TIMEOUT_MS=12000;
 const DETAIL_BUDGET_MAX=12;
 const DETAIL_CONCURRENCY=3;
 const SESSION_NAMESPACE_RX=/^[a-f0-9]{64}$/;
@@ -81,12 +82,19 @@ function errorText(error){
   if(error?.body?.error==="provider-error")return "Les données ne sont pas disponibles pour le moment.";
   return "Donnée indisponible pour le moment.";
 }
-async function api(params){
-  const query=new URLSearchParams(params);
-  const response=await fetch(API+"?"+query.toString(),{method:"GET",credentials:"same-origin",cache:"no-store",headers:{Accept:"application/json"}});
-  let body;try{body=await response.json();}catch{body={error:"invalid-response"};}
-  if(!response.ok){const error=new Error(body.error||"request-failed");error.status=response.status;error.body=body;throw error;}
-  return body;
+async function api(params,{timeoutMs=0}={}){
+  const query=new URLSearchParams(params),controller=timeoutMs>0?new AbortController():null;
+  let timer=0;if(controller)timer=setTimeout(()=>controller.abort(),timeoutMs);
+  try{
+    const response=await fetch(API+"?"+query.toString(),{method:"GET",credentials:"same-origin",cache:"no-store",
+      headers:{Accept:"application/json"},...(controller?{signal:controller.signal}:{})});
+    let body;try{body=await response.json();}catch{body={error:"invalid-response"};}
+    if(!response.ok){const error=new Error(body.error||"request-failed");error.status=response.status;error.body=body;throw error;}
+    return body;
+  }catch(error){
+    if(controller?.signal.aborted){const timeout=new Error("request-timeout");timeout.body={error:"request-timeout"};throw timeout;}
+    throw error;
+  }finally{if(timer)clearTimeout(timer);}
 }
 function personalApi(params){
   const key=new URLSearchParams(params).toString();
@@ -205,16 +213,17 @@ async function ensureUpgradeCosts(levers,onProgress=()=>{}){
     if(failure)state.upgradeCostFailures.delete(key);
     return true;
   });
-  const pending=new Set(),fresh=[];
+  const pending=new Map(),fresh=[];
   for(const target of targets){
     const existing=state.upgradeCostRequests.get(upgradeCostKey(target));
-    if(existing)pending.add(existing);else fresh.push(target);
+    if(existing)pending.set(existing,(pending.get(existing)||0)+1);else fresh.push(target);
   }
   let offset=0,completed=0;
+  const report=()=>{if(state.storageNamespace===namespace)onProgress(completed,targets.length);};
   async function worker(){
     while(offset<fresh.length&&state.storageNamespace===namespace&&state.tab==="events"&&$("selected-event").querySelector("[data-personal-planning]")?.closest("details")?.open){
       const batch=fresh.slice(offset,offset+10);offset+=10;
-      const job=api({resource:"upgrade-costs",targets:JSON.stringify(batch)}).then(result=>{
+      const job=api({resource:"upgrade-costs",targets:JSON.stringify(batch)},{timeoutMs:UPGRADE_COST_TIMEOUT_MS}).then(result=>{
         if(state.storageNamespace!==namespace)return;
         const rows=Array.isArray(result.results)?result.results:[];
         for(const target of batch){
@@ -222,24 +231,24 @@ async function ensureUpgradeCosts(levers,onProgress=()=>{}){
             item.from===target.from&&item.to===target.to&&(target.kind!=="iso"||item.classId===target.classId)&&
             (target.kind!=="ability"||item.ability===target.ability));
           if(row){state.upgradeCosts.set(key,row);state.upgradeCostFailures.delete(key);}
-          else state.upgradeCostFailures.set(key,{reason:"target-result-missing",retryAt:UPGRADE_COST_RETRY_MS});
+          else state.upgradeCostFailures.set(key,{reason:"target-result-missing",retryAt:Date.now()+UPGRADE_COST_RETRY_MS});
         }
       }).catch(error=>{
         if(state.storageNamespace!==namespace)return;
         const reason=typeof error?.body?.error==="string"?error.body.error:"request-failed";
         for(const target of batch)state.upgradeCostFailures.set(upgradeCostKey(target),{reason,
-          retryAt:UPGRADE_COST_RETRY_MS,...(Number.isInteger(error?.status)?{httpStatus:error.status}:{})});
+          retryAt:Date.now()+UPGRADE_COST_RETRY_MS,...(Number.isInteger(error?.status)?{httpStatus:error.status}:{})});
       }).finally(()=>{
         for(const target of batch){const key=upgradeCostKey(target);if(state.upgradeCostRequests.get(key)===job)state.upgradeCostRequests.delete(key);}
-        completed+=batch.length;
-        if(state.storageNamespace===namespace)onProgress(completed,targets.length);
+        completed+=batch.length;report();
       });
       for(const target of batch)state.upgradeCostRequests.set(upgradeCostKey(target),job);
       await job;
     }
   }
-  // Limit concurrent archive reads on mobile and on the Worker.
-  await Promise.all([...pending,...Array.from({length:Math.min(3,Math.ceil(fresh.length/10))},()=>worker())]);
+  const pendingWaiters=[...pending].map(async([job,count])=>{await job;completed+=count;report();});
+  const workers=Array.from({length:Math.min(3,Math.ceil(fresh.length/10))},()=>worker());
+  await Promise.all([...pendingWaiters,...workers]);
 }
 
 function upgradeMaterialName(itemId,kind="gearTier"){
