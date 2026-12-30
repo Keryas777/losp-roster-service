@@ -60,7 +60,7 @@ function jsRank(fixture){
   return output;
 }
 const bytes=await readFile(wasmPath),initStarted=performance.now();
-const {instance}=await WebAssembly.instantiate(bytes),initializationMs=performance.now()-initStarted;
+const {instance}=await WebAssembly.instantiate(bytes),wasmInitializationMs=performance.now()-initStarted;
 const {memory,maddoxx_rank_batch:rank}=instance.exports;
 if(!(memory instanceof WebAssembly.Memory)||typeof rank!=="function")throw new Error("unexpected WASM exports");
 function wasmRank(fixture,includeCopy=true){
