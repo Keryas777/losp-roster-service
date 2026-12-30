@@ -1322,7 +1322,7 @@ function planningCompactSummary(parent,analysis,{phase=false}={}){
   parent.append(block);
 }
 function compactRewards(parent,analysis){
-  const tiers=(analysis.tiers||[]).filter(tier=>tier.rewards?.length);
+  const tiers=(analysis.tiers||[]).filter(tier=>tier.rewards?.length||tier.rewardDataKnown===false);
   if(!tiers.length)return;
   compactDetails(parent,"Récompenses et paliers",details=>{
     const renderTier=(parent,tier)=>{
@@ -1330,11 +1330,13 @@ function compactRewards(parent,analysis){
       const status=Array.isArray(claimable)&&claimable.includes(tier.tier)?"À réclamer":
         Number.isSafeInteger(score)&&score>=tier.goal?"Atteint":"À venir";
       const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${pointCount(tier.goal)} · ${status}`));
-      for(const reward of tier.rewards){
-        const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
-        chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
-          (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":"")));row.append(chip);
-      }
+      if(tier.rewards?.length){
+        for(const reward of tier.rewards){
+          const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
+          chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
+            (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":"")));row.append(chip);
+        }
+      }else row.append(el("span","row-detail","Détails des récompenses indisponibles."));
       parent.append(row);
     };
     const past=tiers.filter(t=>Number.isSafeInteger(analysis.event.points)&&t.goal<=analysis.event.points);
