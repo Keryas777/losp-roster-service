@@ -41,3 +41,9 @@ test("preview limits are clamped to mobile-friendly fixture sizes",()=>{
   assert.equal(scenario.count,6);
   assert.equal(scenario.size,48);
 });
+test("benchmark-only limits admit a larger cascade fixture",()=>{
+  const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount:8,rosterCount:72,
+    maxEventCount:8,maxRosterCount:72,now});
+  assert.equal(scenario.count,8);
+  assert.equal(scenario.size,72);
+});
