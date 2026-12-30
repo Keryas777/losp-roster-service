@@ -455,7 +455,7 @@ try{
     try{return await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   const reloadPage=async()=>{
-    await page.waitForLoadState("networkidle");navigating=true;
+    await page.waitForLoadState("domcontentloaded");navigating=true;
     try{return await page.reload({waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   page.on("pageerror",error=>{
