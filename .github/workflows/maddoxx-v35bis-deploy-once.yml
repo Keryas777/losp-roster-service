@@ -1,0 +1,17 @@
+name: One-time deploy validated Maddoxx V3.5 bis
+on:
+  push:
+    branches:
+      - work/maddoxx-v35-data-ux
+    paths:
+      - ".github/workflows/maddoxx-v35bis-deploy-once.yml"
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.event.deleted == false && github.event.head_commit.message == 'ops: deploy validated Maddoxx V3.5 bis'
+    uses: ./.github/workflows/deploy-worker-controlled.yml
+    with:
+      commit_sha: ${{ github.event.before }}
+      expected_active_version: '07a53652-81ba-4333-8fbd-dea02ef048eb'
+    secrets: inherit
