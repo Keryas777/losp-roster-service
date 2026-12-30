@@ -36,6 +36,8 @@ const rosterRows=Number(process.env.MADDOXX_DISCOVERY_ROSTER||24);
 const budgets=(process.env.MADDOXX_DISCOVERY_BUDGETS||"1200,5000").split(",").map(Number).filter(Number.isSafeInteger);
 const maxStateCaps=(process.env.MADDOXX_DISCOVERY_MAX_STATES||"24").split(",")
   .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0);
+const cacheSignatureCaps=[...new Set((process.env.MADDOXX_DISCOVERY_CACHE_SIGNATURES||"1,2,4").split(",")
+  .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0&&value<=16))];
 const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
 const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows});
 const searchEvents=scenario.selectedRows.map(source=>({
@@ -49,7 +51,8 @@ const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
 const results=[];
 const baselineSignatures=new Map();
 for(const maxStates of maxStateCaps){
- for(const cacheAnalysis of [false,true]){
+ for(const cacheSignatureCap of [0,...cacheSignatureCaps]){
+  const cacheAnalysis=cacheSignatureCap>0;
   for(const budget of budgets){
   const samples=[];
   let expectedStrategies=null;
@@ -57,7 +60,7 @@ for(const maxStates of maxStateCaps){
     global.gc?.();
     const profile={dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
       modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
-      eventsReanalyzed:0,optionsReturned:0,analysisCacheHits:0,analysisCacheMisses:0};
+      eventsReanalyzed:0,optionsReturned:0,analysisCacheHits:0,analysisCacheMisses:0,analysisCacheEvictions:0};
     const started=performance.now();
     const runtimeSnapshot=runtimeSnapshotFor(scenario);
     const result=await optimizeDynamicStrategicPlanAsync({
@@ -65,7 +68,7 @@ for(const maxStates of maxStateCaps){
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
       maxStates,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
-      discoverOptions:state=>discoverDynamicStrategyOptions(state,runtimeSnapshot,profile,()=>true,cacheAnalysis)
+      discoverOptions:state=>discoverDynamicStrategyOptions(state,runtimeSnapshot,profile,()=>true,cacheAnalysis,cacheSignatureCap||4)
     });
     const elapsed=performance.now()-started;
     const strategies=(result.strategies||[]).map(row=>JSON.stringify({
@@ -93,11 +96,12 @@ for(const maxStates of maxStateCaps){
       maxModelBuildMs:profile.maxModelBuildMs,dynamicDiscoverMs:profile.dynamicDiscoverMs,
       maxDynamicDiscoverMs:profile.maxDynamicDiscoverMs,
       analysisCacheHits:profile.analysisCacheHits,analysisCacheMisses:profile.analysisCacheMisses,
+      analysisCacheEvictions:profile.analysisCacheEvictions,
       heapUsedAfterGc:memory.heapUsed,arrayBuffersAfterGc:memory.arrayBuffers,rssAfterGc:memory.rss
     });
   }
   results.push({
-    cacheAnalysis:cacheAnalysis?"on":"off",maxStates,budget,repeats,
+    cacheAnalysis:cacheAnalysis?"on":"off",cacheSignatureCap:cacheAnalysis?cacheSignatureCap:0,maxStates,budget,repeats,
     medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
     medianNodes:median(samples.map(row=>row.nodes)),medianStatesExplored:median(samples.map(row=>row.statesExplored)),
     medianBestDepth:median(samples.map(row=>row.bestDepth)),medianBestTiersReached:median(samples.map(row=>row.bestTiersReached)),
@@ -114,6 +118,7 @@ for(const maxStates of maxStateCaps){
     maxDynamicDiscoverMs:round(Math.max(...samples.map(row=>row.maxDynamicDiscoverMs))),
     medianAnalysisCacheHits:median(samples.map(row=>row.analysisCacheHits)),
     medianAnalysisCacheMisses:median(samples.map(row=>row.analysisCacheMisses)),
+    medianAnalysisCacheEvictions:median(samples.map(row=>row.analysisCacheEvictions)),
     medianHeapUsedAfterGc:median(samples.map(row=>row.heapUsedAfterGc)),
     medianArrayBuffersAfterGc:median(samples.map(row=>row.arrayBuffersAfterGc)),
     medianRssAfterGc:median(samples.map(row=>row.rssAfterGc))
@@ -122,8 +127,8 @@ for(const maxStates of maxStateCaps){
  }
 }
 console.log(JSON.stringify({
-  schema:"maddoxx-dynamic-discover-benchmark-v3",runtime:process.version,
+  schema:"maddoxx-dynamic-discover-benchmark-v4",runtime:process.version,
   input:{fixture:"tests/event-planner/fixtures/objectives.json",sourceObjectiveCount:scenario.sourceObjectiveCount,
-    eventCount:scenario.count,rosterRows:scenario.size,maxStates:maxStateCaps,personalData:false,serviceCalls:0},
+    eventCount:scenario.count,rosterRows:scenario.size,maxStates:maxStateCaps,cacheSignatureCaps,personalData:false,serviceCalls:0},
   results
 },null,2));
