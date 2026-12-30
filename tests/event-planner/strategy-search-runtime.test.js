@@ -68,4 +68,13 @@ test("worker discovery reuses exact event analyses with roster and receipt scope
     await discoverDynamicStrategyOptions({points:{},receipts:{SC:quantity},roster},base,profile,()=>true);
   await discoverDynamicStrategyOptions({points:{},receipts:{},roster},base,profile,()=>true);
   assert.equal(profile.analysisCacheMisses,7,"Receipt signatures are bounded to the four most recently used values");
+
+  const capProfile={dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
+    modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
+    eventsReanalyzed:0,analysisCacheHits:0,analysisCacheMisses:0,analysisCacheEvictions:0,optionsReturned:0};
+  const capSnapshot=structuredClone(base),capRoster=[];
+  for(const quantity of [1,2,1])
+    await discoverDynamicStrategyOptions({points:{},receipts:{SC:quantity},roster:capRoster},capSnapshot,capProfile,()=>true,true,1);
+  assert.equal(capProfile.analysisCacheEvictions,2,"A one-signature cache evicts the least recently used receipt signature");
+  assert.equal(capProfile.analysisCacheMisses,3,"An evicted receipt signature is safely recomputed");
 });
