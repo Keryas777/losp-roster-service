@@ -2275,7 +2275,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
   if(profilePanel){profilePanel.update(profile);host.append(profilePanel.element);}
   const id=String(analysis.event.id),score=analysis.event.points;
   const tiers=analysis.tiers.filter(t=>Number.isSafeInteger(score)&&t.goal>score);
-  if(!tiers.length){host.append(el("p","row-detail","Aucun palier restant accessible avec les données actuelles."));return;}
+  if(!tiers.length){host.append(el("p","row-detail","Aucun palier restant accessible avec les données actuelles."));loading.hidden=true;return;}
   const selectedTier=tiers.some(t=>t.tier===state.personal.targets[id])?state.personal.targets[id]:tiers[0].tier;
   const label=el("label","planner-target","Palier visé"),select=el("select","strategy-target-select");
   select.dataset.personalTarget=id;
@@ -2349,7 +2349,8 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     const job=ensureUpgradeCosts(discovery,(done,total)=>{
       if(state.storageNamespace!==namespace)return;
       state.strategyDiscoveryProgress={done,total};
-      if(costCount)costCount.textContent=total?\` · \${fmt(done)}/\${fmt(total)}\`:"";
+      if(profile){profile.costRequestsCompleted=done;profile.costRequestsTotal=total;}
+      if(costCount)costCount.textContent=total?` · ${fmt(done)}/${fmt(total)}`:"";
     });
     state.strategyDiscoveryJob=job;
     job.finally(()=>{
@@ -2361,7 +2362,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
   if(state.strategyDiscoveryJob){
     if(!costStatus){
       const progress=state.strategyDiscoveryProgress||{done:0,total:missing.length};
-      createCostStatus();costCount.textContent=progress.total?\` · \${fmt(progress.done)}/\${fmt(progress.total)}\`:"";
+      createCostStatus();costCount.textContent=progress.total?` · ${fmt(progress.done)}/${fmt(progress.total)}`:"";
     }
     if(!costStatus.isConnected)host.append(costStatus);
   }else{
@@ -2370,7 +2371,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
       const failures=discovery.map(lever=>upgradeCostTarget(lever)).filter(Boolean)
         .filter(target=>state.upgradeCostFailures.get(upgradeCostKey(target))?.retryAt>Date.now());
       const label=costStates.some(status=>status==="known")?"Coûts partiellement disponibles":"Coûts indisponibles";
-      host.append(el("p","row-detail",label+(failures.length?\` · \${failures.length} vérification(s) à relancer\`:"")));
+      host.append(el("p","row-detail",label+(failures.length?` · ${failures.length} vérification(s) à relancer`:"")));
       if(failures.length){
         const retry=el("button","button button-secondary","Réessayer les coûts");retry.type="button";
         retry.addEventListener("click",()=>{for(const target of failures)state.upgradeCostFailures.delete(upgradeCostKey(target));
