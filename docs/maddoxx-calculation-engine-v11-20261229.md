@@ -423,3 +423,14 @@ The benchmark now sweeps one, two, and four receipt signatures through the real 
 Cap 1 produced the same exact strategies, node counts, explored states, and depths as caps 2 and 4. All three capped modes reported zero evictions, so this fixture does not exercise receipt-signature churn. Cache-on retained about 0.9–1.3 MiB more heap after GC than cache-off; reducing the cap did not measurably lower memory. Cache width is therefore left at four by default until a churn-heavy fixture demonstrates a memory benefit. The cache remains a compute optimization, not a memory optimization or a proven depth increase.
 
 The run also confirms this scenario plateaus at 11,202 transitions even when the budget rises from 15,000 to 20,000. It remains incomplete (searchComplete=false) and reaches no target. A larger cascade is the next search-depth probe. All inputs are synthetic; no personal roster or service calls were used.
+
+
+## Larger cascade and equal-time capacity — 30 December 2026
+
+The synthetic generator now admits an 8-event / 72-character input while preserving its prior 6 / 48 defaults for ordinary preview fixtures. The real event-analysis and strategic-model callback ran with two repeats, node budgets 5,000–20,000, frontier caps 24 and 48, and cache-off / cache cap 1 / cache cap 4. Exact strategy output remained equal at every matched budget and frontier cap.
+
+With a 24-state cap, cache cap 1 at 15,000 nodes took 834 ms, explored 15,000 transitions and 161 distinct states, reached depth 13 and two tiers. Cache-off at 10,000 nodes took 991 ms, explored 112 states, reached depth 4 and one tier. That is 50% more transitions, 44% more states, and 3.25× the best sequence depth in about 16% less elapsed time. The 48-state cap produced the same search results.
+
+At 20,000 nodes, both cache modes stopped at 16,393 transitions and depth 28, reached three tiers but no target, and remained incomplete. This points to a depth or frontier/search-shape limit rather than a need for a larger node budget. Cache cap 1 and cap 4 both had zero evictions and similar results; this scenario still does not stress receipt-signature churn.
+
+After GC, cache-on used roughly 1.2–1.9 MiB more heap than cache-off across the 10k–20k runs. The speed gain enables deeper search under an equal wall-clock budget, while the heap increase remains a mobile risk. The cache is still not in the private V417 build pending iPhone measurement. Next probe: hold the transition budget fixed and extend maxDepth from 32 to 48. All inputs are synthetic and no personal data or service calls were used.
