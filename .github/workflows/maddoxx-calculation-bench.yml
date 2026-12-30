@@ -109,7 +109,7 @@ jobs:
           MADDOXX_DISCOVERY_EVENTS: "8"
           MADDOXX_DISCOVERY_ROSTER: "72"
           MADDOXX_DISCOVERY_MAX_STATES: "24"
-          MADDOXX_DISCOVERY_CACHE_SIGNATURES: "1"
+          MADDOXX_DISCOVERY_CACHE_SIGNATURES: "1,2,4,8"
           MADDOXX_DISCOVERY_DEPTHS: "32,48"
       - name: Print aggregate result
         run: cat artifacts/maddoxx-v11/dynamic-discover.json
