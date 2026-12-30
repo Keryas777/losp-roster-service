@@ -745,9 +745,10 @@ try{
     const planning=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
     await planning.locator(":scope > summary").click();
     await planning.locator("[data-planner-loading] .loading-spinner").waitFor({state:"visible"});
-    await planning.locator(".strategy-worker-budget").waitFor();
+    assert.equal(await planning.locator(".strategy-worker-budget").count(),0,
+      "search internals are not exposed in the player interface");
     await planning.locator("[data-personal-target]").waitFor();
-    await planning.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
+    await planning.getByText("Chargement des coûts d’amélioration…",{exact:true}).waitFor({state:"hidden",timeout:60000});
     const target=planning.locator("[data-personal-target]");
     await target.selectOption("2");
     const possible=planning.locator("details").filter({has:page.locator(":scope > summary").filter({hasText:"Améliorations possibles"})}).first();
