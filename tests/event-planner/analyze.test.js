@@ -197,3 +197,60 @@ test("a known star upgrade creates a costable lever only when it unlocks the nam
   assert.deepEqual(starLever.unlockedActions.map(item=>item.index),[0],
     "a star upgrade does not claim the second fight while its gear prerequisite is unmet");
 });
+
+test("the twelve observed French ISO P4 level 3 objectives resolve through full event analysis",()=>{
+  const names=["Maestro","Blue Marvel","Tornade (Puissante)","Morph","Angel","Wolverine","Jubilé",
+    "Surfer d’argent (Briseur)","Ronan l’Accusateur","Minn-Erva","Cull Obsidian","Ebony Maw"];
+  const people=names.map((name,index)=>({id:"iso-"+index,nameEn:"ISO "+index,nameFr:name,traits:[]}));
+  const current=people.map((person,index)=>({id:person.id,activeYellow:7,activeRed:0,gearTier:21,level:110,
+    iso8:{active:"raider",raider:index===1?17:18}}));
+  const isoEvent={id:"iso-event",type:"milestone",startTime:1,endTime:2_000_000_000,
+    milestone:{type:"solo",scoring:{methods:[],cappedScorings:names.map((name,index)=>({id:"iso-goal-"+index,
+      cap:1,soFar:0,methods:[{description:"Jouer avec "+name+" à l’ISO-8 P4 niveau 3",points:1}]}))},
+      brackets:[{id:"default",objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{1:{goal:12}}}}]}};
+  const result=analyzeMilestoneEvent({eventEn:isoEvent,eventFr:isoEvent,characters:people,roster:current,
+    now:1_900_000_000,timeZone:"UTC"});
+  assert.equal(result.actions.length,12);
+  assert.equal(result.unparsed.length,0);
+  assert.ok(result.actions.every(action=>action.interpretationState==="recognized"));
+  assert.equal(result.actions[0].character.id,"iso-0");
+  assert.equal(result.actions[0].requirements.iso,18);
+  assert.equal(result.actions[0].status,"doable");
+  assert.equal(result.actions[1].reason.code,"iso");
+  assert.equal(result.actions[1].reason.have,17);
+  assert.equal(result.actions[1].reason.need,18);
+});
+
+
+test("an ISO-8 upgrade lever unlocks the character's P4 level 3 action in the simulated roster",()=>{
+  const sample=event({points:0,completedTier:0,claimableTiers:[]},0);
+  sample.milestone.scoring.methods=[{description:"Upgrade any character to T4 Level 3 Iso-8",points:50}];
+  sample.milestone.scoring.cappedScorings=[{id:"iso-fight",cap:10,soFar:0,
+    methods:[{description:"Jouer avec Captain America à l’ISO-8 P4 niveau 3",points:10}]}];
+  const current=[{...roster[0],iso8:{active:"raider",raider:17}}];
+  const result=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,roster:current,characters,now:1_900_000_000});
+  assert.equal(result.actions[0].status,"blocked");
+  const iso=result.strategyLevers.find(lever=>lever.kind==="iso"&&lever.character.id==="CaptainAmerica"&&lever.to===18);
+  assert.ok(iso,"the dynamic candidate should reach the shared cumulative P4 level 3 threshold");
+  assert.deepEqual(iso.unlockedActions.map(item=>item.index),[0]);
+  assert.equal(iso.unlockedCappedPoints,10);
+});
+
+
+test("Groel and Danger Room are recognized separately from unknown live availability",()=>{
+  const methods=[
+    {id:"groel",cap:10,soFar:0,methods:[{description:"Jouer au Compte à rebours de Groël",points:1}]},
+    {id:"danger",cap:1,soFar:0,methods:[{description:"Terminer un passage dans la salle des dangers",points:10}]}
+  ];
+  const sample={id:"mode-event",type:"milestone",startTime:1,endTime:2_000_000_000,
+    milestone:{type:"solo",scoring:{methods:[],cappedScorings:methods},
+      brackets:[{id:"default",objective:{progress:{points:0,completedTier:0,claimableTiers:[]},tiers:{1:{goal:20}}}}]}};
+  const unknown=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,characters,roster,now:1_900_000_000});
+  assert.deepEqual(unknown.actions.map(action=>action.mode),["countdownGroel","dangerRoom"]);
+  assert.ok(unknown.actions.every(action=>action.interpretationState==="recognized"));
+  assert.ok(unknown.actions.every(action=>action.status==="unknown"&&action.reason.code==="combatAvailabilityUnknown"));
+  const available=analyzeMilestoneEvent({eventEn:sample,eventFr:sample,characters,roster,now:1_900_000_000,
+    combatAvailability:{countdownGroel:{complete:10},dangerRoom:{complete:1}}});
+  assert.deepEqual(available.actions.map(action=>action.status),["doable","doable"]);
+  assert.deepEqual(available.actions.map(action=>action.doablePoints),[10,1]);
+});

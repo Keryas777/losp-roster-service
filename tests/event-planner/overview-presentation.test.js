@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mergeCalendarEvent} from "../../public/event-planner/lib/calendar.js";
-import {overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks} from "../../public/event-planner/lib/overview-presentation.js";
+import {overviewCostRows,overviewFeasibility,overviewCategory,descriptionBlocks,gearRequirementLabel,isoRequirementLabel} from "../../public/event-planner/lib/overview-presentation.js";
 
 test("French personal text wins over English calendar metadata by ID",()=>{
   const catalog={id:"a",name:"Doom's Decree",subName:"Spend Campaign Energy",details:"English",type:"milestone",startTime:10};
@@ -38,4 +38,20 @@ test("official descriptions preserve wording and compound names while formatting
   assert.deepEqual(blocks.filter(x=>x.kind==="bullet").map(x=>x.text),["Combattre avec Homme-taupe.","Améliorer l’ISO-8."]);
   assert.ok(blocks.some(x=>x.topic==="rewards"));assert.ok(blocks.some(x=>x.topic==="ranking"));
   assert.equal(descriptionBlocks("<p>Texte officiel</p><ul><li>Action A</li><li>Action B</li></ul>").filter(x=>x.kind==="bullet").length,2);
+});
+
+test("gear requirement display only uses an arrow when an upgrade is needed",()=>{
+  assert.equal(gearRequirementLabel(20,21),"G20 → G21");
+  assert.equal(gearRequirementLabel(20,20),"Condition remplie · G20 actuel · G20 requis");
+  assert.equal(gearRequirementLabel(21,20),"Condition remplie · G21 actuel · G20 requis");
+  assert.equal(gearRequirementLabel(null,19),"G? · G19 requis");
+});
+
+
+test("ISO-8 requirements display the shared P4 level threshold and higher levels as satisfied",()=>{
+  assert.equal(isoRequirementLabel(18,18),"Condition remplie · P4 niveau 3 minimum");
+  assert.equal(isoRequirementLabel(20,18),"Condition remplie · P4 niveau 3 minimum");
+  assert.equal(isoRequirementLabel(17,18),"P4 niveau 2 → P4 niveau 3");
+  assert.equal(isoRequirementLabel(null,18),"ISO-8 actuel à vérifier · P4 niveau 3 requis");
+  assert.equal(isoRequirementLabel(0,18),"Aucun ISO-8 → P4 niveau 3");
 });

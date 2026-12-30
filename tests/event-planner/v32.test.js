@@ -32,8 +32,17 @@ test("les trois seuils de jetons et les cartes restent présents dans l’archiv
 });
 test("les vagues et le compte à rebours gardent leurs intitulés et ne deviennent pas des combats gratuits",()=>{
   const a=analyzeMilestoneEvent({eventEn:briseur,eventFr:briseur,characters:[],rosterKnown:false,now:briseur.startTime+1});
-  assert.equal(a.actions.find(r=>r.unit==="wave").status,"unknown");
-  assert.equal(a.actions.find(r=>r.kind==="activity").status,"unknown");
+  const battleworld=a.actions.find(r=>r.unit==="wave");
+  assert.equal(battleworld.mode,"battleworld");
+  assert.equal(battleworld.interpretationState,"recognized");
+  assert.equal(battleworld.status,"unknown");
+  assert.equal(battleworld.reason.code,"combatAvailabilityUnknown");
+  const groel=a.actions.find(r=>r.mode==="countdownGroel");
+  assert.equal(groel.kind,"mode");
+  assert.equal(groel.unit,"activity");
+  assert.equal(groel.interpretationState,"recognized");
+  assert.equal(groel.status,"unknown");
+  assert.equal(groel.reason.code,"combatAvailabilityUnknown");
   assert.equal(a.unparsed.filter(r=>r.reason==="unknownName").length,6);
 });
 test("un combat quotidien donne le point une seule fois après trois combats",()=>{
@@ -147,7 +156,9 @@ test("les choix de récompenses et les coûts incertains ne deviennent pas des g
   const e=sample([row("A",1)],{0:{rewards:{anyOf:[{item:{id:"SC"},quantity:10},{item:{id:"HC"},quantity:1}]}}});
   const tiers=commandCenterTiersFromDetail(e);
   assert.equal(tiers[0].choice,true);
-  assert.equal(objectiveRewardRows(e,tiers,wrapper)[0].rewards,null);
+  const rewardRow=objectiveRewardRows(e,tiers,wrapper)[0];
+  assert.deepEqual(rewardRow.rewards.map(reward=>[reward.id,reward.quantity,reward.choice]),[["SC",10,true],["HC",1,true]]);
+  assert.deepEqual(rewardsForCompletedObjectives([rewardRow],new Set([rewardRow.id])).items,[]);
   assert.equal(investmentSequence([{id:"a",costQuality:"estimate",costs:[{resource:"SC",quantity:1}]}],{SC:10}).steps[0].status,"unknown");
 });
 test("la recherche exclut les événements futurs et expirés",()=>{

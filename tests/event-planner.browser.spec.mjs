@@ -243,11 +243,16 @@ const wave26Event=lang=>{
   const score=[1543500,1543500,1552500,1567500,1597500][step];
   const e=qEvent("da7b20077d49459c8f4eb522",fr?"Décret de Fatalis":"Doom’s Decree",lines,score,
     [[64,1500000],[65,1600000],[66,1700000]]);
+  delete e.milestone.brackets[0].objective.tiers[65].rewards;
   e.milestone.brackets[0].objective.progress.completedTier=64;
   return e;
 };
 const wave25Gear=Array.from({length:14},(_,i)=>({itemId:"GEAR_TEST_"+i,quantity:100+i}));
 const phase2Art="https://assets.marvelstrikeforce.com/key_art/Leaderboard_AcolytesofDoom_EventCard_6b16176065bceee724ac1e42df59734e5763.jpg";
+const phase2RewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.tiers)[0];
+phase2Event.milestone.brackets[0].objective.tiers[phase2RewardTier].rewards={
+  allOf:[{item:{id:"REWARD_REF_TEST"},quantity:1}]
+};
 phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
@@ -336,9 +341,9 @@ const server=createServer(async(req,res)=>{
       {id:"MoleMan",nameFr:"Homme-taupe",nameEn:"Mole Man",yellowStarShardItemId:"SHARD_MOLE_MAN"},
       {id:"MODOK",nameFr:"M.O.D.O.K.",nameEn:"M.O.D.O.K.",yellowStarShardItemId:"SHARD_MODOK"},
       {id:"DoctorDoom",nameFr:"Docteur Fatalis",nameEn:"Doctor Doom",yellowStarShardItemId:"SHARD_DOOM"}]};
-    else if(resource==="item-references"&&phase2Enabled)body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
-      id,status:"known",name:id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
-      icon:phase2GearImages[id]||(id.startsWith("GEAR_TEST_")?Object.values(phase2GearImages)[Number(id.slice(10))%4]:null)|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
+    else if(resource==="item-references"&&(phase2Enabled||v32Enabled))body={status:"ok",items:JSON.parse(params.get("ids")||"[]").map(id=>({
+      id,status:"known",language:"fr",name:id==="REWARD_REF_TEST"?"Récompense de test":id==="SC"?"Or":id==="HC"?"Noyaux d’énergie":id.startsWith("SHARD_")?"Éclats":id,
+      icon:id==="REWARD_REF_TEST"?art:phase2GearImages[id]||(id.startsWith("GEAR_TEST_")?Object.values(phase2GearImages)[Number(id.slice(10))%4]:null)|| (id.startsWith("SHARD_")?({SHARD_BASTION:phase2Portraits.Bastion,
         SHARD_MOLE_MAN:phase2Portraits.MoleMan,SHARD_MODOK:phase2Portraits.MODOK}[id]||null):null)|| (id==="SC"?"https://assets.marvelstrikeforce.com/imgs/ICON_SC_d7dd0bbc.png":
         id==="HC"?"https://assets.marvelstrikeforce.com/imgs/ICON_HC_7c59da37.png":art)
     }))};
@@ -450,7 +455,7 @@ try{
     try{return await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   const reloadPage=async()=>{
-    await page.waitForLoadState("networkidle");navigating=true;
+    await page.waitForLoadState("domcontentloaded");navigating=true;
     try{return await page.reload({waitUntil:"domcontentloaded",timeout:60000});}finally{navigating=false;}
   };
   page.on("pageerror",error=>{
@@ -666,6 +671,16 @@ try{
       await capture("avant-analyse");
       await browser.close();await new Promise(r=>server.close(r));process.exit(0);
     }
+    assert.equal(await page.getByText("Paliers et sources de points",{exact:true}).count(),0,
+      "raw milestone scoring section is removed from the player view");
+    const rewardSection=page.locator("#selected-event details").filter({
+      has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})
+    }).first();
+    await rewardSection.locator(":scope > summary").click();
+    const resolvedReward=rewardSection.locator(".planner-reward-chip").filter({hasText:"Récompense de test"}).first();
+    await resolvedReward.waitFor();
+    assert.equal(await resolvedReward.locator("img").count(),1,
+      "consolidated milestone rewards load their official reference label and icon");
     const today=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
     await today.locator(":scope > summary").click();
     await today.getByText("Combattre dans l’arène dimensionnelle",{exact:true}).waitFor();
@@ -729,8 +744,11 @@ try{
     assert.equal(await page.getByRole("button",{name:"Planifier",exact:true}).count(),0);
     const planning=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
     await planning.locator(":scope > summary").click();
+    await planning.locator("[data-planner-loading] .loading-spinner").waitFor({state:"visible"});
+    assert.equal(await planning.locator(".strategy-worker-budget").count(),0,
+      "search internals are not exposed in the player interface");
     await planning.locator("[data-personal-target]").waitFor();
-    await planning.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
+    await planning.getByText("Chargement des coûts d’amélioration…",{exact:true}).waitFor({state:"hidden",timeout:60000});
     const target=planning.locator("[data-personal-target]");
     await target.selectOption("2");
     const possible=planning.locator("details").filter({has:page.locator(":scope > summary").filter({hasText:"Améliorations possibles"})}).first();
@@ -773,6 +791,11 @@ try{
     await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();
     assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier/);
+    const rewardDetails=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})}).first();
+    await rewardDetails.locator(":scope > summary").click();
+    await rewardDetails.locator(".planner-reward-line").first().waitFor();
+    assert.match(await rewardDetails.innerText(),/Palier 65/);
+    assert.match(await rewardDetails.innerText(),/Détails des récompenses indisponibles/);
     const description=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
     await description.locator(":scope > summary").click();
     const before=apiCalls.length;

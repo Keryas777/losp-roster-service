@@ -35,8 +35,8 @@ export function futureOccurrences(period, now, end) {
 }
 export function objectiveReward(tiers, row) {
   const tier = integer(row?.rewardTier) && row.rewardTier > 0 ? tiers?.[String(row.rewardTier-1)] : null;
-  if (!Array.isArray(tier?.rewards) || tier.choice) return {points:null,items:null};
-  const meta=tier.rewards.filter(item=>item?.id?.startsWith("EVTA_META_"));
+  if (!Array.isArray(tier?.rewards)) return {points:null,items:null};
+  const meta=tier.rewards.filter(item=>item?.id?.startsWith("EVTA_META_")&&item.choice!==true);
   const items=tier.rewards.filter(item=>item?.id&&!item.id.startsWith("EVTA_META_"));
   return {points:meta.length&&meta.every(item=>integer(item.quantity))
     ?meta.reduce((sum,item)=>sum+item.quantity,0):null,items};
@@ -64,15 +64,79 @@ export function objectiveRewardRows(feeder, tiers, parent) {
       period:objectivePeriod(feeder,row),deadline:objectiveDeadline(feeder,row)};
   });
 }
+const REWARD_IDENTITY_FIELDS=["characterId","type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+  "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId"];
+function rewardIdentityKey(item){
+  return JSON.stringify([item.id,...REWARD_IDENTITY_FIELDS.map(field=>item[field]??null),
+    Boolean(item.premium),Boolean(item.choice)]);
+}
+// Preserve guaranteed rewards and selectable alternatives as distinct sources.
+export function tierRewardEntries(rewards) {
+  const allOf=Array.isArray(rewards?.allOf)?rewards.allOf:[];
+  const anyOf=Array.isArray(rewards?.anyOf)?rewards.anyOf:[];
+  return [
+    ...allOf.map(entry=>({...entry,choice:false})),
+    ...anyOf.map(entry=>({...entry,choice:true}))
+  ];
+}
+
+// Keep selectable alternatives visible without counting them as guaranteed stock.
+export function rewardChoiceLabel(reward) {
+  return reward?.choice===true?"Au choix":"";
+}
+
 export function mergeRewardItems(items) {
   const totals=new Map();
   for(const item of items||[]){
     if(!item?.id||!integer(item.quantity))continue;
-    const old=totals.get(item.id);
+    const key=rewardIdentityKey(item),old=totals.get(key);
     if(old)old.quantity+=item.quantity;
-    else totals.set(item.id,{...item});
+    else totals.set(key,{...item});
   }
   return [...totals.values()];
+}
+
+// Keep action rewards scoped to the objective members shown on one personal card.
+export function actionMembersForCharacter(members, characterId, includeGeneric = false) {
+  return (members || []).filter(member => {
+    const action = member?.action || {};
+    if (action.character?.id) return action.character.id === characterId;
+    if (action.subject?.type === "characters")
+      return (action.subject.characters || []).some(person => person?.id === characterId);
+    return includeGeneric && (action.kind === "mode" || action.subject?.type === "any");
+  });
+}
+
+export function directRewardsForActionMembers(members, uses) {
+  if (!integer(uses) || uses <= 0) return [];
+  const seen = new Set(), rewards = [];
+  for (const member of members || []) {
+    const action = member?.action || {};
+    const key = action.objectiveRewardId;
+    if (!key || seen.has(key) || !integer(action.remaining) || action.remaining <= 0 ||
+        !integer(action.pointsPerAction) || action.pointsPerAction <= 0) continue;
+    const memberUses = integer(member?.available) ? Math.min(uses, member.available) : uses;
+    if (memberUses < Math.ceil(action.remaining / action.pointsPerAction)) continue;
+    seen.add(key);
+    if (Array.isArray(action.directRewards)) rewards.push(...action.directRewards);
+  }
+  return mergeRewardItems(rewards);
+}
+
+export function directRewardGroupsForActionMembers(members, uses) {
+  if (!integer(uses) || uses <= 0) return [];
+  const events = new Map();
+  for (const member of members || []) {
+    const event = member?.event;
+    const id = event?.id == null ? null : String(event.id);
+    if (!id) continue;
+    if (!events.has(id)) events.set(id,{eventName:event.name||`Événement ${id}`,members:[]});
+    events.get(id).members.push(member);
+  }
+  return [...events.entries()].flatMap(([eventId,group])=>{
+    const items=directRewardsForActionMembers(group.members,uses);
+    return items.length?[{eventId,eventName:group.eventName,items}]:[];
+  });
 }
 // Each objective reward is credited once. A shared physical action can
 // satisfy several objectives, but the same objective cannot be credited twice.
@@ -83,7 +147,7 @@ export function rewardsForCompletedObjectives(rows, completedIds) {
     if(!row||seen.has(row.id)||!completedIds.has(row.id)||row.completed===true)continue;
     seen.add(row.id);
     if(!integer(row.points))known=false;else points+=row.points;
-    if(Array.isArray(row.rewards))items.push(...row.rewards);
+    if(Array.isArray(row.rewards))items.push(...row.rewards.filter(item=>item?.choice!==true));
   }
   return {points:known?points:null,items:mergeRewardItems(items)};
 }
@@ -106,7 +170,7 @@ export function investmentSequence(steps, balances={}) {
     // A conditional or unfunded step cannot finance later steps.
     if(status!=="funded"||step.rewardsConfirmed!==true)continue;
     for(const reward of step.rewards||[]){
-      if(!reward?.id||!integer(reward.quantity)||!reward.key||rewardIds.has(reward.key))continue;
+      if(reward?.choice===true||!reward?.id||!integer(reward.quantity)||!reward.key||rewardIds.has(reward.key))continue;
       rewardIds.add(reward.key);receipts[reward.id]=(receipts[reward.id]||0)+reward.quantity;
       if(integer(available[reward.id]))available[reward.id]+=reward.quantity;
     }
@@ -115,9 +179,21 @@ export function investmentSequence(steps, balances={}) {
     .map(id=>[id,(gross[id]||0)-(receipts[id]||0)]));
   return {steps:results,gross,receipts,net,projectedBalances:available};
 }
+const ACTION_COUNT_UNITS = Object.freeze({
+  combat:{noun:"combat",feminine:false},fight:{noun:"combat",feminine:false},
+  wave:{noun:"vague",feminine:true},card:{noun:"carte",feminine:true},
+  activity:{noun:"partie",feminine:true},login:{noun:"connexion",feminine:true},
+  victory:{noun:"victoire",feminine:true},defense:{noun:"défense",feminine:true},
+  pass:{noun:"passage",feminine:false}
+});
+export function actionCountLabel(count, unit) {
+  const descriptor=ACTION_COUNT_UNITS[unit]||{noun:"action",feminine:true};
+  return frenchCount(count,descriptor.noun,descriptor.feminine?"restante":"restant");
+}
 export function frenchCount(count, noun, adjective="") {
-  const plural=count!==1, suffix=plural?"s":"";
-  return String(count)+" "+noun+suffix+(adjective?" "+adjective+suffix:"");
+  const numeric=Number(count),plural=numeric!==1,suffix=plural?"s":"";
+  const formatted=Number.isFinite(numeric)?numeric.toLocaleString("fr-FR"):String(count);
+  return formatted+" "+noun+suffix+(adjective?" "+adjective+suffix:"");
 }
 
 // Adjacent matching occurrences are evidence of a past pattern. Future
@@ -157,20 +233,28 @@ export function upgradeRewardPreview(analysis, selected) {
 }
 // Only tiers crossed after the selected actions are added. A tier already
 // reachable with free actions is excluded from the investment benefit.
-export function projectedTierRewardSources(rows, before, after) {
-  const sources=[];
+export function projectedTierRows(rows, before, after) {
+  const output=[];
   for(const row of rows||[]){
     const analysis=row?.analysis,event=analysis?.event,id=String(event?.id);
     if(!integer(before?.[id])||!integer(after?.[id])||after[id]<=before[id])continue;
     for(const tier of analysis.tiers||[]){
       if(!integer(tier.goal)||tier.goal<=before[id]||tier.goal>after[id])continue;
-      for(const [index,reward] of (tier.rewards||[]).entries())
-        if(reward?.id&&integer(reward.quantity))sources.push({
-          eventId:id,eventName:String(event.name||row.name||id),tier:tier.tier,goal:tier.goal,score:after[id],
-          reward:{...reward,key:id+":"+tier.tier+":"+index}
-        });
+      output.push({eventId:id,eventName:String(event.name||row.name||id),tier:tier.tier,
+        goal:tier.goal,score:after[id],rewards:Array.isArray(tier.rewards)?tier.rewards:[],
+        rewardDataKnown:typeof tier.rewardDataKnown==='boolean'?tier.rewardDataKnown:Array.isArray(tier.rewards)});
     }
   }
+  return output;
+}
+export function projectedTierRewardSources(rows, before, after) {
+  const sources=[];
+  for(const tier of projectedTierRows(rows,before,after))
+    for(const [index,reward] of tier.rewards.entries())
+      if(reward?.id&&integer(reward.quantity))sources.push({
+        eventId:tier.eventId,eventName:tier.eventName,tier:tier.tier,goal:tier.goal,score:tier.score,
+        reward:{...reward,key:tier.eventId+":"+tier.tier+":"+index}
+      });
   return sources;
 }
 export function projectedTierRewards(rows, before, after) {

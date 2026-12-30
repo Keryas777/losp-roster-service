@@ -14,7 +14,6 @@ export { buildIsoCrystalMatrix, evaluateIsoClassEligibility, parseIsoCrystalId }
 // Hypothèses de jeu non confirmées (MSF.md §7.8), remontées en codes dans les réponses
 export const HYPOTHESES = {
     traitFightFullSquad: 'trait-fight-full-squad',
-    isoLevelsPerTier: 'iso-levels-per-tier',
     rewardOnClaim: 'reward-on-claim',
     metaChain: 'meta-chain',
     sharedSpend: 'shared-spend',

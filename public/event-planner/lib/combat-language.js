@@ -6,10 +6,12 @@ const modes=[
   ["crucible",/\b(?:cosmic crucible|crucible|epreuve cosmique)\b/],
   ["war",/\b(?:alliance war|war|guerre(?: d'alliances?)?)\b/],
   ["blitz",/\b(?:blitz|choc)\b/],["raid",/\braids?\b/],
-  ["dimensionArena",/\b(?:dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
+  ["dimensionArena",/\b(?:dimensional arena|dimension arena|arene dimensionnelle)\b/],["rta",/\b(?:rta|arene en temps reel)\b/],
   ["arena",/\b(?:arena|arene)\b(?! dimensionnelle| en temps reel)/],["battleworld",/\bbattleworld\b/],
-  ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["campaign",/\b(?:campaign|campagne)\b/]
+  ["dangerRoom",/\b(?:danger room|salle des dangers)\b/],["countdownGroel",/\b(?:countdown to groel|groel countdown|compte a rebours de groel)\b/],["campaign",/\b(?:campaign|campagne)\b/]
 ];
+const modeRequiresAvailability=mode=>["dimensionArena","dangerRoom","battleworld","countdownGroel"].includes(mode);
+const modeUnit=mode=>mode==="countdownGroel"?"activity":null;
 // French provider descriptions can be the only available language in archived events.
 function frenchCombat(s){
   if(/^terminer une carte d'arene dimensionnelle[.!]?$/.test(s))
@@ -35,21 +37,31 @@ function frenchCombat(s){
     name=name.replace(/^tous (?:les|ces) (?:personnages )?/,"").replace(/^des personnages /,"")
       .replace(/^(?:le |la |les |l')/,"").trim();
     const trait=/^(?:des personnages|tous les personnages) /.test(fight[2]);
-    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,all},requirements};
+    return {kind:"fight",mode,modes:[mode],subject:{type:trait?"trait":"named",name,...(all?{all:true}:{})},requirements,
+      ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
+      ...(modeUnit(mode)?{unit:modeUnit(mode)}:{unit:"combat"})};
   }
-  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true};
+  if(/^defendre dans l'arene dimensionnelle$/.test(s))return {kind:"mode",mode:"dimensionArena",modes:["dimensionArena"],combatRole:"defense",requiresAvailability:true,unit:"defense"};
   if(/^(?:jouer|jouez) (?:au|a la|a l\x27) .+/.test(s)&&!modes.some(([,p])=>p.test(s)))
     return {kind:"activity",requiresAvailability:true,unit:"activity"};
   if(/^(?:combattre|jouer|jouez|combattez)\b/.test(s)){
     const found=modes.filter(([,p])=>p.test(s)).map(([m])=>m);
     if(found.length)return {kind:"mode",mode:found.length===1?found[0]:"multi",modes:found,
-      ...(found.includes("dimensionArena")?{requiresAvailability:true}:{})};
+      ...(found.some(modeRequiresAvailability)?{requiresAvailability:true}:{}),
+      ...(found.length===1?(modeUnit(found[0])?{unit:modeUnit(found[0])}:{unit:/^(?:combattre|combattez)\b/.test(s)?"combat":"activity"}):{})};
   }
   if(/^eliminer des vagues sur battleworld$/.test(s))return {kind:"mode",mode:"battleworld",modes:["battleworld"],unit:"wave",requiresAvailability:true};
   return null;
 }
 export function parseCombatDescription(text){
   const s=clean(text);
+  const composite=s.match(/^(?:complete|finish|clear|terminer|terminez|finir|achever)\s+(?:the|la|le|l')?(.+?)\s+(?:to unlock|pour debloquer)\s+(.+?)\s+(?:and use (?:him|her|them|the character)|et l'utiliser)\s+(?:in (?:a )?battle|to fight|au combat)[.!]?$/);
+  if(composite){
+    const activity=composite[1].trim().replace(/^(?:the|la|le|l')\s*/,"");
+    const characterName=composite[2].trim();
+    if(activity&&characterName)return {kind:"fight",mode:"any",modes:["any"],subject:{type:"named",name:characterName},
+      unit:"combat",unlockPrerequisite:{activity,characterName}};
+  }
   const passage=s.match(/^(?:terminer|terminez|complete|finish)\s+(?:un|une|the|a|an)\s+(?:passage|run|round|stage)\s+(?:dans|in)\s+(.+)$/);
   if(passage){
     const mode=modes.find(([,pattern])=>pattern.test(passage[1]))?.[0];
@@ -57,6 +69,20 @@ export function parseCombatDescription(text){
   }
   if(/^complete (?:a|one) dimension arena map[.!]?$/.test(s))
     return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],requiresAvailability:true,unit:'card'};
+  if(/^defend(?:ing)? in (?:the )?dimensional arena[.!]?$/.test(s))
+    return {kind:'mode',mode:'dimensionArena',modes:['dimensionArena'],combatRole:'defense',requiresAvailability:true,unit:'defense'};
+  const modePlay=s.match(/^(participate in|play|fight|win) (?:a |one )?(battle|match|game) (?:in|on) (?:the )?(.+?)[.!]?$/);
+  if(modePlay){
+    const mode=modes.find(([,pattern])=>pattern.test(modePlay[3]))?.[0];
+    if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
+      unit:modePlay[1]==='win'?'victory':'combat',winRequired:modePlay[1]==='win'};
+  }
+  const directMode=s.match(/^(?:participate in|play|fight) (?:the )?(dimensional arena|danger room|battleworld|countdown to groel)[.!]?$/);
+  if(directMode){
+    const mode=modes.find(([,pattern])=>pattern.test(directMode[1]))?.[0];
+    if(mode)return {kind:'mode',mode,modes:[mode],requiresAvailability:modeRequiresAvailability(mode),
+      unit:modeUnit(mode)||'combat'};
+  }
   const french=frenchCombat(s);if(french)return french;
   const isoFight=s.match(/^(?:play|fight|battle)\s+with\s+(.+?)\s+at\s+iso-?8\s+(?:p|tier\s*)(\d+)\s+(?:level|lvl)\s*(\d+)[.!]?$/);
   if(isoFight)return {kind:"fight",mode:"any",modes:["any"],
@@ -77,7 +103,9 @@ export function parseCombatDescription(text){
     .replace(/\s+(?:together|characters|personnages)$/,"");
   if(!subject)return null;
   return {kind:"fight",mode,modes:[mode],subject:{type:"named",name:subject,all},
-    requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win};
+    requirements:{},combatRole:attack&&defense?"either":attack?"attack":defense?"defense":null,winRequired:win,
+    ...(modeRequiresAvailability(mode)?{requiresAvailability:true}:{}),
+    ...(modeUnit(mode)?{unit:modeUnit(mode)}:{})};
 }
 // Match a localized team name only when all known team members share one trait
 // with exactly the same complete membership. Broad traits are excluded.

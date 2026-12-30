@@ -89,6 +89,22 @@ export function overviewTargetTier(analysis, selectedTier=null){
   return (selectedTier!=null?next.find(t=>t.tier===Number(selectedTier)):null)||next[0]||null;
 }
 
+export function isoRequirementLabel(have,need){
+  if(!nonnegative(need))return "ISO-8 à vérifier";
+  const label=value=>value===0?"Aucun ISO-8":`P${Math.ceil(value/5)} niveau ${((value-1)%5)+1}`;
+  const target=label(need);
+  if(!nonnegative(have))return `ISO-8 actuel à vérifier · ${target} requis`;
+  if(have>=need)return `Condition remplie · ${target} minimum`;
+  return `${label(have)} → ${target}`;
+}
+
+export function gearRequirementLabel(have,need){
+  if(!nonnegative(need))return "Palier d’équipement à vérifier";
+  if(!nonnegative(have))return `G? · G${need} requis`;
+  if(have>=need)return `Condition remplie · G${have} actuel · G${need} requis`;
+  return `G${have} → G${need}`;
+}
+
 export function overviewFreeWithoutCounter(action){
   return action?.status==="unknown"&&action.progressState==="unknown"&&
     action.eligibilityState==="eligible"&&["fight","mode","free"].includes(action.kind);

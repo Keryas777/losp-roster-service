@@ -59,16 +59,21 @@ test("combat availability limits gains and an unknown count never becomes free p
   assert.equal(limited.actions[0].doablePoints,3);
   assert.equal(summarizeSharedPlayableActions([limited],1900000000)[0].uses,1);
 });
-test("individual characters retain their own counters while shared combats score once per event",()=>{
+test("individual characters keep separate counters when events require different characters",()=>{
   const a=analyze(event("a",[["Combattre avec Vision",10,2,2]]));
   const b=analyze(event("b",[["Combattre avec Hawkeye (Robot)",9,3,3]]));
   assert.equal(a.actions[0].character.id,"Vision");
   assert.equal(b.actions[0].character.id,"HawkeyeRobot");
   const groups=summarizeSharedPlayableActions([a,b],1900000000);
-  assert.equal(groups.length,1);
-  assert.equal(groups[0].characters.length,2);
-  assert.equal(groups[0].uses,4);
-  assert.deepEqual(groups[0].events.map(e=>e.points),[8,6]);
+  const vision=groups.filter(group=>group.characters.some(person=>person.id==="Vision"));
+  const hawkeye=groups.filter(group=>group.characters.some(person=>person.id==="HawkeyeRobot"));
+  assert.ok(vision.length>0);
+  assert.ok(hawkeye.length>0);
+  assert.ok(groups.every(group=>group.characters.length<=1));
+  assert.ok(vision.some(group=>group.events.some(e=>e.id==="a")));
+  assert.ok(hawkeye.some(group=>group.events.some(e=>e.id==="b")));
+  assert.ok(groups.every(group=>!(group.characters.some(person=>person.id==="Vision")&&
+    group.characters.some(person=>person.id==="HawkeyeRobot"))));
 });
 test("unknown counters, expired events, completed objectives and alliance scores never generate actions",()=>{
   const a=analyze(event("a",[["Daily Login",10,10,1]]));
@@ -132,3 +137,44 @@ test("Yelena reference cost remains separate from planning and known balance",()
   assert.ok(option);
   assert.equal(personalCostSummary({[option.id]:{costs:option.costs}},()=>({quantity:0})).resources[0].missing,8046000);
 });
+
+test("Dimensional Arena is a distinct recognized mode in combined mode conditions",()=>{
+  const action=classifyObjective("Play Arena or Dimensional Arena with Vision");
+  assert.equal(action.kind,"fight");
+  assert.equal(action.mode,"multi");
+  assert.deepEqual(action.modes,["arena","dimensionArena"]);
+});
+test("ISO-8 P4 level 3 maps to cumulative class level 18",()=>{
+  for(const description of [
+    "Play with Vision at ISO-8 P4 Level 3",
+    "Jouer avec Vision à l'ISO-8 P4 niveau 3"
+  ]){
+    const parsed=classifyObjective(description);
+    assert.equal(parsed.kind,"fight");
+    assert.equal(parsed.requirements.isoTier,4);
+    assert.equal(parsed.requirements.isoLevel,3);
+  }
+  const source=event("iso-p4-level-3",[["Jouer avec Vision à l'ISO-8 P4 niveau 3",10,0,1]]);
+  const makeRoster=level=>characters.map(character=>({...character,gearTier:21,activeYellow:7,
+    iso8:character.id==="Vision"?{active:"raider",raider:level}:{active:"",}}));
+  const below=analyzeMilestoneEvent({eventEn:source,eventFr:source,characters,roster:makeRoster(17),
+    teamAliases:aliases,now:1900000000,rosterKnown:true});
+  const ready=analyzeMilestoneEvent({eventEn:source,eventFr:source,characters,roster:makeRoster(18),
+    teamAliases:aliases,now:1900000000,rosterKnown:true});
+  assert.equal(below.actions[0].reason.code,"iso");
+  assert.equal(below.actions[0].reason.need,18);
+  assert.equal(ready.actions[0].status,"doable");
+});
+test("English tier rewards survive a localized tier row with no reward structure",()=>{
+  const en=event("tier-reward-fallback",[["Daily Login",1000000,0,1]],{points:343000});
+  const fr=structuredClone(en);
+  en.milestone.brackets[0].objective.tiers={
+    "1":{goal:350000,rewards:{allOf:[{item:{id:"GOLD",name:"Gold"},quantity:4000000}]}},
+    "2":{goal:375000,rewards:{allOf:[{item:{id:"GOLD",name:"Gold"},quantity:5000000}]}}
+  };
+  fr.milestone.brackets[0].objective.tiers={"1":{goal:350000},"2":{goal:375000}};
+  const result=analyzeMilestoneEvent({eventEn:en,eventFr:fr,characters,roster,teamAliases:aliases,now:1900000000});
+  assert.deepEqual(result.tiers.map(tier=>tier.rewards.map(reward=>reward.quantity)),[[4000000],[5000000]]);
+  assert.ok(result.tiers.every(tier=>tier.rewardDataKnown));
+});
+

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { optimizeStrategicPlan, optimizeDynamicStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
+import { optimizeStrategicPlan, optimizeDynamicStrategicPlan, optimizeDynamicStrategicPlanAsync } from "../../public/event-planner/lib/strategy-optimizer.js";
 import { projectedTierRewardSources } from "../../public/event-planner/lib/objective-ledger.js";
 
 const now=1_800_000_000;
@@ -385,6 +385,36 @@ test("bounded dynamic discovery can execute a ten-upgrade reward cascade",()=>{
 });
 
 
+test("dynamic sibling branches keep roster and reward state isolated",()=>{
+  const roster=[{id:"one",gearTier:1},{id:"two",gearTier:1}],observed=new Map();
+  const events=[
+    {...event("branches-one",[{tier:1,goal:1,rewards:[{id:"R1",quantity:1}]}]),claimMode:"automatic",claimableTiersKnown:true},
+    {...event("branches-two",[{tier:1,goal:1,rewards:[{id:"R2",quantity:1}]}]),claimMode:"automatic",claimableTiersKnown:true}
+  ];
+  const options=[
+    {id:"upgrade-one",kind:"upgrade",maxUses:1,gains:{"branches-one":1},
+      presentation:{kind:"gearTier",character:{id:"one"},from:1,to:2}},
+    {id:"upgrade-two",kind:"upgrade",maxUses:1,gains:{"branches-two":1},
+      presentation:{kind:"gearTier",character:{id:"two"},from:1,to:2}}
+  ];
+  const result=optimizeDynamicStrategicPlan({now,events,targets:{"branches-one":1,"branches-two":1},stock:{},
+    initialState:{roster},maxStates:16,maxNodes:100,maxDepth:4,
+    discoverOptions:state=>{
+      if(state.selectedUpgrades.size===1){
+        const id=[...state.selectedUpgrades][0];
+        observed.set(id,{roster:state.roster.map(row=>row.gearTier),receipts:{...state.receipts},
+          receiptKeys:[...state.receiptKeys].sort(),selected:[...state.selectedUpgrades].sort()});
+      }
+      return options.filter(option=>!state.selectedUpgrades.has(option.id));
+    }});
+  assert.equal(result.strategies.length>0,true);
+  assert.deepEqual(observed.get("upgrade-one"),{roster:[2,1],receipts:{R1:1},
+    receiptKeys:["tier:branches-one:1:0"],selected:["upgrade-one"]});
+  assert.deepEqual(observed.get("upgrade-two"),{roster:[1,2],receipts:{R2:1},
+    receiptKeys:["tier:branches-two:1:0"],selected:["upgrade-two"]});
+  assert.deepEqual(roster.map(row=>row.gearTier),[1,1]);
+});
+
 test("dynamic re-investment crosses event boundaries and returns to the first event",()=>{
   const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
   const events=[
@@ -407,4 +437,47 @@ test("dynamic re-investment crosses event boundaries and returns to the first ev
   assert.deepEqual(strategy.events.filter(row=>row.pointsGained>0).map(row=>row.id).sort(),["first","second"]);
   assert.ok(strategy.steps.findIndex(step=>step.id==="upgrade:one")<strategy.steps.findIndex(step=>step.id==="upgrade:two"));
   assert.ok(strategy.steps.some(step=>step.kind==="claim"));
+});
+
+
+test("async dynamic search yields progressive snapshots and matches the synchronous oracle",async()=>{
+  const roster=[{id:"one",gearTier:20},{id:"two",gearTier:20}];
+  const events=[{...event("cascade",[
+    {tier:1,goal:1,rewards:[{id:"G21",quantity:1}]},
+    {tier:2,goal:2,rewards:[{id:"G21",quantity:1}]}
+  ]),claimableTiersKnown:true}];
+  const discover=state=>{
+    const options=[];
+    if(!state.uses.has("start"))options.push({id:"start",kind:"action",label:"Free action",maxUses:1,
+      gainRows:[{eventId:"cascade",pointsPerUse:1,capPoints:1}],presentation:{mode:"Battleworld"}});
+    const character=state.roster.find(row=>row.gearTier===20);
+    if(character&&(state.receipts.G21||0)-(state.spent.G21||0)>0)options.push({id:"g21:"+character.id,kind:"upgrade",
+      label:"Gear "+character.id,maxUses:1,gains:{cascade:1},costs:[{resource:"G21",quantity:1}],
+      presentation:{kind:"gearTier",character:{id:character.id},from:20,to:21}});
+    return options;
+  };
+  const input={now,events,targets:{cascade:2},stock:{G21:0},initialState:{roster},maxDepth:12,
+    maxNodes:100,maxStates:16,maxAlternatives:5};
+  const reference=optimizeDynamicStrategicPlan({...input,discoverOptions:discover});
+  const progress=[];
+  const candidate=await optimizeDynamicStrategicPlanAsync({...input,discoverOptions:async state=>discover(state),
+    onProgress:snapshot=>progress.push(snapshot)});
+  assert.deepEqual(candidate,reference);
+  assert.ok(progress.length>0);
+  assert.ok(progress.some(snapshot=>snapshot.strategies.some(strategy=>
+    strategy.steps.some(step=>step.kind==="claim")||strategy.steps.some(step=>step.kind==="upgrade"))));
+  assert.ok(progress.at(-1).nodes<=candidate.nodes);
+});
+
+
+test("dynamic action steps expose only rewards credited by that transition",()=>{
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("direct",[
+    {tier:1,goal:5,rewards:[]}
+  ]),claimableTiersKnown:true}],targets:{direct:1},stock:{},
+    discoverOptions:()=>[{id:"vision-action",kind:"action",label:"Combattre avec Vision",maxUses:1,
+      gains:{direct:5},receiptRows:[{key:"direct:vision-g19",resource:"STRIKE",quantity:20,requiredUses:1,
+        metadata:{name:"Jetons du S.T.R.I.K.E.",characterId:"Vision",type:"currency"}}],
+      presentation:{mode:"war"}}]});
+  const step=result.strategies[0].steps.find(row=>row.id==="vision-action");
+  assert.deepEqual(step.rewards,[{resource:"STRIKE",quantity:20,name:"Jetons du S.T.R.I.K.E.",characterId:"Vision",type:"currency"}]);
 });

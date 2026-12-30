@@ -141,7 +141,7 @@ function costOptions(candidate,candidates,strategicFor){
   });
 }
 
-const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel"};
+const modeNames={blitz:"Choc",war:"Guerre",raid:"Raid",arena:"Arène",campaign:"Campagne",crucible:"Épreuve cosmique",rta:"Arène en temps réel",battleworld:"Battleworld",dimensionArena:"Arène dimensionnelle",dangerRoom:"Salle des dangers",countdownGroel:"Compte à rebours de Groël"};
 const modeLabel=mode=>modeNames[mode]||"Combat";
 function actionModes(action){
   const modes=(Array.isArray(action.modes)&&action.modes.length?action.modes:[action.mode])
@@ -149,6 +149,10 @@ function actionModes(action){
   return [...new Set(modes)].sort();
 }
 function requirementsEmpty(action){return !Object.values(action.requirements||{}).some(value=>Number.isFinite(value)&&value>0);}
+function requirementsCompatible(group,row){
+  return group.requirements===JSON.stringify(row.action.requirements||{})||
+    Boolean(group.requirementsSatisfiedForSharing&&row.requirementsSatisfiedForSharing);
+}
 
 // Chaque ligne est affectée à une seule équipe. Les modes doivent avoir une
 // intersection explicite. Les traits exigent une équipe complète dans le modèle
@@ -179,24 +183,31 @@ function sharedCombatGroups(rows){
       if(trait||group.trait)return Boolean(trait&&trait===group.trait&&
         Boolean(action.subject?.team||action.subject?.all)===group.team&&
         JSON.stringify(action.requirements||{})===group.requirements);
-      if(any)return true;
-      if(!named.length)return false;
-      if(named.every(person=>group.characters.has(person.id)))return true;
-      // Un combat à plusieurs personnages est possible avec cinq places.
-      // Les prérequis encore bloqués restent séparés entre personnages.
-      return new Set([...group.characters.keys(),...named.map(person=>person.id)]).size<=5&&!row.requiresAny.length&&!group.blocked;
+      if(any||group.any)
+        return any&&group.any&&JSON.stringify(action.requirements||{})===group.requirements;
+      if(!named.length||group.any)return false;
+      const namedIds=new Set(named.map(person=>person.id));
+      // Cross-event reuse is safe only when the exact same named character set
+      // and the exact same requirements satisfy both objectives.
+      return namedIds.size===named.length&&namedIds.size===group.characters.size&&
+        [...namedIds].every(id=>group.characters.has(id))&&
+        Boolean(action.subject?.team||action.subject?.all)===group.team&&
+        requirementsCompatible(group,row);
     };
     let group=groups.find(canJoin);
     if(!group){
-      group={login,fight,modes,trait,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
+      group={login,fight,modes,trait,any,unit:action.unit||"combat",team:Boolean(action.subject?.team||action.subject?.all),
         role:action.combatRole||null,winRequired:Boolean(action.winRequired),
-        requirements:JSON.stringify(action.requirements||{}),characters:new Map(),blocked:false,rows:[]};
+        requirements:JSON.stringify(action.requirements||{}),
+        requirementsSatisfiedForSharing:Boolean(row.requirementsSatisfiedForSharing),
+        characters:new Map(),blocked:false,rows:[]};
       groups.push(group);
     }else if(modes.length){
       group.modes=group.modes.length?group.modes.filter(mode=>modes.includes(mode)):modes;
     }
     for(const person of named)group.characters.set(person.id,person);
     group.blocked ||= row.requiresAny.length>0;
+    group.requirementsSatisfiedForSharing&&=Boolean(row.requirementsSatisfiedForSharing);
     group.rows.push(row);
   }
   return groups;
@@ -207,19 +218,25 @@ function actionReceipts(action,available,requiresAny){
   const requiredUses=Math.ceil(action.remaining/action.pointsPerAction);
   if(requiredUses<=0||requiredUses>available)return [];
   return action.directRewards.filter(reward=>typeof reward?.id==="string"&&!reward.premium&&!reward.choice&&Number.isSafeInteger(reward.quantity)&&reward.quantity>=0)
-    .map((reward,index)=>({key:"objective:"+action.objectiveRewardId+":"+index,resource:reward.id,
-      quantity:reward.quantity,requiredUses,requiresAny}));
+    .map((reward,index)=>{
+      const metadata={};
+      for(const field of ["name","characterId","type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+        "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId","icon"])
+        if(typeof reward[field]==="string"||typeof reward[field]==="number"||typeof reward[field]==="boolean")metadata[field]=reward[field];
+      return {key:"objective:"+action.objectiveRewardId+":"+index,resource:reward.id,quantity:reward.quantity,
+        requiredUses,requiresAny,...(Object.keys(metadata).length?{metadata}:{})};
+    });
 }
 function combatOption(group,index){
   const characters=[...group.characters.values()];
   const mode=group.modes[0]||null;
   const subject=characters.map(character=>character.name||character.id).join(" + ")||
-    (group.trait?"Équipe de trait":"Personnage admissible");
+    (group.trait?"Équipe de trait":"Personnage de votre choix");
   const label=group.login?"Connexion quotidienne":`${modeLabel(mode)} · ${subject}`;
   return {id:`action:${group.login?"login":index}`,label,kind:"action",
     baseline:group.rows.every(row=>row.action.status==="doable"&&!row.action.assumedUnknownProgress),
     maxUses:Math.max(...group.rows.map(row=>row.available)),
-    presentation:{mode,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
+    presentation:{mode,unit:group.login?"login":group.unit,characters,trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),
       events:[...new Set(group.rows.map(row=>row.eventId))],sourceKeys:group.rows.map(row=>String(row.eventId)+":"+row.action.index).sort()},
      endTime:Math.min(...group.rows.map(row=>Number.isFinite(row.action.deadline)?Math.min(row.action.deadline,row.endTime):row.endTime)),
     timePerUseSeconds:group.login?86400:0,
@@ -253,7 +270,8 @@ function groupActionOptions(analyses,candidates,stockFor,resourceFor,targetGaps)
           finiteInt(action.fightsLeft)??Math.ceil(remaining/action.pointsPerAction);
         if(available<=0)continue;
         available=Math.min(available,Math.ceil(remaining/action.pointsPerAction));
-        combatRows.push({eventId,action,available,requiresAny,endTime:analysis.event.endTime});
+        combatRows.push({eventId,action,available,requiresAny,endTime:analysis.event.endTime,
+          requirementsSatisfiedForSharing:action.status==="doable"});
       }
     }
     for(const action of analysis.actions||[]){
@@ -459,7 +477,7 @@ export function summarizePlayableActions(analysis){
   const eventId=String(analysis?.event?.id||"");
   const rows=(analysis?.actions||[]).filter(action=>action.status==="doable"&&(!Object.hasOwn(action,"phasePoints")||Number.isSafeInteger(action.phasePoints)&&action.phasePoints>0)&&
     Number.isSafeInteger(action.remaining)&&action.remaining>0&&Number.isSafeInteger(action.pointsPerAction)&&action.pointsPerAction>0)
-    .map(action=>({eventId,action,requiresAny:[],available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
+    .map(action=>({eventId,action,requiresAny:[],requirementsSatisfiedForSharing:action.status==="doable",available:Math.min(Math.ceil(action.remaining/action.pointsPerAction),
       action.kind==="login"?Math.min(action.remainingActions??0,action.loginResetWindows??0):action.fightsLeft??Math.ceil(action.remaining/action.pointsPerAction))}))
     .filter(row=>row.available>0);
   return sharedCombatGroups(rows).map(group=>{
@@ -467,7 +485,7 @@ export function summarizePlayableActions(analysis){
     const points=group.rows.reduce((sum,row)=>sum+(Number.isSafeInteger(row.action.phasePoints)
       ? (uses>=Math.ceil(row.action.remaining/row.action.pointsPerAction)?row.action.phasePoints:0)
       : Math.min(row.action.remaining,uses*row.action.pointsPerAction)),0);
-    return {uses,points,mode:group.modes[0]||null,characters:[...group.characters.values()],
+    return {uses,points,mode:group.modes[0]||null,unit:group.login?"login":group.unit,characters:[...group.characters.values()],
       trait:group.trait,login:group.login,conditionalProgress:group.rows.some(row=>row.action.assumedUnknownProgress),rows:group.rows.map(row=>row.action)};
   }).sort((a,b)=>b.points-a.points||a.uses-b.uses);
 }
@@ -489,7 +507,8 @@ export function summarizeSharedPlayableActions(analyses,now=Math.floor(Date.now(
             Number.isSafeInteger(action.doablePoints)?Math.ceil(action.doablePoints/action.pointsPerAction):Infinity));
       const deadline=Number.isFinite(action.deadline)?Math.min(event.endTime,action.deadline):event.endTime;
       if(available<=0||deadline<=now)continue;
-      rows.push({eventId:String(event.id),eventName:event.name,endTime:deadline,action,available,requiresAny:[]});
+      rows.push({eventId:String(event.id),eventName:event.name,endTime:deadline,action,available,requiresAny:[],
+        requirementsSatisfiedForSharing:action.status==="doable"});
     }
   }
   return sharedCombatGroups(rows).map(group=>{

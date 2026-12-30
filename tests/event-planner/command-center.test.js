@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildCommandCenter, buildMissionPlan, commandCenterFeeders, commandCenterPeriod, commandCenterPeriodLabel,
-  commandCenterTiersFromDetail, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress
+  commandCenterTiersFromDetail, splitCommandCenterRewards, isCommandCenterFeeder, isCommandCenterWrapper, summarizeFeederProgress
 } from "../../public/event-planner/lib/command-center.js";
 
 const NOW=1_800_000_000;
@@ -93,6 +93,21 @@ test("command-center tier details separate parent points from reward objects",()
   assert.equal(tiers["0"].goal,10);
   assert.deepEqual(tiers["0"].rewards.map(reward=>reward.id),["EVTA_META_TEST","GOLD"]);
   assert.deepEqual(tiers["1"].rewards,[]);
+});
+
+test("command-center tier metadata preserves guaranteed rewards beside selectable alternatives",()=>{
+  const tier=commandCenterTiersFromDetail({milestone:{brackets:[{objective:{tiers:{
+    0:{goal:10,rewards:{
+      allOf:[{item:{id:"EVTA_META_TEST"},quantity:7},{item:{id:"GOLD"},quantity:500}],
+      anyOf:[{item:{id:"JUBILEE_DIAMOND",characterId:"Jubilee",diamondLevel:2},quantity:1},
+        {item:{id:"CULL_DIAMOND",characterId:"CullObsidian",diamondLevel:2},quantity:1}]
+    }}
+  }}}]}})["0"];
+  assert.equal(tier.choice,true);
+  assert.deepEqual(tier.rewards.map(row=>[row.id,row.quantity,row.choice]),[
+    ["EVTA_META_TEST",7,false],["GOLD",500,false],["JUBILEE_DIAMOND",1,true],["CULL_DIAMOND",1,true]
+  ]);
+  assert.deepEqual(splitCommandCenterRewards(tier),{points:7,items:[tier.rewards[1]]});
 });
 
 test("command-center parent preserves its own score and refuses projections with unknown line progress",()=>{
