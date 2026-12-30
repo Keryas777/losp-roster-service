@@ -4,13 +4,13 @@ import { buildStrategicOptimization } from "./strategy-model.js";
 import { strategicRelevance } from "./strategic-relevance.js";
 
 const dynamicAnalysisCaches=new WeakMap();
-const MAX_DYNAMIC_RECEIPT_SIGNATURES=4;
+const DEFAULT_DYNAMIC_RECEIPT_SIGNATURES=4;
 function dynamicReceiptSignature(receipts){
   return JSON.stringify(Object.entries(receipts&&typeof receipts==="object"?receipts:{})
     .filter(([id,value])=>typeof id==="string"&&Number.isSafeInteger(value)&&value!==0)
     .sort(([a],[b])=>a.localeCompare(b)));
 }
-function dynamicAnalysisCacheFor(snapshot,roster,receipts){
+function dynamicAnalysisCacheFor(snapshot,roster,receipts,maxReceiptSignatures=DEFAULT_DYNAMIC_RECEIPT_SIGNATURES,profile=null){
   let byRoster=dynamicAnalysisCaches.get(snapshot);
   if(!byRoster){byRoster=new WeakMap();dynamicAnalysisCaches.set(snapshot,byRoster);}
   let byReceipt=byRoster.get(roster);
@@ -20,8 +20,12 @@ function dynamicAnalysisCacheFor(snapshot,roster,receipts){
   if(entries)byReceipt.delete(signature);
   else entries=new WeakMap();
   byReceipt.set(signature,entries);
-  while(byReceipt.size>MAX_DYNAMIC_RECEIPT_SIGNATURES)
+  const limit=Number.isSafeInteger(maxReceiptSignatures)
+    ?Math.max(1,Math.min(16,maxReceiptSignatures)):DEFAULT_DYNAMIC_RECEIPT_SIGNATURES;
+  while(byReceipt.size>limit){
     byReceipt.delete(byReceipt.keys().next().value);
+    if(profile)profile.analysisCacheEvictions=(profile.analysisCacheEvictions||0)+1;
+  }
   return entries;
 }
 function cachedDynamicAnalysis(cache,key,profile,compute){
@@ -115,11 +119,13 @@ export function buildDynamicSearchModel(snapshot,profile=null){
   }
   return model;
 }
-export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true,useAnalysisCache=true){
+export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true,useAnalysisCache=true,
+  maxReceiptSignatures=DEFAULT_DYNAMIC_RECEIPT_SIGNATURES){
   const started=performance.now();
   const simulatedAnalyses=[];
   const services=prepareServices(snapshot,simulated.roster,simulated);
-  const analysisCache=useAnalysisCache?dynamicAnalysisCacheFor(snapshot,simulated.roster,simulated.receipts):null;
+  const analysisCache=useAnalysisCache
+    ?dynamicAnalysisCacheFor(snapshot,simulated.roster,simulated.receipts,maxReceiptSignatures,profile):null;
   for(const source of snapshot.sources||[]){
     await new Promise(resolve=>setTimeout(resolve,0));
     if(!shouldContinue())return [];
