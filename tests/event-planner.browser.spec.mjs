@@ -243,6 +243,7 @@ const wave26Event=lang=>{
   const score=[1543500,1543500,1552500,1567500,1597500][step];
   const e=qEvent("da7b20077d49459c8f4eb522",fr?"Décret de Fatalis":"Doom’s Decree",lines,score,
     [[64,1500000],[65,1600000],[66,1700000]]);
+  delete e.milestone.brackets[0].objective.tiers[65].rewards;
   e.milestone.brackets[0].objective.progress.completedTier=64;
   return e;
 };
@@ -252,8 +253,6 @@ const phase2RewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.t
 phase2Event.milestone.brackets[0].objective.tiers[phase2RewardTier].rewards={
   allOf:[{item:{id:"REWARD_REF_TEST"},quantity:1}]
 };
-const phase2UnknownRewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.tiers)[1];
-delete phase2Event.milestone.brackets[0].objective.tiers[phase2UnknownRewardTier].rewards;
 phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
@@ -792,7 +791,7 @@ try{
     assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier/);
     const rewardDetails=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})}).first();
     await rewardDetails.locator(":scope > summary").click();
-    assert.match(await rewardDetails.innerText(),/Palier 62/);
+    assert.match(await rewardDetails.innerText(),/Palier 65/);
     assert.match(await rewardDetails.innerText(),/Détails des récompenses indisponibles/);
     const description=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
     await description.locator(":scope > summary").click();
