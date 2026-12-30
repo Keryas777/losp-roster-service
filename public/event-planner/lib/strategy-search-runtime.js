@@ -3,6 +3,44 @@ import { buildCommandPlanningAnalysis } from "./command-center.js";
 import { buildStrategicOptimization } from "./strategy-model.js";
 import { strategicRelevance } from "./strategic-relevance.js";
 
+const dynamicAnalysisCaches=new WeakMap();
+const DEFAULT_DYNAMIC_RECEIPT_SIGNATURES=4;
+function dynamicReceiptSignature(receipts){
+  return JSON.stringify(Object.entries(receipts&&typeof receipts==="object"?receipts:{})
+    .filter(([id,value])=>typeof id==="string"&&Number.isSafeInteger(value)&&value!==0)
+    .sort(([a],[b])=>a.localeCompare(b)));
+}
+function dynamicAnalysisCacheFor(snapshot,roster,receipts,maxReceiptSignatures=DEFAULT_DYNAMIC_RECEIPT_SIGNATURES,profile=null){
+  let byRoster=dynamicAnalysisCaches.get(snapshot);
+  if(!byRoster){byRoster=new WeakMap();dynamicAnalysisCaches.set(snapshot,byRoster);}
+  let byReceipt=byRoster.get(roster);
+  if(!byReceipt){byReceipt=new Map();byRoster.set(roster,byReceipt);}
+  const signature=dynamicReceiptSignature(receipts);
+  let entries=byReceipt.get(signature);
+  if(entries)byReceipt.delete(signature);
+  else entries=new WeakMap();
+  byReceipt.set(signature,entries);
+  const limit=Number.isSafeInteger(maxReceiptSignatures)
+    ?Math.max(1,Math.min(16,maxReceiptSignatures)):DEFAULT_DYNAMIC_RECEIPT_SIGNATURES;
+  while(byReceipt.size>limit){
+    byReceipt.delete(byReceipt.keys().next().value);
+    if(profile)profile.analysisCacheEvictions=(profile.analysisCacheEvictions||0)+1;
+  }
+  return entries;
+}
+function cachedDynamicAnalysis(cache,key,profile,compute){
+  if(cache?.has(key)){
+    if(profile)profile.analysisCacheHits=(profile.analysisCacheHits||0)+1;
+    return cache.get(key);
+  }
+  const analysis=compute();
+  cache?.set(key,analysis);
+  if(profile){
+    profile.analysisCacheMisses=(profile.analysisCacheMisses||0)+1;
+    profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;
+  }
+  return analysis;
+}
 function activeIsoClass(id,roster){
   const entry=(Array.isArray(roster)?roster:[]).find(row=>String(row?.id)===String(id));
   const value=entry?.iso8?.active;
@@ -81,10 +119,13 @@ export function buildDynamicSearchModel(snapshot,profile=null){
   }
   return model;
 }
-export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true){
+export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=null,shouldContinue=()=>true,useAnalysisCache=true,
+  maxReceiptSignatures=DEFAULT_DYNAMIC_RECEIPT_SIGNATURES){
   const started=performance.now();
   const simulatedAnalyses=[];
   const services=prepareServices(snapshot,simulated.roster,simulated);
+  const analysisCache=useAnalysisCache
+    ?dynamicAnalysisCacheFor(snapshot,simulated.roster,simulated.receipts,maxReceiptSignatures,profile):null;
   for(const source of snapshot.sources||[]){
     await new Promise(resolve=>setTimeout(resolve,0));
     if(!shouldContinue())return [];
@@ -92,39 +133,43 @@ export async function discoverDynamicStrategyOptions(simulated,snapshot,profile=
     if(source.kind==="command"){
       const series=[];
       for(const row of source.feeders||[]){
-        const feederStarted=performance.now();
         await new Promise(resolve=>setTimeout(resolve,0));
         if(!shouldContinue())return [];
-        const feederAnalysis=analyzeMilestoneEvent({eventEn:row.feeder,eventFr:row.eventFr,roster:simulated.roster,
-          rosterKnown:Array.isArray(simulated.roster),characters:snapshot.characters,traitCatalog:snapshot.traitCatalog,
-          teamAliases:snapshot.teamAliases,resourceCatalog:snapshot.resourceCatalog,stock:services.stockFor});
+        const feederAnalysis=cachedDynamicAnalysis(analysisCache,row,profile,()=>{
+          const feederStarted=performance.now();
+          const analysis=analyzeMilestoneEvent({eventEn:row.feeder,eventFr:row.eventFr,roster:simulated.roster,
+            rosterKnown:Array.isArray(simulated.roster),characters:snapshot.characters,traitCatalog:snapshot.traitCatalog,
+            teamAliases:snapshot.teamAliases,resourceCatalog:snapshot.resourceCatalog,stock:services.stockFor});
+          if(profile){
+            const elapsed=performance.now()-feederStarted;
+            profile.dynamicEventAnalysisMs=(profile.dynamicEventAnalysisMs||0)+elapsed;
+            profile.maxDynamicEventAnalysisMs=Math.max(profile.maxDynamicEventAnalysisMs||0,elapsed);
+          }
+          return analysis;
+        });
         if(feederAnalysis?.supported)series.push({feeder:row.feeder,analysis:feederAnalysis});
-        if(profile){
-          const elapsed=performance.now()-feederStarted;
-          profile.dynamicEventAnalysisMs=(profile.dynamicEventAnalysisMs||0)+elapsed;
-          profile.maxDynamicEventAnalysisMs=Math.max(profile.maxDynamicEventAnalysisMs||0,elapsed);
-          profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;
-        }
       }
       const planned=buildCommandPlanningAnalysis({wrapper:source.wrapper,series,tiersById:source.tiersById||{},
         occurrences:snapshot.occurrences||[],now:snapshot.now});
       if(planned.analysis?.supported)simulatedAnalyses.push({...planned.analysis,event:{...planned.analysis.event,
         points:planned.analysis.event.points+(simulated.points?.[eventId]||0),name:source.name}});
     }else{
-      const eventStarted=performance.now();
       const eventEn=source.eventEn,eventFr=source.eventFr;
       if(eventEn?.milestone){
-        const next=analyzeMilestoneEvent({eventEn,eventFr,roster:simulated.roster,
-          rosterKnown:Array.isArray(simulated.roster),characters:snapshot.characters,traitCatalog:snapshot.traitCatalog,
-          teamAliases:snapshot.teamAliases,now:snapshot.now,stock:services.stockFor});
+        const next=cachedDynamicAnalysis(analysisCache,source,profile,()=>{
+          const eventStarted=performance.now();
+          const analysis=analyzeMilestoneEvent({eventEn,eventFr,roster:simulated.roster,
+            rosterKnown:Array.isArray(simulated.roster),characters:snapshot.characters,traitCatalog:snapshot.traitCatalog,
+            teamAliases:snapshot.teamAliases,now:snapshot.now,stock:services.stockFor});
+          if(profile){
+            const elapsed=performance.now()-eventStarted;
+            profile.dynamicEventAnalysisMs=(profile.dynamicEventAnalysisMs||0)+elapsed;
+            profile.maxDynamicEventAnalysisMs=Math.max(profile.maxDynamicEventAnalysisMs||0,elapsed);
+          }
+          return analysis;
+        });
         if(next?.supported)simulatedAnalyses.push({...next,event:{...next.event,
           points:next.event.points+(simulated.points?.[eventId]||0),name:source.name}});
-      }
-      if(profile){
-        const elapsed=performance.now()-eventStarted;
-        profile.dynamicEventAnalysisMs=(profile.dynamicEventAnalysisMs||0)+elapsed;
-        profile.maxDynamicEventAnalysisMs=Math.max(profile.maxDynamicEventAnalysisMs||0,elapsed);
-        profile.eventsReanalyzed=(profile.eventsReanalyzed||0)+1;
       }
     }
   }

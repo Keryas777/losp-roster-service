@@ -55,6 +55,13 @@ function frenchCombat(s){
 }
 export function parseCombatDescription(text){
   const s=clean(text);
+  const composite=s.match(/^(?:complete|finish|clear|terminer|terminez|finir|achever)\s+(?:the|la|le|l')?(.+?)\s+(?:to unlock|pour debloquer)\s+(.+?)\s+(?:and use (?:him|her|them|the character)|et l'utiliser)\s+(?:in (?:a )?battle|to fight|au combat)[.!]?$/);
+  if(composite){
+    const activity=composite[1].trim().replace(/^(?:the|la|le|l')\s*/,"");
+    const characterName=composite[2].trim();
+    if(activity&&characterName)return {kind:"fight",mode:"any",modes:["any"],subject:{type:"named",name:characterName},
+      unit:"combat",unlockPrerequisite:{activity,characterName}};
+  }
   const passage=s.match(/^(?:terminer|terminez|complete|finish)\s+(?:un|une|the|a|an)\s+(?:passage|run|round|stage)\s+(?:dans|in)\s+(.+)$/);
   if(passage){
     const mode=modes.find(([,pattern])=>pattern.test(passage[1]))?.[0];

@@ -5,7 +5,8 @@ import { actionCountLabel, actionMembersForCharacter, directRewardsForActionMemb
 import { classifyObjective } from "../../public/event-planner/lib/classify.js";
 import { analyzeMilestoneEvent } from "../../public/event-planner/lib/event-analysis.js";
 import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
-import { normalizeTierRewards } from "../../public/event-planner/lib/event-analysis.js";
+import { normalizeTierRewards, mapObjectiveDirectRewards } from "../../public/event-planner/lib/event-analysis.js";
+import { parseCombatDescription } from "../../public/event-planner/lib/combat-language.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
   character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
@@ -197,4 +198,53 @@ test("archived Tyrannie d’émeraude ISO P4 level 3 methods resolve through off
   assert.equal(result.actions[0].status,"doable");
   assert.equal(result.actions[0].requirementDetails[0].status,"met");
   assert.ok(result.actions.slice(1).every(action=>action.status==="blocked"&&action.reason?.code==="iso"));
+});
+
+
+test("composite unlock-and-use objectives retain the separate unlock prerequisite",()=>{
+  const annihilus=parseCombatDescription("Terminer la Dimension Noire IX pour débloquer Annihilus et l’utiliser au combat");
+  const magik=parseCombatDescription("Terminer Première Briseuse : Magik pour débloquer Magik (Briseuse) et l’utiliser au combat");
+  assert.equal(annihilus.kind,"fight");
+  assert.equal(annihilus.subject.name,"Annihilus");
+  assert.deepEqual(annihilus.unlockPrerequisite,{activity:"dimension noire ix",characterName:"annihilus"});
+  assert.equal(magik.kind,"fight");
+  assert.equal(magik.subject.name,"Magik (briseuse)");
+  assert.match(magik.unlockPrerequisite.activity,/premiere briseuse/);
+});
+
+test("direct rewards map to their unique objective and are never copied across characters",()=>{
+  const scores=[
+    {id:"vision-g19",rewardTier:1},
+    {id:"crossbones-g19",rewardTier:2}
+  ];
+  const objective={tiers:{
+    "0":{rewards:{allOf:[
+      {item:{id:"STRIKE",name:"Jetons du S.T.R.I.K.E.",type:"currency"},quantity:20},
+      {item:{id:"GOLD",name:"Or"},quantity:250000}
+    ]}},
+    "1":{rewards:{allOf:[
+      {item:{id:"STRIKE",name:"Jetons du S.T.R.I.K.E.",type:"currency"},quantity:30},
+      {item:{id:"GOLD",name:"Or"},quantity:250000}
+    ]}}
+  }};
+  const vision=mapObjectiveDirectRewards(scores[0],0,objective,objective,"briseur",scores);
+  const crossbones=mapObjectiveDirectRewards(scores[1],1,objective,objective,"briseur",scores);
+  assert.deepEqual(vision.directRewards.map(row=>[row.id,row.quantity]),[["STRIKE",20],["GOLD",250000]]);
+  assert.deepEqual(crossbones.directRewards.map(row=>[row.id,row.quantity]),[["STRIKE",30],["GOLD",250000]]);
+  assert.notDeepEqual(vision.directRewards,crossbones.directRewards);
+  const ambiguous=mapObjectiveDirectRewards({id:"shared",rewardTier:1},2,objective,objective,"briseur",
+    [...scores,{id:"second-owner",rewardTier:1}]);
+  assert.deepEqual(ambiguous.directRewards,[]);
+  assert.equal(ambiguous.directRewardDataKnown,false);
+});
+
+test("dynamic action steps expose only rewards credited by that transition",()=>{
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("direct",[
+    {tier:1,goal:5,rewards:[]}
+  ]),claimableTiersKnown:true}],targets:{direct:1},stock:{},
+    discoverOptions:()=>[{id:"vision-action",kind:"action",label:"Combattre avec Vision",maxUses:1,
+      gains:{direct:5},receiptRows:[{key:"direct:vision-g19",resource:"STRIKE",quantity:20,requiredUses:1}],
+      presentation:{mode:"war"}}]});
+  const step=result.strategies[0].steps.find(row=>row.id==="vision-action");
+  assert.deepEqual(step.rewards,[{resource:"STRIKE",quantity:20}]);
 });

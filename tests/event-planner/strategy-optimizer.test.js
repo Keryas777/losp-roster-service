@@ -468,3 +468,16 @@ test("async dynamic search yields progressive snapshots and matches the synchron
     strategy.steps.some(step=>step.kind==="claim")||strategy.steps.some(step=>step.kind==="upgrade"))));
   assert.ok(progress.at(-1).nodes<=candidate.nodes);
 });
+
+
+test("dynamic action steps expose only rewards credited by that transition",()=>{
+  const result=optimizeDynamicStrategicPlan({now,events:[{...event("direct",[
+    {tier:1,goal:5,rewards:[]}
+  ]),claimableTiersKnown:true}],targets:{direct:1},stock:{},
+    discoverOptions:()=>[{id:"vision-action",kind:"action",label:"Combattre avec Vision",maxUses:1,
+      gains:{direct:5},receiptRows:[{key:"direct:vision-g19",resource:"STRIKE",quantity:20,requiredUses:1,
+        metadata:{name:"Jetons du S.T.R.I.K.E.",characterId:"Vision",type:"currency"}}],
+      presentation:{mode:"war"}}]});
+  const step=result.strategies[0].steps.find(row=>row.id==="vision-action");
+  assert.deepEqual(step.rewards,[{resource:"STRIKE",quantity:20,name:"Jetons du S.T.R.I.K.E.",characterId:"Vision",type:"currency"}]);
+});

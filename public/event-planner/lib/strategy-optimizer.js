@@ -43,6 +43,10 @@ function sanitizeOption(option, eventIds, now) {
     typeof row?.key==="string"&&typeof row.resource==="string"&&safeQty(row.quantity)!==null&&
     safeQty(row.requiredUses)!==null&&row.requiredUses>0)
     .map(row=>({key:row.key,resource:row.resource,quantity:row.quantity,requiredUses:row.requiredUses,
+      ...(row.metadata&&typeof row.metadata==="object"?{metadata:Object.fromEntries(Object.entries(row.metadata)
+        .filter(([key,value])=>["name","characterId","type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+          "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId","icon"].includes(key)&&
+          (typeof value==="string"||typeof value==="number"||typeof value==="boolean")))}:{}),
       requiresAny:Array.isArray(row.requiresAny)?row.requiresAny.filter(group=>Array.isArray(group)&&group.length&&group.every(id=>typeof id==="string")):[]}));
   return {id:option.id,kind:option.kind,receiptRows,category:option.kind==="upgrade"?
     "upgrade:"+(option.presentation?.kind||"other"):option.kind==="spend"?
@@ -809,7 +813,15 @@ function dynamicTransition(state,option,events,knownStock,now,rosterRowIdFor){
     next.strategicScore=[...next.strategicChars.values()].filter(Number.isFinite)
       .reduce((sum,value)=>sum+value,0)/(next.strategicChars.size||1);
   }
+  const directRewards=(option.receiptRows||[]).filter(row=>!state.receiptKeys.has(row.key)&&next.receiptKeys.has(row.key))
+    .map(row=>({resource:row.resource,quantity:row.quantity,...(row.metadata||{})}));
+  const directTotals=directRewards.reduce((totals,row)=>({...totals,[row.resource]:(totals[row.resource]||0)+row.quantity}),{});
+  const automaticRewards=Object.entries(next.receipts).map(([resource,quantity])=>({
+    resource,quantity:quantity-(state.receipts?.[resource]||0)-(directTotals[resource]||0)
+  })).filter(item=>Number.isSafeInteger(item.quantity)&&item.quantity>0);
+  const newlyReceived=[...directRewards,...automaticRewards];
   next.lastStep={id:option.id,kind:option.kind,label:option.label,uses:1,costs:costRows.map(row=>({...row})),gains,
+    ...(newlyReceived.length?{rewards:newlyReceived}:{}),
     presentation:option.presentation||null,discoveredAtDepth:state.depth,
     ...(timeDelay>0?{timeDelaySeconds:timeDelay,simulatedAt:nextTime}:{})};
   next.lastChoice={id:option.id,uses:1,kind:option.kind};next.depth++;

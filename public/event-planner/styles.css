@@ -141,7 +141,7 @@ footer a{color:var(--muted)}
 .cc-plan-action-head>strong{grid-column:2;min-width:0;overflow-wrap:anywhere}
 .cc-plan-action-count{grid-column:3;flex:0 0 auto;padding:3px 7px;border-radius:8px;background:var(--panel2);color:var(--text);font-size:11px;font-weight:750;text-align:right}
 .cc-plan-action>.row-detail{line-height:1.5}
-.cc-plan-rewards{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:5px}
+.cc-plan-rewards{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:7px}
 .cc-plan-rewards .cc-reward{max-width:100%;overflow-wrap:anywhere}
 .cc-plan-rewards .reward-icon{width:22px;height:22px;object-fit:contain}
 .cc-plan-unknown{margin:.55rem 0;padding:9px 10px;border:1px solid rgba(241,199,123,.25);border-radius:10px;background:rgba(241,199,123,.06)}
@@ -453,7 +453,7 @@ footer a{color:var(--muted)}
 .planner-summary-metrics strong{font-size:clamp(1.05rem,4.5vw,1.3rem)}
 .planner-target-rewards{display:grid;gap:3px;padding:2px 4px}
 .planner-reward-preview{display:flex;flex-wrap:wrap;gap:5px}
-.planner-reward-chip{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;min-height:32px}
+.planner-reward-chip{display:inline-flex;align-items:center;gap:8px;font-size:.8rem;min-height:32px}
 .planner-reward-chip img{width:28px;height:28px;flex-basis:28px}
 .planner-more{margin:0;padding:0 4px;border-top:1px solid var(--border)}
 .planner-more>summary{min-height:44px;line-height:1.3;font-size:.9rem}

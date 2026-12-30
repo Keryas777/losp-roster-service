@@ -218,8 +218,14 @@ function actionReceipts(action,available,requiresAny){
   const requiredUses=Math.ceil(action.remaining/action.pointsPerAction);
   if(requiredUses<=0||requiredUses>available)return [];
   return action.directRewards.filter(reward=>typeof reward?.id==="string"&&!reward.premium&&!reward.choice&&Number.isSafeInteger(reward.quantity)&&reward.quantity>=0)
-    .map((reward,index)=>({key:"objective:"+action.objectiveRewardId+":"+index,resource:reward.id,
-      quantity:reward.quantity,requiredUses,requiresAny}));
+    .map((reward,index)=>{
+      const metadata={};
+      for(const field of ["name","characterId","type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
+        "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId","icon"])
+        if(typeof reward[field]==="string"||typeof reward[field]==="number"||typeof reward[field]==="boolean")metadata[field]=reward[field];
+      return {key:"objective:"+action.objectiveRewardId+":"+index,resource:reward.id,quantity:reward.quantity,
+        requiredUses,requiresAny,...(Object.keys(metadata).length?{metadata}:{})};
+    });
 }
 function combatOption(group,index){
   const characters=[...group.characters.values()];

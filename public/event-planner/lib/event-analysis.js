@@ -114,7 +114,8 @@ export function normalizeTierRewards(tier, fallbackTier = null) {
     const allOf=select(preferred.allOf,fallback.allOf);
     const anyOf=select(preferred.anyOf,fallback.anyOf);
     const semanticFields=["type","starLevel","yellowStars","redStars","diamondLevel","diamonds",
-        "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId"];
+        "promotion","rank","isoTier","isoLevel","phase","tier","rarity","classId","starColor","promotionType",
+        "rewardType","characterRewardType","isUnlock","unlock","fragments"];
     const normalize=(items,choice)=>items.map((reward) => {
         const item = reward.item || reward;
         const normalized={ id:item.id||null,name: cleanText(item.name || ''), characterId: item.characterId || null,
@@ -127,6 +128,25 @@ export function normalizeTierRewards(tier, fallbackTier = null) {
         return normalized;
     });
     return [...normalize(allOf,false),...normalize(anyOf,true)];
+}
+
+export function mapObjectiveDirectRewards(entry,index,objective,frObjective,eventId,scoringRows){
+    const value=Number(entry?.rewardTier),rewardTier=Number.isSafeInteger(value)&&value>0?value:null;
+    if(!rewardTier)return {};
+    const owners=(scoringRows||[]).filter(row=>Number(row?.rewardTier)===rewardTier);
+    const stable=entry?.id??entry?.scoringId??entry?.objectiveId??entry?.key??index;
+    const common={objectiveRewardId:String(eventId)+":"+String(stable)+":"+rewardTier,directRewardTier:rewardTier-1};
+    if(owners.length!==1)return {...common,directRewards:[],directRewardDataKnown:false,directRewardMapping:"ambiguous"};
+    const tierKey=String(rewardTier-1),enTier=objective?.tiers?.[tierKey],frTier=frObjective?.tiers?.[tierKey];
+    const hasStructure=tier=>Array.isArray(tier?.rewards?.allOf)||Array.isArray(tier?.rewards?.anyOf);
+    const known=hasStructure(enTier)||hasStructure(frTier);
+    const rewards=known?normalizeTierRewards(frTier,enTier).filter(reward=>
+        typeof reward.id==="string"&&!reward.id.startsWith("EVTA_META_")):[];
+    const progress=objective?.progress||{};
+    const claimed=Array.isArray(progress.claimedTiers)?progress.claimedTiers.includes(rewardTier-1):null;
+    const claimable=Array.isArray(progress.claimableTiers)?progress.claimableTiers.includes(rewardTier-1):null;
+    return {...common,directRewards:rewards,directRewardDataKnown:known,
+        directRewardClaimState:{claimed,claimable}};
 }
 
 // Plusieurs méthodes sous un même plafond : acceptées seulement si aucune n'est liée au roster
@@ -245,6 +265,7 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
     const bracketIndex = (milestone?.brackets || []).findIndex((bracket) => bracket?.objective && typeof bracket.objective === 'object');
     const objective = milestone?.brackets?.[bracketIndex]?.objective;
     const capped = uniqueScoringRows(scoring.cappedScorings || []);
+    const scoringRows=capped.map(({entry})=>entry);
     const methods = scoring.methods || [];
     if (!objective || (capped.length === 0 && methods.length === 0)) return { supported: false, reason: 'no-scoring-data' };
 
@@ -330,6 +351,8 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             const subject=resolved?.type==='trait'?{type:'trait',traitId:resolved.traitId,team:resolved.team}:
                 resolved?.type==='character'?{type:'character'}:null;
             actions.push({index,kind:parsed.kind,mode:parsed.mode||null,modes:parsed.modes||[],label,labelEn,premium,character,subject,
+                ...(parsed.unlockPrerequisite?{unlockPrerequisite:parsed.unlockPrerequisite}:{}),
+                ...mapObjectiveDirectRewards(entry,index,objective,frObjective,eventEn?.id,scoringRows),
                 interpretationState:parsed.kind==='unknown'?'unrecognized':'recognized',completionState:'completed',
                 eligibilityState:'not-evaluated',progressState:'available',requirements:parsed.requirements||{},resource:null,resourceLabel:null,pointsPerAction,
                 cap,progress:progressSoFar,remaining:0,remainingActions:0,loginResetWindows:parsed.kind==='login'?loginResetWindows:null,fightsLeft:0,
@@ -420,7 +443,10 @@ export function analyzeMilestoneEvent({ eventEn, eventFr, roster = [], rosterKno
             soFarUnits: Math.floor(progressSoFar / pointsPerAction), capUnits: Math.ceil(cap / pointsPerAction), remainingUnits: Math.ceil(remaining / pointsPerAction)
         } : {};
         actions.push({
-            index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject, progressState: progressKnown && capKnown ? 'available' : 'unknown',
+            index, kind: parsed.kind, mode: parsed.mode || null, modes: parsed.modes || [], label, labelEn, premium, character, subject,
+            ...(parsed.unlockPrerequisite?{unlockPrerequisite:parsed.unlockPrerequisite}:{}),
+            ...mapObjectiveDirectRewards(entry,index,objective,frObjective,eventEn?.id,scoringRows),
+            progressState: progressKnown && capKnown ? 'available' : 'unknown',
             interpretationState:'recognized',completionState:remaining===null?'unknown':'incomplete',
             eligibilityState:['rosterUnavailable','statUnavailable','traitDataUnavailable','combatAvailabilityUnknown','combatUnavailable'].includes(unmet?.code)?'unknown':unmet?'unmet':'eligible',
             requirements, combatRole:parsed.combatRole||null,winRequired:parsed.winRequired===true,requirementDetails, ...resourceFields(parsed.resource), resourceLabel: RESOURCES[parsed.resource]?.label?.fr || parsed.resourceLabel || null,
