@@ -2547,7 +2547,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
       const requestId=++state.strategySearchRequestId,budget=Number(budgetSelect.value);
       state.strategySearchBudget=budget;workerResultHost.replaceChildren();
       status.textContent="Recherche en arrière-plan · "+fmt(budget)+" transitions maximum.";
-      cancelButton.disabled=false;
+      loading.hidden=false;loadingText.textContent=status.textContent;cancelButton.disabled=false;
       const workerStartedAt=performance.now(),workerProfile=profile?{...profile,startedAt:workerStartedAt,
         inputPreparationMs:performance.now()-profile.startedAt,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
         modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
@@ -2577,6 +2577,8 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
         runs.push(workerProfile);if(runs.length>50)runs.splice(0,runs.length-50);window.__MADDOXX_PROFILE_RUNS__=runs;
       };
       try{
+        loadingText.textContent="Démarrage du moteur en arrière-plan…";
+        const setupStartedAt=performance.now();
         const run=startDynamicSearchWorker({input,
           onProgress:result=>{
             if(requestId!==state.strategySearchRequestId)return;
@@ -2589,6 +2591,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
             }
             status.textContent="Résultat provisoire · "+fmt(result.nodes||0)+" transitions · profondeur "+
               fmt(result.strategies?.[0]?.steps?.length||0)+" · recherche en cours.";
+            loadingText.textContent=status.textContent;
             if(profilePanel)profilePanel.update(workerProfile);
           },
           onComplete:result=>{
@@ -2600,6 +2603,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
               workerProfile.truncated=result.truncated===true;workerProfile.strategyCount=result.strategies?.length||0;recordProfile();
             }
             renderDynamicWorkerResult(workerResultHost,result,analysis,selectedRows,id,missing,keys,getCost,stockFor);
+            loading.hidden=true;
             status.textContent=result.truncated?
               "Recherche terminée avec une limite atteinte · "+fmt(result.nodes||0)+" transitions.":
               "Recherche terminée · "+fmt(result.nodes||0)+" transitions.";
@@ -2608,18 +2612,21 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
           onError:error=>{
             if(requestId!==state.strategySearchRequestId)return;
             state.strategySearchWorker=null;status.textContent="Worker indisponible · "+String(error?.message||"échec du calcul");
+            loadingText.textContent=status.textContent;loading.querySelector(".loading-spinner")?.remove();
             cancelButton.disabled=true;if(workerProfile){workerProfile.workerError=true;recordProfile();}
           }
         });
+        if(workerProfile)workerProfile.workerSetupMs=performance.now()-setupStartedAt;
         state.strategySearchWorker=run;
         cancelButton.onclick=()=>{
           if(requestId!==state.strategySearchRequestId)return;
           run.cancel();state.strategySearchWorker=null;state.strategySearchRequestId++;
           status.textContent="Recherche annulée · résultat provisoire conservé.";
-          cancelButton.disabled=true;if(workerProfile){workerProfile.cancelled=true;recordProfile();}
+          loading.hidden=true;cancelButton.disabled=true;if(workerProfile){workerProfile.cancelled=true;recordProfile();}
         };
       }catch(error){
         status.textContent="Worker indisponible · "+String(error?.message||"échec du calcul");
+        loadingText.textContent=status.textContent;loading.querySelector(".loading-spinner")?.remove();
         cancelButton.disabled=true;if(workerProfile){workerProfile.workerError=true;recordProfile();}
       }
     };
@@ -2669,6 +2676,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     more.dataset.expandPersonalSearch="";host.append(more);
   }
   if(result.searchMode==="bounded")host.append(el("p","row-detail","Une meilleure combinaison peut exister."));
+  loading.hidden=true;
   if(profilePanel)host.append(profilePanel.element);
   if(profile){
     stopFrameMonitor();
