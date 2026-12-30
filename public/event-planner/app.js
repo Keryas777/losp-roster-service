@@ -2336,24 +2336,48 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     const key=upgradeCostKey(target),failure=state.upgradeCostFailures.get(key);
     return !state.upgradeCosts.has(key)&&(!failure||failure.retryAt<=Date.now());
   });
+  let costStatus=null,costCount=null;
+  const createCostStatus=()=>{
+    const box=el("div","loading-state planner-cost-status"),spin=el("span","loading-spinner");
+    const copy=el("span","","Vérification des coûts disponibles…"),count=el("span","row-detail");
+    spin.setAttribute("aria-hidden","true");box.setAttribute("role","status");box.setAttribute("aria-live","polite");
+    box.append(spin,copy,count);costStatus=box;costCount=count;return box;
+  };
   if(missing.length&&!state.strategyDiscoveryJob){
-    const namespace=state.storageNamespace;let lastRefresh=Date.now();
+    const namespace=state.storageNamespace,box=createCostStatus();
+    host.append(box);state.strategyDiscoveryProgress={done:0,total:missing.length};
     const job=ensureUpgradeCosts(discovery,(done,total)=>{
       if(state.storageNamespace!==namespace)return;
-      if(done!==total&&Date.now()-lastRefresh>2500){lastRefresh=Date.now();state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
+      state.strategyDiscoveryProgress={done,total};
+      if(costCount)costCount.textContent=total?\` · \${fmt(done)}/\${fmt(total)}\`:"";
     });
     state.strategyDiscoveryJob=job;
     job.finally(()=>{
       if(state.strategyDiscoveryJob===job)state.strategyDiscoveryJob=null;
+      state.strategyDiscoveryProgress=null;
       if(state.storageNamespace===namespace){state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();}
     });
   }
-  if(state.strategyDiscoveryJob)host.append(el("p","row-detail","Vérification des coûts disponibles…"));
-  else {
+  if(state.strategyDiscoveryJob){
+    if(!costStatus){
+      const progress=state.strategyDiscoveryProgress||{done:0,total:missing.length};
+      createCostStatus();costCount.textContent=progress.total?\` · \${fmt(progress.done)}/\${fmt(progress.total)}\`:"";
+    }
+    if(!costStatus.isConnected)host.append(costStatus);
+  }else{
     const costStates=discovery.map(lever=>getCost(lever)?.status||"unavailable");
-    if(costStates.length&&costStates.some(status=>status!=="known"))
-      host.append(el("p","row-detail",costStates.some(status=>status==="known")
-        ?"Coûts partiellement disponibles":"Coûts indisponibles"));
+    if(costStates.length&&costStates.some(status=>status!=="known")){
+      const failures=discovery.map(lever=>upgradeCostTarget(lever)).filter(Boolean)
+        .filter(target=>state.upgradeCostFailures.get(upgradeCostKey(target))?.retryAt>Date.now());
+      const label=costStates.some(status=>status==="known")?"Coûts partiellement disponibles":"Coûts indisponibles";
+      host.append(el("p","row-detail",label+(failures.length?\` · \${failures.length} vérification(s) à relancer\`:"")));
+      if(failures.length){
+        const retry=el("button","button button-secondary","Réessayer les coûts");retry.type="button";
+        retry.addEventListener("click",()=>{for(const target of failures)state.upgradeCostFailures.delete(upgradeCostKey(target));
+          state.strategyCostRevision=(state.strategyCostRevision||0)+1;refreshStrategyView();});
+        host.append(retry);
+      }
+    }
   }
   const analyses=selectedRows.map(row=>({...row.analysis,event:{...row.analysis.event,name:row.name},strategyLevers:(row.analysis.strategyLevers||row.analysis.levers||[])
     .filter(lever=>{const target=upgradeCostTarget(lever);return target&&keys.has(upgradeCostKey(target));})}));
