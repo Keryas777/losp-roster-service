@@ -1,0 +1,55 @@
+name: Maddoxx V1.1 roster signature cache ablation
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "benchmarks/maddoxx-v10/**"
+      - "benchmarks/maddoxx-v11/**"
+      - "public/event-planner/lib/strategy-optimizer.js"
+      - ".github/workflows/maddoxx-v11-roster-signature-ablation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maddoxx-v11-signature-ablation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signature-ablation:
+    name: Same-runner roster signature cache ablation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e8a9503603413417cb4c1a297e76e86fa962391a
+          path: pre-cache-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Save active candidate source
+        run: cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/maddoxx-v11-candidate-optimizer.js"
+      - name: Compare matched budgets on synthetic E
+        run: |
+          mkdir -p artifacts/maddoxx-v11/signature-ablation
+          for budget in 1200 10000; do
+            cp pre-cache-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/signature-ablation/pre-$budget.json"
+            cp "$RUNNER_TEMP/maddoxx-v11-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/signature-ablation/post-$budget.json"
+            node benchmarks/maddoxx-v11/compare-ablation.mjs "artifacts/maddoxx-v11/signature-ablation/pre-$budget.json" "artifacts/maddoxx-v11/signature-ablation/post-$budget.json" "$budget"
+          done
+          cp "$RUNNER_TEMP/maddoxx-v11-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+      - name: Upload raw ablation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-roster-signature-ablation
+          path: artifacts/maddoxx-v11/signature-ablation/*.json
+          if-no-files-found: warn
+          retention-days: 14

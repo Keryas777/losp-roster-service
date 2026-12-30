@@ -1,0 +1,160 @@
+# Maddoxx — moteur de calcul V1.0
+
+Point de reprise du laboratoire indépendant, 28 décembre 2026.
+
+## État initial vérifié
+
+- La PR V3.4 #325 est ouverte en brouillon sur \`work/maddoxx-v34-dynamic-planner\`, tête \`b7c9f38449dcc0b72a2e5a740511ae7f43ce9c9a\`.
+- La V3.4 est le parent de ce laboratoire. La nouvelle branche \`work/maddoxx-calculation-engine-v10-20261228\` et la PR brouillon #326 restent séparées de #325.
+- La version Cloudflare active a été lue directement : Worker \`losp-roster-service\`, version \`6a7beb1b-44e5-4826-b8c7-14801031d621\`, 100 %, annotée \`git:dffaa1cd392cdf31ffd72fc15de3c9dd69098abc\`. Le contrôle du manifeste de version confirme 33 bindings et l’API confirme les quatre cron existants. Aucun paramètre ni déploiement n’a été modifié.
+- Les PR #261, #319, #324, #325, #739 et #804 ont été relues. Elles restent ouvertes en brouillon et ne sont pas modifiées par ce laboratoire.
+- Les pièces jointes de cette conversation marquées indisponibles n’ont pas été lues. Aucun snapshot de roster ou d’inventaire réel n’est employé.
+
+## Audit statique V3.4
+
+Le chemin d’exécution passe par \`renderStrategyForTarget\` dans \`public/event-planner/app.js\`, puis par \`buildStrategicOptimization\` dans \`strategy-model.js\` et enfin \`optimizeDynamicStrategicPlan\` dans \`strategy-optimizer.js\`.
+
+À chaque état extrait de la frontière, l’optimiseur appelle \`dynamicDiscover(state)\`. L’adaptateur d’application reconstruit alors les analyses des événements sélectionnés à partir du roster simulé; pour chaque événement ordinaire il rappelle \`analyzeMilestoneEvent\`, et les événements de commandement repassent par leur chaîne d’analyse. Il appelle ensuite \`buildStrategicOptimization(..., discoverOnly: true)\`, qui réextrait les leviers, réévalue leurs coûts et variantes, les prérequis, les actions groupées, les stocks et les options. C’est le candidat principal au coût de découverte répété; il reste à mesurer.
+
+Pour chaque transition candidate, \`dynamicTransition\` copie la totalité du roster et de plusieurs collections de l’état. Le calcul de clé appelle \`dynamicRosterSignature\` (parcours complet du roster avec \`JSON.stringify\`) et sérialise/ordonne les dépenses, reçus, utilisations, conflits et réclamations. Le tri de la frontière recalcule les rangs et relit les seuils de tous les événements. Ces coûts sont multipliés par les transitions tentées. Leur part respective n’est pas encore mesurée.
+
+La recherche utilise une frontière en largeur avec conservation des meilleurs états. L’interface fixe \`maxStates=24\`, \`maxNodes=1200\`, \`maxDepth=32\`, \`maxAlternatives=5\`. Ces limites déclarent une recherche bornée; elles ne prouvent ni exhaustivité ni optimum. L’architecture conserve une récursion réelle et doit garder cette propriété.
+
+Les tests V3.4 rapportés par le dépôt valident 509/509 tests du planificateur et le comportement de la cascade synthétique de dix améliorations. Ils ne constituent pas une mesure de temps, de mémoire ou de capacité sur l’iPhone physique. L’exécution locale de ce tour a échoué avant l’ouverture du workspace; aucune durée n’est revendiquée sur l’appareil.
+
+## Benchmark reproductible — protocole et résultats
+
+Les scénarios A–E sont synthétiques et reproductibles. Aucun scénario F réel n’est disponible dans les éléments accessibles et aucune collecte Scopely n’a été déclenchée.
+
+- A : 1 événement, 5 améliorations, oracle exhaustif sur le petit espace.
+- B : 4 événements, 36 améliorations et gains mutualisés.
+- C : 6 événements, 240 personnages, 180 améliorations.
+- D : 13 améliorations en cascade, récompenses de palier réclamées puis réinvesties.
+- E : 12 événements, 600 personnages, 650 améliorations.
+- Les limites V3.4 restent identiques : 24 états, 1 200 transitions, profondeur 32, 5 alternatives.
+
+Le run séquentiel [52385890855](https://github.com/Keryas777/losp-roster-service/actions/runs/52385890855) a comparé V3.4 au candidat sur un runner Node 22 unique, V3.4 puis candidat pour chaque scénario, avec un échauffement et neuf mesures chaudes. Le V3.4 vient du commit 251c6e1dff15b03a9589f6d97adc32d10f7b40fe; le candidat est au commit 811e4b00ce69975548050578a6cac047ea9516b5. Les valeurs sont des mesures du moteur seul, hors préparation complète des événements par Maddoxx, DOM et réseau.
+
+| Cas | Premier calcul V3.4 / candidat (ms) | Médiane chaude V3.4 / candidat (ms) | Accélération médiane | p95 observé V3.4 / candidat (ms) | Transitions / états | Profondeur / paliers |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 28,536 / 15,812 | 5,398 / 2,777 | 1,94× | 6,952 / 3,657 | 80 / 32 | 6 / 4 |
+| B | 442,820 / 120,109 | 340,288 / 71,670 | 4,75× | 352,121 / 93,513 | 656 / 657 | 32 / 40 |
+| C | 7 065,685 / 825,437 | 6 750,973 / 749,629 | 9,01× | 6 860,967 / 778,918 | 1 200 / 1 201 | 7 / 21 |
+| D | 15,161 / 14,146 | 2,354 / 1,683 | 1,40× | 3,557 / 2,841 | 25 / 26 | 26 / 13 |
+| E | 22 967,588 / 2 722,794 | 22 656,823 / 2 588,948 | 8,75× | 22 814,088 / 2 682,730 | 1 200 / 1 201 | 2 / 6 |
+
+Les états, transitions, profondeur et paliers sont identiques entre variantes dans chaque scénario. A et D terminent leur recherche; B, C et E sont tronqués par les limites existantes. A reste concordant avec l’oracle exhaustif. La première mesure est un seul calcul dans un processus vierge; elle n’est pas une médiane à froid. Le p95 utilise neuf échantillons et, avec la convention percentile du script, correspond au maximum observé. Les mesures précédentes à trois répétitions, notamment le run 52383768240, sont préliminaires et remplacées par cette comparaison séquentielle.
+
+Les transitions par seconde passent respectivement de 14 821 à 28 803 en A, 1 928 à 9 153 en B, 178 à 1 601 en C, 10 621 à 14 854 en D et 53 à 464 en E. Pour ce banc synthétique, les premiers résultats arrivent à la fin de la recherche synchrone; le banc ne produit pas encore de résultat progressif. E reste à 2,59 s chaud, et aucune valeur n’est extrapolée à Safari ou à un roster réel.
+
+### Où part le temps
+
+Le chronométrage additionnel du callback de découverte synthétique donne une médiane d’environ 0,03 à 0,13 ms par recherche, contre 1,7 ms à 22,7 s de temps total V3.4 selon le scénario. Le coût dominant de ces scénarios contrôlés se trouve donc dans le parcours, la sérialisation, le classement et la comparaison des états, pas dans leur filtre synthétique de candidats. Ce callback n’est pas l’adaptateur réel Maddoxx : la reconstruction par analyzeMilestoneEvent, l’interprétation des objectifs et la préparation complète des événements restent à profiler dans l’application. Ce résultat exclut une conclusion prématurée selon laquelle le coût réel de dynamicDiscover serait nul.
+
+### Candidate JavaScript optimisée
+
+La branche applique une copie différée du roster : les états frères partagent le tableau immuable et seule la ligne du personnage modifié est copiée. Des caches WeakMap réutilisent les signatures de roster, les clés d’état et les rangs pendant la recherche. Les coefficients, les limites, la logique de transition récursive et les critères stratégiques sont conservés. Le résultat apparié montre la même exploration observée avec une réduction de temps de 1,40× à 9,01×; ce n’est pas encore une preuve de qualité exhaustive pour B/C/E.
+
+Mémoire, observée sur les processus froids du runner : le maximum RSS retourné par Node est respectivement A 59,9/58,8 MB, B 105,6/88,3 MB, C 217,1/185,0 MB, D 60,0/54,2 MB, E 380,4/322,5 MB (V3.4/candidat). Les deltas heap/RSS à la fin d’une invocation fluctuent fortement avec le ramasse-miettes; ils ne sont pas un pic mémoire. Mesure sur Safari iOS et Android à faire.
+
+Les résultats bruts sont l’artefact maddoxx-v10-matched-js-serial du run ci-dessus, avec rétention de quatorze jours, jusqu’au 11 janvier 2027. Le tableau est la synthèse durable. Le run de référence initial 52377643314 et l’essai apparié à trois répétitions sont conservés dans l’historique Git, mais ne servent plus aux conclusions principales.
+
+## Prototype CP-SAT — comparaison un worker / quatre workers
+
+Le job CP-SAT du run [52385890855](https://github.com/Keryas777/losp-roster-service/actions/runs/52385890855) installe OR-Tools 9.14.6206 et compare 1 à 4 workers. Il utilise un horizon discret de 32 créneaux, des actions connues à l’avance, leurs usages, prérequis, claims et bilans cumulés de ressources. Les durées incluent construction du modèle et résolution, hors démarrage du processus Python.
+
+| Scénario | 1 worker médiane / p95 (ms) | 4 workers médiane / p95 (ms) | Statut | Résultat observé |
+|---|---:|---:|---|---|
+| A | 23,349 / 23,392 | 25,820 / 25,950 | OPTIMAL dans les deux cas | 4 paliers; concorde avec l’oracle |
+| B | 10 106,011 / 10 107,825 | 10 134,365 / 10 210,265 | FEASIBLE dans les deux cas | 40 paliers; aucune preuve d’optimalité |
+| D | 285,636 / 288,462 | 287,001 / 291,567 | OPTIMAL dans les deux cas | Cascade attendue de 13 améliorations et 12 réclamations |
+
+Quatre workers n’apportent pas d’accélération mesurable sur ces cas et sont légèrement plus lents. A et D concordent avec leurs références de qualité. B atteint le même nombre de paliers que le candidat JavaScript, mais le solveur s’arrête à la limite de dix secondes; ses séquences comportent un nombre d’actions différent entre les configurations. Ce n’est donc pas une comparaison de qualité complète. Le candidat JavaScript termine B en 71,670 ms sur le même runner avec les limites de V3.4. CP-SAT n’est pas retenu comme remplacement du moteur dans cette formulation. Il pourra rester un oracle de petits sous-problèmes si un besoin distinct apparaît.
+
+Ce prototype n’actualise pas l’analyse de roster Maddoxx à chaque action, n’explore pas les actions qui deviennent découvrables à partir des états simulés et ne conserve pas encore les coefficients stratégiques dans leur sémantique complète. Un modèle à horizon fixe peut coder les flux de ressources, mais risque de perdre la dynamique ou d’exploser en variables. Il ne valide donc pas la récursion réelle complète.
+
+## Tests et état de livraison
+
+- Tests ciblés du planificateur : 510/510 réussis, y compris le test d’isolation des branches copy-on-write.
+- Parcours Chromium et WebKit : workflow réussi.
+- Validation de fiabilité des collectes : workflow réussi, sans nouvelle collecte.
+- Suite générale des tests Worker/OAuth : 1 300/1 305, les mêmes cinq échecs historiques; aucune nouvelle famille d’échec identifiée. Ces échecs concernent les tests 737, 738, 739, 756 et 757, hors moteur Maddoxx.
+- PR #326 reste ouverte en brouillon. Aucune fusion, aucun déploiement, aucune modification du Worker et aucune prévisualisation privée.
+- Le moteur a été testé sur runner Node avec données synthétiques, pas physiquement sur iPhone.
+- Les profils de préparation d’événements réelle, de rendu, d’annulation, de Web Worker, de Rust/WASM, HiGHS/SCIP, Numba, GPU et de calcul distant restent à réaliser. La comparaison CP-SAT constitue à ce stade le seul prototype combinatoire alternatif mesuré.
+
+## Capacité d’exploration avec budget élargi
+
+Le run séquentiel [52388043230](https://github.com/Keryas777/losp-roster-service/actions/runs/52388043230) a exécuté le scénario E à 10 000 transitions maximum après la paire V3.4/candidat par défaut. Même runner Node 22, une première invocation isolée et neuf mesures chaudes :
+
+| Variante E | Médiane chaude | p95 observé | Transitions | Profondeur | Paliers | Pic RSS Node observé |
+|---|---:|---:|---:|---:|---:|---:|
+| V3.4, limite 1 200 | 21 527 ms | 22 366 ms | 1 200 | 2 | 6 | 377 MB |
+| Candidate, limite 10 000 | 30 866 ms | 31 619 ms | 10 000 | 16 | 48 | 1 877 MB |
+
+La limite plus haute a exploré 8,33 fois plus de transitions et atteint huit fois le nombre de paliers simulés, mais son temps est 1,43 fois supérieur au V3.4 par défaut et le pic RSS mesuré est proche de 1,88 Go. Ce budget n’est donc pas une configuration mobile qualifiée et ne satisfait pas à lui seul la comparaison à temps égal.
+
+Un run séparé [52390328919](https://github.com/Keryas777/losp-roster-service/actions/runs/52390328919) a mesuré la candidate à 7 000 transitions avec trois mesures chaudes et un échauffement : médiane 14 801 ms, maximum/p95 observé 15 513 ms, 7 000 transitions, profondeur 11, 33 paliers, pic RSS Node 1 340 MB. Comparé au V3.4 par défaut, ce run a terminé 31 % plus vite tout en explorant 5,83 fois plus de transitions et atteignant 5,5 fois plus de paliers. Cela démontre une capacité supplémentaire sur ce cas synthétique, à une durée plus courte; ce n’est pas encore une égalité de temps exacte et la mémoire est élevée.
+
+Les scénarios E mesurent des résultats synthétiques, pas une utilité stratégique réelle. Le compteur « paliers » correspond au résultat du banc sur ses 12 événements. B/C/E et ces deux budgets restent tronqués, sans preuve d’optimum. Les p95 avec neuf et trois échantillons sont respectivement leurs maxima selon la convention du script. Les artefacts bruts de ces deux runs expirent le 11 janvier 2027; leurs synthèses sont archivées ici.
+
+## Représentation combinatoire à tester
+
+Une formulation CP-SAT / MIP temporelle est plausible pour les upgrades à usage unique et un horizon fini. Des variables de décision par action et par étape peuvent représenter les choix, prérequis, budgets de ressources, événements et réclamations. Des contraintes de bilan cumulatif garantiraient qu’une récompense ne finance une action qu’après avoir été acquise et réclamée. Une séquence d’optimisations lexicographiques préserverait l’ordre stratégique au lieu de remplacer les coefficients par une somme arbitraire.
+
+Le risque est l’explosion du nombre de variables et la perte d’actions qui émergent seulement d’une analyse du roster simulé. Le prototype devra construire l’univers complet de candidats dérivables du référentiel, et tester les dépendances/actions conditionnelles. Une borne de recherche ou un horizon ne sera jamais décrit comme une preuve d’optimalité.
+
+Prototypes retenus pour qualification :
+1. Référence JavaScript V3.4, puis cache d’index et mutations différentielles sans réduire les transitions accessibles.
+2. CP-SAT time-expanded sur scénarios A/B/D, comparé à l’oracle exhaustif; OR-Tools CP-SAT est prioritaire pour les contraintes entières.
+3. HiGHS comme comparaison MIP pour les parties linéarisables; SCIP pour une vérification complémentaire de licence et de qualité, sans en faire une dépendance web.
+4. NumPy/Numba et Rust natif comme essais de noyaux d’évaluation uniquement si le profil confirme une charge numérique compacte.
+5. Web Worker comme comparaison de fluidité distincte du temps de calcul. Rust/WASM après mesure du noyau natif et du coût de transfert.
+6. WebGPU/CUDA seulement si un sous-problème dense et massivement parallèle apparaît. Le parcours de graphe dépendant de l’état, ses branches et ses objets JS ne justifient pas encore un GPU.
+7. Ray/Colab/Kaggle pour expérimentations synthétiques reproductibles seulement; aucune donnée personnelle et aucune dépendance de production.
+
+La qualité sera d’abord comparée à temps de calcul suffisant contre les mêmes cas et l’oracle A. Puis, à durée égale, seront comparés tiers atteints, amélioration de cascade, ressources et contraintes. Une vitesse d’affichage en cache restera distincte du temps de calcul.
+
+## Contraintes économiques et opérationnelles
+
+Les prototypes doivent rester dans GitHub Actions public, les environnements éphémères gratuits documentés, ou l’exécution locale autorisée. Un notebook Colab/Kaggle n’est pas une infrastructure de production ni un quota garanti. Aucun achat, abonnement, forfait modifié ou service cloud de calcul n’est autorisé. Aucun calcul personnel ne doit partir vers un fournisseur tiers.
+
+Cloudflare Workers Free est inadapté à une recherche longue en requête synchrone : le tarif public annonce 10 ms de CPU par requête et le Worker de production a déjà connu des dépassements CPU. Aucune charge de benchmark Maddoxx ne doit être envoyée au Worker de production. Une éventuelle expérimentation distante devra être isolée, synthétique et sans dépense.
+
+## Prochaines étapes
+
+1. Instrumenter par phase le véritable callback d’analyse d’événements dans l’application et mesurer préparation, calcul et rendu séparément.
+2. Tester la candidate sur des snapshots autorisés déjà présents, sans nouvelle collecte; à défaut, conserver une cascade synthétique explicitement identifiée.
+3. Calibrer une limite candidate au temps V3.4 sur E; la mesure 7 000 est plus rapide mais l’égalité exacte et la consommation mémoire acceptable restent à établir. Comparer ensuite la qualité à budget de temps identique et garder l’oracle exhaustif pour les petits cas.
+4. Prototyper Rust natif puis WASM uniquement si un noyau identifié reste dominant; compter conversion, initialisation, taille et transfert.
+5. Mesurer Web Worker pour fluidité/annulation, séparément de l’accélération réelle; qualifier ensuite mobile réel.
+6. Poursuivre les essais isolés de pré-calcul universel et de réutilisation de résultats par palier, sans données personnelles vers un tiers.
+7. Préparer une prévisualisation privée uniquement après qualification convaincante et sans toucher à la production.
+8. Maintenir la PR #326 en brouillon et consigner les essais négatifs et limites.
+
+## Complément d’investigation combinatoire et haute performance
+
+L’architecture visée est une recherche sur un graphe d’états où chaque transition consomme des ressources, modifie le roster simulé, change les points d’événements, déclenche éventuellement un palier puis peut autoriser une réclamation. Les gains sont donc conditionnels et temporels. La première formulation CP-SAT du laboratoire encode un horizon discret, une action par créneau, l’usage unique d’une action, les paliers, les réclamations et des bilans cumulés de ressources. Elle compare A à un oracle exhaustif et D à une chaîne de treize améliorations. Elle reste volontairement un modèle de qualification : elle ne remplace pas encore le calcul réel des leviers du roster ni l’évaluation stratégique du moteur.
+
+| Famille | Type d’accélération | Pertinence Maddoxx à vérifier |
+|---|---|---|
+| CP-SAT (OR-Tools) | Algorithme de contraintes + parallélisme interne | Candidat prioritaire pour budgets discrets, actions incompatibles, paliers et réclamations. Le modèle temporel peut exploser en variables; il faut montrer l’équivalence de la qualité, pas seulement la vitesse. |
+| HiGHS / SCIP | Recherche MIP et formulation mathématique | Comparaison utile si les transitions peuvent être linéarisées. MIP ne supprime pas le besoin de représenter les prérequis dynamiques; une formulation plus petite peut gagner, une formulation large peut perdre face à la recherche spécialisée. |
+| NumPy / Numba | Compilation JIT et calcul numérique en tableaux | À tester uniquement pour les scores, coûts ou signatures numériques identifiés au profil. La traversée d’objets et la découverte branchée ne devient pas vectorisable par défaut. |
+| Rust natif | Compilation, types compacts, structures et parallélisme CPU | Candidat à un noyau de transition ou d’indexation si la mesure montre que les allocations/objets JS dominent. Le coût de conversion des données reste à compter. |
+| Rust/WASM | Compilation exécutée localement dans le navigateur | Protège la confidentialité et évite le réseau; à comparer avec JS optimisé pour l’initialisation, la taille et les échanges. Le threading WASM dépend des primitives navigateur et de l’isolation de contexte. |
+| Web Worker | Déplacement de thread | Mesure la fluidité et l’annulation séparément. N’est pas, seul, une accélération du temps total de recherche. |
+| CPU multicœur | Parallélisation de sous-arbres ou recherche en portefeuille | Peut explorer plusieurs branches; déduplication, synchronisation, mémoire et reproductibilité peuvent coûter plus que le calcul sur un scénario modeste. |
+| CUDA / WebGPU | Accélération matérielle | Faible adéquation présumée à une recherche irrégulière et conditionnelle. À retenir uniquement si le profil trouve une étape dense et répétée, et après mesure des transferts et du temps de démarrage. |
+| Ray | Calcul distribué Python | Sert à orchestrer plusieurs nœuds déjà disponibles. Sans infrastructure persistante gratuite et autorisée, ce n’est pas une cible de production à 0 €. |
+| Colab / Kaggle | Exécution distante d’expériences | Utilisables pour données synthétiques, profils et prototypes. Disponibilité, durée et ressources varient; ce ne sont pas des contrats de service ni des backends Maddoxx. |
+
+Les mesures doivent séparer : réduction algorithmique du nombre d’états; compilation du même algorithme; parallélisation du même travail; déplacement du travail; pré-calcul universel; cache personnalisé. Le temps comparatif doit inclure, selon le cas, initialisation, conversion, transfert réseau, attente, calcul et restitution. Les scénarios A/B/D servent à contrôler la qualité; l’exploration additionnelle se compare ensuite au même budget chronométrique. Un statut CP-SAT « FEASIBLE » sous limite de temps n’est pas une preuve d’optimum.
+
+Références opérationnelles à revalider au moment d’une expérimentation : [OR-Tools CP-SAT](https://developers.google.com/optimization/cp/cp_solver), [HiGHS](https://highs.dev/), [SCIP](https://www.scipopt.org/), [Numba](https://numba.readthedocs.io/en/stable/user/5minguide.html), [Rust/WASM](https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html), [Ray](https://docs.ray.io/), [Colab FAQ](https://research.google.com/colaboratory/faq.html), [Kaggle Notebooks](https://www.kaggle.com/docs/notebooks).
+
+Aucun script de cette étape n’envoie des données personnelles à Colab, Kaggle, Ray ou un service tiers. Les environnements gratuits restent des environnements d’essai, avec quotas variables. Le calcul distant personnalisé ne devient une option qu’après vérification distincte des quotas applicables, de la sécurité, de l’isolation par utilisateur et des dépenses possibles. Les calculs Maddoxx ne sont pas exécutés sur le Worker LoSP de production.
+
+## Limites au point de reprise
+
+La candidate JavaScript est intégrée à la branche de laboratoire et mesure jusqu’à 9,01× sur C, sans changer les résultats observés ni les limites. Cela reste une mesure synthétique sur Node, pas une accélération démontrée sur le téléphone. La qualité exhaustive n’est établie que sur A; B/C/E sont tronqués. Le prototype CP-SAT est plus lent et n’explore pas la découverte de candidats dynamique. L’analyse réelle des événements, le rendu, la consommation mobile, les autres architectures compilées et le cas personnel F restent à qualifier. Aucune donnée personnelle n’a été utilisée et le moteur de production n’a pas été modifié. Les artefacts bruts Actions expirent le 11 janvier 2027; les synthèses et scripts restent archivés dans cette branche.

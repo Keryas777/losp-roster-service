@@ -1,0 +1,46 @@
+name: Maddoxx V1.1 bis Rust WASM rank kernel
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "experiments/maddoxx-v11-bis/rank-kernel/**"
+      - "benchmarks/maddoxx-v11-bis/rank-kernel-benchmark.mjs"
+      - ".github/workflows/maddoxx-v11-bis-rust-wasm.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wasm-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Run native Rust unit tests
+        working-directory: experiments/maddoxx-v11-bis/rank-kernel
+        run: cargo test --locked
+      - name: Compile Rust WebAssembly kernel
+        working-directory: experiments/maddoxx-v11-bis/rank-kernel
+        env:
+          RUSTFLAGS: "-C link-arg=--export-memory"
+        run: cargo build --release --locked --target wasm32-unknown-unknown
+      - name: Benchmark exact JS and WebAssembly rank vectors
+        run: node benchmarks/maddoxx-v11-bis/rank-kernel-benchmark.mjs experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm artifacts/maddoxx-v11-bis/rust-wasm-rank.json
+      - name: Benchmark JS and WebAssembly at planner frontier widths
+        run: node benchmarks/maddoxx-v11-bis/rank-kernel-frontier-benchmark.mjs experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm artifacts/maddoxx-v11-bis/rank-frontier-sweep.json
+      - name: Upload raw benchmark result and WASM module
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-bis-rust-wasm-rank-kernel
+          path: |
+            artifacts/maddoxx-v11-bis/rust-wasm-rank.json
+            artifacts/maddoxx-v11-bis/rank-frontier-sweep.json
+            experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm
+          if-no-files-found: error
+          retention-days: 14

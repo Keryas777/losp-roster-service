@@ -1,0 +1,57 @@
+name: Maddoxx V1.1 roster row-ID width ablation
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "public/event-planner/lib/strategy-optimizer.js"
+      - "benchmarks/maddoxx-v10/**"
+      - "benchmarks/maddoxx-v11/**"
+      - ".github/workflows/maddoxx-v11-rowid-ablation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maddoxx-v11-rowid-ablation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Same-runner adaptive row-ID comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 0da27320caa8785dd2e4cfd0c92dcc0dbd88e316
+          path: before-rowid-width
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Measure exact strategies and memory at matched budgets
+        run: |
+          mkdir -p artifacts/maddoxx-v11/rowid-ablation
+          cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/after-rowid-width.js"
+          for budget in 1200 10000; do
+            cp before-rowid-width/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/rowid-ablation/before-$budget.json"
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs --single E > "artifacts/maddoxx-v11/rowid-ablation/before-$budget-exact.json"
+            cp "$RUNNER_TEMP/after-rowid-width.js" public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" MADDOXX_BENCH_REPEATS=3 MADDOXX_BENCH_WARMUPS=1 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v11/rowid-ablation/after-$budget.json"
+            MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES="$budget" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs --single E > "artifacts/maddoxx-v11/rowid-ablation/after-$budget-exact.json"
+            node benchmarks/maddoxx-v11/compare-single.mjs "artifacts/maddoxx-v11/rowid-ablation/before-$budget-exact.json" "artifacts/maddoxx-v11/rowid-ablation/after-$budget-exact.json" E
+          done
+      - name: Upload raw ablation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-rowid-width-ablation
+          path: artifacts/maddoxx-v11/rowid-ablation/*.json
+          if-no-files-found: warn
+          retention-days: 14

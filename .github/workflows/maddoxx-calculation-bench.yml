@@ -1,0 +1,122 @@
+name: Maddoxx calculation engine benchmarks
+
+on:
+  pull_request:
+    branches:
+      - work/maddoxx-v34-dynamic-planner
+    paths:
+      - "benchmarks/maddoxx-v10/**"
+      - "benchmarks/maddoxx-v11/**"
+      - "public/event-planner/lib/event-analysis.js"
+      - "public/event-planner/lib/strategy-model.js"
+      - "tests/event-planner/fixtures/objectives.json"
+      - "public/event-planner/lib/strategy-optimizer.js"
+      - ".github/workflows/maddoxx-calculation-bench.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: maddoxx-calculation-bench-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  matched-js:
+    name: Matched V3.4 / JavaScript candidate benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 251c6e1dff15b03a9589f6d97adc32d10f7b40fe
+          path: baseline-source
+      - name: Save candidate optimizer source
+        run: cp public/event-planner/lib/strategy-optimizer.js "$RUNNER_TEMP/maddoxx-candidate-optimizer.js"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run matched variants serially on one runner
+        run: |
+          for scenario in A B C D E; do
+            cp baseline-source/public/event-planner/lib/strategy-optimizer.js public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/v34-js-reference-$scenario.json"
+            cp "$RUNNER_TEMP/maddoxx-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+            MADDOXX_BENCH_SCENARIOS="$scenario" node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-$scenario.json"
+          done
+          cp "$RUNNER_TEMP/maddoxx-candidate-optimizer.js" public/event-planner/lib/strategy-optimizer.js
+          MADDOXX_BENCH_SCENARIOS=E MADDOXX_BENCH_MAX_NODES=10000 node --expose-gc benchmarks/maddoxx-v10/baseline.mjs "artifacts/maddoxx-v10/js-candidate-E-10000-nodes.json"
+        env:
+          MADDOXX_BENCH_REPEATS: "9"
+          MADDOXX_BENCH_WARMUPS: "1"
+      - name: Upload raw benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v10-matched-js-serial
+          path: artifacts/maddoxx-v10/*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  synthetic-cpsat:
+    needs: matched-js
+    name: CP-SAT prototype on matched synthetic scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned OR-Tools
+        run: python -m pip install --no-input --disable-pip-version-check "ortools==9.14.6206"
+      - name: Run CP-SAT with one worker
+        run: python benchmarks/maddoxx-v10/cpsat-prototype.py artifacts/maddoxx-v10/cpsat-workers-1.json
+        env:
+          MADDOXX_CPSAT_WORKERS: "1"
+          MADDOXX_CPSAT_REPEATS: "3"
+          MADDOXX_CPSAT_WARMUPS: "1"
+      - name: Run CP-SAT with four workers
+        run: python benchmarks/maddoxx-v10/cpsat-prototype.py artifacts/maddoxx-v10/cpsat-workers-4.json
+        env:
+          MADDOXX_CPSAT_WORKERS: "4"
+          MADDOXX_CPSAT_REPEATS: "3"
+          MADDOXX_CPSAT_WARMUPS: "1"
+      - name: Upload raw CP-SAT parallelism results
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v10-cpsat-worker-comparison
+          path: artifacts/maddoxx-v10/cpsat-workers-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+  business-discovery:
+    name: Actual event-analysis and strategic-model callback on public synthetic input
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run matched recursive searches
+        run: |
+          mkdir -p artifacts/maddoxx-v11
+          node --expose-gc benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs > artifacts/maddoxx-v11/dynamic-discover.json
+        env:
+          MADDOXX_DISCOVERY_BUDGETS: "10000,20000"
+          MADDOXX_DISCOVERY_REPEATS: "2"
+          MADDOXX_DISCOVERY_EVENTS: "8"
+          MADDOXX_DISCOVERY_ROSTER: "72"
+          MADDOXX_DISCOVERY_MAX_STATES: "24"
+          MADDOXX_DISCOVERY_CACHE_SIGNATURES: "1,2,4,8"
+          MADDOXX_DISCOVERY_DEPTHS: "32,48"
+      - name: Print aggregate result
+        run: cat artifacts/maddoxx-v11/dynamic-discover.json
+      - name: Upload aggregate benchmark
+        uses: actions/upload-artifact@v4
+        with:
+          name: maddoxx-v11-dynamic-discover-business
+          path: artifacts/maddoxx-v11/dynamic-discover.json
+          if-no-files-found: error
+          retention-days: 14
