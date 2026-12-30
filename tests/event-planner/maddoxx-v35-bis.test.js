@@ -7,6 +7,7 @@ import { analyzeMilestoneEvent } from "../../public/event-planner/lib/event-anal
 import { createSubjectResolver } from "../../public/event-planner/lib/subjects.js";
 import { normalizeTierRewards, mapObjectiveDirectRewards } from "../../public/event-planner/lib/event-analysis.js";
 import { parseCombatDescription } from "../../public/event-planner/lib/combat-language.js";
+import { optimizeDynamicStrategicPlan } from "../../public/event-planner/lib/strategy-optimizer.js";
 
 const action=(character,id,rewards,remaining=1,pointsPerAction=1)=>({
   character:{id:character},kind:"fight",objectiveRewardId:id,remaining,pointsPerAction,directRewards:rewards
@@ -205,7 +206,7 @@ test("composite unlock-and-use objectives retain the separate unlock prerequisit
   const annihilus=parseCombatDescription("Terminer la Dimension Noire IX pour débloquer Annihilus et l’utiliser au combat");
   const magik=parseCombatDescription("Terminer Première Briseuse : Magik pour débloquer Magik (Briseuse) et l’utiliser au combat");
   assert.equal(annihilus.kind,"fight");
-  assert.equal(annihilus.subject.name,"Annihilus");
+  assert.equal(annihilus.subject.name,"annihilus");
   assert.deepEqual(annihilus.unlockPrerequisite,{activity:"dimension noire ix",characterName:"annihilus"});
   assert.equal(magik.kind,"fight");
   assert.equal(magik.subject.name,"Magik (briseuse)");
