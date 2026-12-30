@@ -105,11 +105,11 @@ jobs:
           node --expose-gc benchmarks/maddoxx-v11/dynamic-discover-benchmark.mjs > artifacts/maddoxx-v11/dynamic-discover.json
         env:
           MADDOXX_DISCOVERY_BUDGETS: "5000,10000,15000,20000"
-          MADDOXX_DISCOVERY_REPEATS: "3"
-          MADDOXX_DISCOVERY_EVENTS: "6"
-          MADDOXX_DISCOVERY_ROSTER: "48"
-          MADDOXX_DISCOVERY_MAX_STATES: "24"
-          MADDOXX_DISCOVERY_CACHE_SIGNATURES: "1,2,4"
+          MADDOXX_DISCOVERY_REPEATS: "2"
+          MADDOXX_DISCOVERY_EVENTS: "8"
+          MADDOXX_DISCOVERY_ROSTER: "72"
+          MADDOXX_DISCOVERY_MAX_STATES: "24,48"
+          MADDOXX_DISCOVERY_CACHE_SIGNATURES: "1,4"
       - name: Print aggregate result
         run: cat artifacts/maddoxx-v11/dynamic-discover.json
       - name: Upload aggregate benchmark
