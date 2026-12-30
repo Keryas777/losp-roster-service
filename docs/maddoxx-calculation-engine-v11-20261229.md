@@ -434,3 +434,46 @@ With a 24-state cap, cache cap 1 at 15,000 nodes took 834 ms, explored 15,000 tr
 At 20,000 nodes, both cache modes stopped at 16,393 transitions and depth 28, reached three tiers but no target, and remained incomplete. This points to a depth or frontier/search-shape limit rather than a need for a larger node budget. Cache cap 1 and cap 4 both had zero evictions and similar results; this scenario still does not stress receipt-signature churn.
 
 After GC, cache-on used roughly 1.2–1.9 MiB more heap than cache-off across the 10k–20k runs. The speed gain enables deeper search under an equal wall-clock budget, while the heap increase remains a mobile risk. The cache is still not in the private V417 build pending iPhone measurement. Next probe: hold the transition budget fixed and extend maxDepth from 32 to 48. All inputs are synthetic and no personal data or service calls were used.
+
+
+## Qualification appariée et limite de profondeur — 30 décembre 2026
+
+Le run [52759176207](https://github.com/Keryas777/losp-roster-service/actions/runs/52759176207) a terminé le benchmark apparié V3.4/candidate et le callback métier synthétique dans le même workflow. Le benchmark principal utilise Node 22, un runner partagé et neuf répétitions chaudes après chauffe; les sorties de recherche observées restent identiques en nombres de transitions, états, profondeur, paliers et statut d’achèvement pour chaque cas.
+
+| Cas | V3.4 → candidate (médiane chaude) | Gain | Transitions / états | Profondeur / paliers | RSS froid V3.4 / candidate |
+|---|---:|---:|---:|---:|---:|
+| A | 3,458 → 2,021 ms | ×1,71 | 80 / 32 | 6 / 4 | 61,5 / 61,3 MB |
+| B | 232,134 → 38,871 ms | ×5,97 | 656 / 657 | 32 / 40 | 113,2 / 86,9 MB |
+| C | 4 467,976 → 243,510 ms | ×18,35 | 1 200 / 1 201 | 7 / 21 | 216,7 / 170,7 MB |
+| D | 1,508 → 1,277 ms | ×1,18 | 25 / 26 | 26 / 13 | 62,1 / 62,7 MB |
+| E | 15 278,704 → 698,197 ms | ×21,89 | 1 200 / 1 201 | 2 / 6 | 380,2 / 304,2 MB |
+
+A et D terminent; B, C et E restent bornés et tronqués. Dans le même run, le candidat E à 10 000 transitions prend 6 490,653 ms, parcourt 10 000 transitions, atteint une profondeur 16 et 48 paliers, avec un RSS froid de 630,6 MB. Face à V3.4 E à 1 200 transitions (15 278,704 ms, profondeur 2, six paliers, 380,2 MB), il parcourt 8,33 fois plus de transitions et atteint huit fois plus de paliers en 42,5 % du temps; le RSS froid monte de 66 %. Cela mesure un gain de capacité synthétique et un coût mémoire réel sur Node, pas un optimum, ni un budget mobile validé.
+
+### Rappel métier sur le callback dynamicDiscover
+
+Le job « Actual event-analysis and strategic-model callback on public synthetic input » du même run a exercé directement discoverDynamicStrategyOptions avec 140 objectifs, 8 événements et 72 personnages fictifs. L’empreinte des stratégies a été comparée dans chaque paire cache-on/cache-off à profondeur, budget et plafond d’états identiques.
+
+À budget 20 000 et profondeur maximale 32, le cache cap 1 passe de 456 analyses manquées / 0 hits à 8 misses / 448 hits; il réduit le temps cumulé de dynamicDiscover de 1 090,109 à 710,186 ms et le temps total de 1 198,814 à 850,787 ms, avec mêmes 16 393 transitions, 166 états, profondeur 28 et trois paliers. Le heap après GC augmente de 8,92 à 10,47 MiB (+1,55 MiB). À 10 000, le temps total passe de 819,377 à 544,467 ms et le heap de 8,68 à 10,55 MiB. Le cache réutilise donc effectivement le résultat métier, mais il augmente le heap sur ces entrées.
+
+Passer la profondeur maximale de 32 à 48 n’allonge pas la meilleure séquence trouvée: à 20 000, les recherches atteignent toujours profondeur 28 et trois paliers, sans cible, et restent incomplètes. Le nombre de transitions ne passe que de 16 393 à 16 958 (+565), sans amélioration stratégique observée. Le budget, les états retenus et la forme de la frontière limitent ce cas avant la profondeur configurée. Le plafond de profondeur 48 n’est donc pas retenu comme solution mobile sur cette preuve.
+
+### Solveur CP-SAT relancé
+
+Le job CP-SAT du run ci-dessus compare OR-Tools 9.14.6206 avec un puis quatre workers, sur des modèles synthétiques à horizon fini.
+
+| Scénario | 1 worker | 4 workers | Qualité observée |
+|---|---:|---:|---|
+| A | 31,147 ms, OPTIMAL | 33,928 ms, OPTIMAL | 4 paliers / 4 actions; oracle concordant |
+| B | 10 151,688 ms, FEASIBLE | 10 159,999 ms, FEASIBLE | 40 paliers; 15 contre 14 actions; optimum non prouvé |
+| D | 399,213 ms, OPTIMAL | 406,713 ms, OPTIMAL | 13 paliers, 13 actions, 12 réclamations, 25 étapes |
+
+La parallélisation à quatre workers n’apporte pas de gain dans les trois cas. B reste limité par le délai et n’a pas une séquence identique. Ce modèle ne reproduit toujours pas toute la découverte récursive de leviers à partir du roster simulé; il ne remplace donc pas le moteur dynamique. Sur D, le candidat JavaScript apparié prend 1,277 ms sur ce runner, ce qui confirme que cette formulation CP-SAT n’est pas adaptée au chemin navigateur actuel.
+
+### Route privée active — contrôle du 30 décembre 2026
+
+La version Cloudflare la plus récente lue dans l’API est V417 (c3004941-f4c4-4e96-9777-c3e6182aa25d), déployée à 100 % sous le déploiement 32ae5c63-e171-4bfb-9dea-aacf1fa77f58, annotée git:660fa7bf9054dc50ff43a6f3732e82fd4deccce5. La route d’administration Maddoxx reste protégée par l’accès privé OTP. Le Worker V3.5 bis actif contient le moteur JavaScript et son Web Worker; les bindings et la route existants n’ont pas été remplacés par la branche #326. L’essai du cache décrit ci-dessus reste expérimental et n’a pas été déployé. Aucun profil de roster personnel ni aucune mesure sur iPhone physique n’a été réalisé par ce run.
+
+La recette privée est accessible ici: https://losp-roster-service.deliriousfan7.workers.dev/admin/events-planner/?maddoxxWorker=1&maddoxxProfile=1
+
+Le workflow [52759176207](https://github.com/Keryas777/losp-roster-service/actions/runs/52759176207) a terminé avec succès pour les benchmarks JavaScript et dynamicDiscover, le job CP-SAT ainsi que les tests d’égalité des sorties contre V3.4. Les suites ciblées Chromium et WebKit sont vertes. La suite Worker/OAuth reste à 1 309/1 314, avec les cinq échecs historiques de collecte/budget (746–748 et 765–766); aucune régression Maddoxx n’y apparaît. La PR #326 reste ouverte en brouillon.
