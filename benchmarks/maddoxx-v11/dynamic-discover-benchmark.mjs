@@ -39,7 +39,7 @@ const maxStateCaps=(process.env.MADDOXX_DISCOVERY_MAX_STATES||"24").split(",")
 const cacheSignatureCaps=[...new Set((process.env.MADDOXX_DISCOVERY_CACHE_SIGNATURES||"1,2,4").split(",")
   .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0&&value<=16))];
 const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
-const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows});
+const scenario=createEnginePreviewScenario({objectives:fixture.objectives,eventCount,rosterCount:rosterRows,maxEventCount:8,maxRosterCount:72});
 const searchEvents=scenario.selectedRows.map(source=>({
   ...source.analysis.event,currentPoints:source.analysis.event.points,tiers:source.analysis.tiers,freePoints:0
 }));
