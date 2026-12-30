@@ -745,6 +745,8 @@ try{
     assert.equal(await page.getByRole("button",{name:"Planifier",exact:true}).count(),0);
     const planning=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Planification"})}).first();
     await planning.locator(":scope > summary").click();
+    await planning.locator("[data-planner-loading] .loading-spinner").waitFor({state:"visible"});
+    await planning.locator(".strategy-worker-budget").waitFor();
     await planning.locator("[data-personal-target]").waitFor();
     await planning.getByText("Vérification des coûts disponibles…",{exact:true}).waitFor({state:"hidden",timeout:60000});
     const target=planning.locator("[data-personal-target]");
