@@ -2541,7 +2541,9 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
         characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,
         resourceCatalog:state.resourceCatalog,occurrences:state.eventsEn,sources};
     };
-    const workerSnapshot=buildWorkerSnapshot();
+    await plannerYield();if(renderToken!==plannerRenderSequence)return;
+    const snapshotStartedAt=performance.now(),workerSnapshot=buildWorkerSnapshot();
+    if(profile)profile.snapshotBuildMs=performance.now()-snapshotStartedAt;
     const startWorkerSearch=()=>{
       if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
       const requestId=++state.strategySearchRequestId,budget=Number(budgetSelect.value);
