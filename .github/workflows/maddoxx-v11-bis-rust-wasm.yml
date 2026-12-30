@@ -32,12 +32,15 @@ jobs:
         run: cargo build --release --locked --target wasm32-unknown-unknown
       - name: Benchmark exact JS and WebAssembly rank vectors
         run: node benchmarks/maddoxx-v11-bis/rank-kernel-benchmark.mjs experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm artifacts/maddoxx-v11-bis/rust-wasm-rank.json
+      - name: Benchmark JS and WebAssembly at planner frontier widths
+        run: node benchmarks/maddoxx-v11-bis/rank-kernel-frontier-benchmark.mjs experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm artifacts/maddoxx-v11-bis/rank-frontier-sweep.json
       - name: Upload raw benchmark result and WASM module
         uses: actions/upload-artifact@v4
         with:
           name: maddoxx-v11-bis-rust-wasm-rank-kernel
           path: |
             artifacts/maddoxx-v11-bis/rust-wasm-rank.json
+            artifacts/maddoxx-v11-bis/rank-frontier-sweep.json
             experiments/maddoxx-v11-bis/rank-kernel/target/wasm32-unknown-unknown/release/maddoxx_rank_kernel.wasm
           if-no-files-found: error
           retention-days: 14
