@@ -115,3 +115,40 @@ Les 152 réponses brutes de la consultation multi-IA ne se trouvent pas dans le 
 - Suites terminées : Event planner 514/514, Chromium/WebKit réussi, fiabilité des collectes réussi, Worker/OAuth 1 305/1 310 avec cinq échecs historiques.
 - Aucun déploiement de prévisualisation; aucune recette iPhone.
 - Prochaine action recommandée : mesurer la découverte métier véritable, puis préparer le laboratoire synthétique privé sans accès aux API personnelles; débloquer le déploiement seulement après vérification de la garantie 0 €.
+
+
+## Addendum — 30 décembre 2026
+
+### Mesure du vrai rappel métier `dynamicDiscover`
+
+Le run [52785694212](https://github.com/Keryas777/losp-roster-service/actions/runs/52785694212) utilise huit événements, 72 lignes de roster synthétiques, `maxStates=24`, jusqu’à 20 000 transitions et deux répétitions par cas. Aucune donnée personnelle n’a été utilisée. Les sorties de stratégies sont comparées exactement entre l’analyse sans cache et l’analyse avec cache au même budget.
+
+| Budget | Analyse | Temps total médian | Appels de découverte | Événements réanalysés | Temps d’analyse événementielle | Temps de découverte |
+|---:|---|---:|---:|---:|---:|---:|
+| 10 000 | Sans cache | 693 ms | 35 | 280 | 227 ms | 642 ms |
+| 10 000 | Cache, capacité 1 | 473 ms | 35 | 8 | 11 ms | 418 ms |
+| 20 000 | Sans cache | 1 131 ms | 59 | 472 | 362 ms | 1 036 ms |
+| 20 000 | Cache, capacité 1 | 799 ms | 59 | 8 | 12 ms | 688 ms |
+
+Au budget 20 000, le cache réduit le temps total de 29 % et les réanalyses de 472 à 8, sans changer les stratégies retournées. La recherche reste tronquée; le meilleur résultat synthétique atteint trois paliers et n’atteint pas le palier cible. Ce benchmark quantifie le coût métier, pas une mesure iPhone.
+
+Les capacités 2, 4 et 8 n’ont apporté aucun hit supplémentaire par rapport à la capacité 1 dans ces scénarios. Leurs mesures mémoire sont proches et varient d’un essai à l’autre. Le défaut de production reste inchangé à 4 : les scénarios synthétiques n’établissent pas que le roster et les reçus réels auront le même nombre de signatures répétées.
+
+### Noyau Rust/WASM au budget de beam actuel
+
+Le run [52784839758](https://github.com/Keryas777/losp-roster-service/actions/runs/52784839758) teste le classement exact de 12 événements et 288 paliers. Les vecteurs JavaScript et WASM concordent. Les temps médians incluent la copie TypedArray côté WASM :
+
+| États classés | JavaScript | WASM avec copie | Lecture |
+|---:|---:|---:|---|
+| 24 | 0,281 ms | 0,025 ms | gain relatif élevé, environ 0,256 ms par appel |
+| 256 | 0,218 ms | 0,084 ms | environ ×2,6 |
+| 1 024 | 0,878 ms | 0,335 ms | environ ×2,6 |
+| 4 000 | 2,348 ms | 0,930 ms | environ ×2,5 |
+
+L’initialisation WASM mesurée sur ce run vaut 0,312 ms; le module fait 24 472 octets et sa mémoire linéaire 1 114 112 octets. À la largeur courante de 24 états, le gain d’un appel est trop petit pour justifier une intégration immédiate, et l’expérience n’inclut ni transitions récursives ni `dynamicDiscover`. Le noyau reste une piste pour de larges frontiers; le moteur de production conserve JavaScript.
+
+### Coordination et version privée
+
+La PR #327 a déployé le Worker et le moteur JavaScript optimisé depuis `d4f026bbc13696e3d79a85d58c6527de8aaa9dca`. Le blob de `strategy-optimizer.js` est identique dans les deux branches (`0d489dfd9b066195aa111c87ca1b6ccd9686a129)); le déploiement n’a pas modifié la PR #326.
+
+Cloudflare sert maintenant V418 (`5076fd2e-b573-475b-b600-ee9093b2f24c`) à 100 %. Le contrôle post-déploiement a vérifié la santé, la protection de `/admin/events-planner`, les 33 bindings et les quatre crons. V417 reste dans l’historique pour retour arrière. La recette physique sur iPhone reste nécessaire pour qualifier la fluidité avec les données et événements réels du propriétaire.
