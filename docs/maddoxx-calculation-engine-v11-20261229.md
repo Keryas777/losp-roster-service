@@ -407,3 +407,19 @@ Le test compare le cache désactivé et activé dans le même runtime et rejette
 Le RSS après GC reste voisin dans ces séries (157,68–159,32 MB); ce n’est pas une mesure de pic et ce n’est pas une qualification mobile. Le coût heap observé du cache est de 0,46 à 0,61 MB. Il réduit le temps d’analyse, sans réduire la mémoire dans cette mesure. Le cache reste borné à quatre signatures de reçus par identité de roster et s’efface avec le snapshot, le roster et les objets source.
 
 Ce résultat valide un gain de calcul sur un callback synthétique fidèle au runtime. Il ne démontre ni l’équivalence d’un roster personnel, ni une profondeur supplémentaire à temps constant, ni la stabilité thermique ou mémoire sur iPhone. La prochaine ablation compare les profondeurs atteintes avec un temps plafond identique.
+
+
+## Cache capacity sweep — 30 December 2026
+
+The benchmark now sweeps one, two, and four receipt signatures through the real discoverDynamicStrategyOptions callback. This is the existing 6-event / 48-character synthetic cascade, maxStates=24, four node budgets, three repeats, with exact strategy JSON equality required against cache-off at each budget.
+
+| Node budget | Cache off | Cap 1 | Cap 2 | Cap 4 | Search result |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 5,000 | 522.8 ms | 291.3 ms | 273.2 ms | 278.8 ms | 5,000 nodes, depth 3, 1 tier |
+| 10,000 | 973.4 ms | 557.0 ms | 562.5 ms | 571.4 ms | 10,000 nodes, depth 23, 3 tiers |
+| 15,000 | 1,013.0 ms | 619.8 ms | 637.7 ms | 622.5 ms | 11,202 nodes, depth 23, 3 tiers |
+| 20,000 | 1,016.4 ms | 628.6 ms | 622.9 ms | 615.6 ms | 11,202 nodes, depth 23, 3 tiers |
+
+Cap 1 produced the same exact strategies, node counts, explored states, and depths as caps 2 and 4. All three capped modes reported zero evictions, so this fixture does not exercise receipt-signature churn. Cache-on retained about 0.9–1.3 MiB more heap after GC than cache-off; reducing the cap did not measurably lower memory. Cache width is therefore left at four by default until a churn-heavy fixture demonstrates a memory benefit. The cache remains a compute optimization, not a memory optimization or a proven depth increase.
+
+The run also confirms this scenario plateaus at 11,202 transitions even when the budget rises from 15,000 to 20,000. It remains incomplete (searchComplete=false) and reaches no target. A larger cascade is the next search-depth probe. All inputs are synthetic; no personal roster or service calls were used.
