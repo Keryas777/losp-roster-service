@@ -791,6 +791,7 @@ try{
     assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier/);
     const rewardDetails=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})}).first();
     await rewardDetails.locator(":scope > summary").click();
+    await rewardDetails.locator(".planner-reward-line").first().waitFor();
     assert.match(await rewardDetails.innerText(),/Palier 65/);
     assert.match(await rewardDetails.innerText(),/Détails des récompenses indisponibles/);
     const description=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
