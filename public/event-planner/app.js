@@ -2202,21 +2202,43 @@ function renderStrategyProfilePanel(){
   panel.append(el("summary","","Profil de calcul (local)"),status,output,copy);
   return {element:panel,update(profile){output.value=JSON.stringify(summarizeStrategyProfile(profile),null,2);}};
 }
+let plannerRenderSequence=0;
 function renderEmbeddedPlanning(parent,analysis,redraw=false){
-  if(!analysis?.supported||!state.storageNamespace)return;
+  if(!analysis?.supported||!state.storageNamespace)return Promise.resolve();
   if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
+  const token=++plannerRenderSequence;
+  let host=parent;
+  if(!redraw){host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);}
+  host.replaceChildren();
+  const loading=el("div","loading-state"),spinner=el("span","loading-spinner");
+  const loadingText=el("span","","Préparation de la planification…");
+  loading.dataset.plannerLoading="";loading.setAttribute("role","status");loading.setAttribute("aria-live","polite");
+  spinner.setAttribute("aria-hidden","true");loading.append(spinner,loadingText);
+  const content=el("div","planner-async-content");host.append(loading,content);
+  return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(()=>{
+    if(token!==plannerRenderSequence||!host.isConnected){resolve();return;}
+    renderEmbeddedPlanningWork(content,analysis,redraw,loading,loadingText,token)
+      .catch(error=>{
+        if(token===plannerRenderSequence){
+          spinner.remove();loadingText.textContent="La planification n’a pas pu être préparée.";
+          content.replaceChildren(el("p","warning",String(error?.message||"Échec du calcul.")));
+        }
+      }).finally(resolve);
+  },0)));
+}
+async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loadingText,renderToken){
+  if(!analysis?.supported||!state.storageNamespace||renderToken!==plannerRenderSequence)return;
   const profileEnabled=new URLSearchParams(location.search).get("maddoxxProfile")==="1";
   const profile=profileEnabled?{schema:"maddoxx-strategy-profile-v1",redraw,startedAt:performance.now(),
-    inputPreparationMs:0,dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
+    inputPreparationMs:0,strategyAnalysisMs:0,projectionMs:0,prerequisitePreparationMs:0,candidateSelectionMs:0,
+    snapshotBuildMs:0,workerSetupMs:0,costRequestsCompleted:0,costRequestsTotal:0,
+    dynamicDiscoverCalls:0,dynamicEventAnalysisMs:0,maxDynamicEventAnalysisMs:0,
     modelBuildMs:0,maxModelBuildMs:0,dynamicDiscoverMs:0,maxDynamicDiscoverMs:0,
     eventsReanalyzed:0,optionsReturned:0,optimizerMs:0,renderMs:0,workerMode:false,firstResultMs:null,
     maxFrameGapMs:0,frameGapsOver100ms:0}:null;
   let activeProfile=profile;
   let stopFrameMonitor=profile?startStrategyFrameMonitor(profile):()=>{};
   let host=parent;
-  if(!redraw){
-    host=el("div","personal-planning");host.dataset.personalPlanning="";parent.append(host);
-  }
   host.replaceChildren();
   const profilePanel=profile?renderStrategyProfilePanel():null;
   if(profilePanel){profilePanel.update(profile);host.append(profilePanel.element);}
