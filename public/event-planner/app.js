@@ -2082,9 +2082,10 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
   if(!strategy)return;
   const outcomes=el("section","planner-compact-block");
   outcomes.append(el("h4","",conditional?"Recommandation conditionnelle":"Recommandations"));
+  const priorityEvent=priorityEventId?strategy.events.find(event=>String(event.id)===String(priorityEventId)):null;
   const benefited=strategy.events.filter(event=>event.pointsGained>0)
     .sort((a,b)=>Number(b.id===priorityEventId)-Number(a.id===priorityEventId));
-  const visible=rows.length>1?benefited.filter(event=>event.id===priorityEventId||event.tiersReached.length):benefited;
+  const visible=priorityEventId?(priorityEvent?[priorityEvent]:[]):benefited;
   const resultRow=event=>{
     const row=el("div","planner-result-row");
     row.append(el("strong","",event.name),el("span","row-detail",`${fmt(event.currentPoints)} → ${pointCount(event.pointsAfter)}`+
@@ -2097,18 +2098,20 @@ function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityE
     return row;
   };
   for(const event of visible)outcomes.append(resultRow(event));
-  const partial=benefited.filter(event=>!visible.includes(event));
+  const partial=priorityEventId?[]:benefited.filter(event=>!visible.includes(event));
   if(partial.length)compactDetails(outcomes,`Progression sans nouveau palier · ${partial.length}`,details=>{
     for(const event of partial)details.append(resultRow(event));
   });
-  if(!benefited.length)outcomes.append(el("p","row-detail","Aucun gain confirmé."));
+  if(!benefited.length&&!priorityEvent)outcomes.append(el("p","row-detail","Aucun gain confirmé."));
   panel.append(outcomes);
   const steps=el("section","planner-compact-block"),list=el("ul","planner-compact-list");
   steps.append(el("h4","","Actions proposées"));
   const byId=new Map(options.map(option=>[option.id,option]));
+  let stepNumber=0;
   for(const choice of strategy.selected){
     const option=byId.get(choice.id);if(!option)continue;
     const row=el("li","planner-compact-row"),copy=el("div","planner-compact-copy"),p=option.presentation;
+    copy.append(el("span","row-detail",`Étape ${++stepNumber} · ordre d’exécution`));
     if(choice.kind==="upgrade"&&p?.character){
       addSafeImage(row,p.character.portrait,"planner-mini-portrait");
       copy.append(el("strong","",`${characterNameFr(p.character)} · ${upgradeKindLabel(p.kind,p)} ${p.from} → ${p.to}`));
