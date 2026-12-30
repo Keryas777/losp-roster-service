@@ -1360,7 +1360,9 @@ function compactRewards(parent,analysis){
       const row=el("div","planner-reward-line");row.append(el("strong","",`Palier ${tier.tier} · ${pointCount(tier.goal)} · ${status}`));
       if(tier.rewards?.length){
         for(const reward of tier.rewards){
-          const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
+          const chip=el("span","planner-reward-chip");
+          const referenceIcon=typeof reward.id==="string"?state.itemReferences.get(reward.id)?.icon: null;
+          addSafeImage(chip,reward.icon||referenceIcon||inventoryCatalogItem(reward.id)?.icon,"planner-mini-portrait");
           if(typeof reward.id==="string"){chip.dataset.rewardReference=reward.id;chip.dataset.rewardQuantity=String(reward.quantity);}
           const label=el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
             (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":""));
