@@ -1361,8 +1361,10 @@ function compactRewards(parent,analysis){
       if(tier.rewards?.length){
         for(const reward of tier.rewards){
           const chip=el("span","planner-reward-chip");addSafeImage(chip,reward.icon,"planner-mini-portrait");
-          chip.append(el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
-            (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":"")));row.append(chip);
+          if(typeof reward.id==="string"){chip.dataset.rewardReference=reward.id;chip.dataset.rewardQuantity=String(reward.quantity);}
+          const label=el("span","row-detail",`${fmt(reward.quantity)} · ${rewardNameFr(reward)}`+
+            (rewardChoiceLabel(reward)?" · "+rewardChoiceLabel(reward):"")+(reward.premium?" · Passe Premium":""));
+          label.dataset.rewardLabel="true";chip.append(label);row.append(chip);
         }
       }else row.append(el("span","row-detail","Détails des récompenses indisponibles."));
       parent.append(row);

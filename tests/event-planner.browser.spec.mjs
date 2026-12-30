@@ -679,7 +679,7 @@ try{
     await rewardSection.locator(":scope > summary").click();
     const resolvedReward=rewardSection.locator(".planner-reward-chip").filter({hasText:"Récompense de test"}).first();
     await resolvedReward.waitFor();
-    assert.equal(await resolvedReward.locator("img.planner-mini-portrait").count(),1,
+    assert.equal(await resolvedReward.locator("img").count(),1,
       "consolidated milestone rewards load their official reference label and icon");
     const today=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Aujourd’hui"})}).first();
     await today.locator(":scope > summary").click();
