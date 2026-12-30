@@ -209,7 +209,7 @@ test("composite unlock-and-use objectives retain the separate unlock prerequisit
   assert.equal(annihilus.subject.name,"annihilus");
   assert.deepEqual(annihilus.unlockPrerequisite,{activity:"dimension noire ix",characterName:"annihilus"});
   assert.equal(magik.kind,"fight");
-  assert.equal(magik.subject.name,"Magik (briseuse)");
+  assert.equal(magik.subject.name,"magik (briseuse)");
   assert.match(magik.unlockPrerequisite.activity,/premiere briseuse/);
 });
 
@@ -240,9 +240,9 @@ test("direct rewards map to their unique objective and are never copied across c
 });
 
 test("dynamic action steps expose only rewards credited by that transition",()=>{
-  const result=optimizeDynamicStrategicPlan({now,events:[{...event("direct",[
-    {tier:1,goal:5,rewards:[]}
-  ]),claimableTiersKnown:true}],targets:{direct:1},stock:{},
+  const now=1_800_000_000;
+  const result=optimizeDynamicStrategicPlan({now,events:[{id:"direct",name:"direct",currentPoints:0,currentTier:0,
+    endTime:now+3600,tiers:[{tier:1,goal:5,rewards:[]}],claimableTiersKnown:true}],targets:{direct:1},stock:{},
     discoverOptions:()=>[{id:"vision-action",kind:"action",label:"Combattre avec Vision",maxUses:1,
       gains:{direct:5},receiptRows:[{key:"direct:vision-g19",resource:"STRIKE",quantity:20,requiredUses:1}],
       presentation:{mode:"war"}}]});
