@@ -1,5 +1,6 @@
 const PROFILE_FIELDS=Object.freeze([
-  "schema","eventCount","rosterRows","fixtureObjectives","workerMode","inputPreparationMs","workerSetupMs",
+  "schema","eventCount","rosterRows","fixtureObjectives","workerMode","inputPreparationMs","strategyAnalysisMs","projectionMs",
+  "prerequisitePreparationMs","candidateSelectionMs","snapshotBuildMs","workerSetupMs","costRequestsCompleted","costRequestsTotal",
   "dynamicDiscoverCalls","dynamicEventAnalysisMs","maxDynamicEventAnalysisMs",
   "modelBuildMs","maxModelBuildMs","dynamicDiscoverMs","maxDynamicDiscoverMs",
   "eventsReanalyzed","optionsReturned","optimizerMs","renderMs","totalMs",
