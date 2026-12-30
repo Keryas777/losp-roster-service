@@ -36,6 +36,8 @@ const rosterRows=Number(process.env.MADDOXX_DISCOVERY_ROSTER||24);
 const budgets=(process.env.MADDOXX_DISCOVERY_BUDGETS||"1200,5000").split(",").map(Number).filter(Number.isSafeInteger);
 const maxStateCaps=(process.env.MADDOXX_DISCOVERY_MAX_STATES||"24").split(",")
   .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0);
+const maxDepthCaps=(process.env.MADDOXX_DISCOVERY_DEPTHS||"32,48").split(",")
+  .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0);
 const cacheSignatureCaps=[...new Set((process.env.MADDOXX_DISCOVERY_CACHE_SIGNATURES||"1,2,4").split(",")
   .map(Number).filter(value=>Number.isSafeInteger(value)&&value>0&&value<=16))];
 const repeats=Math.max(1,Math.min(3,Number(process.env.MADDOXX_DISCOVERY_REPEATS)||1));
@@ -51,7 +53,8 @@ const round=value=>Number.isFinite(value)?Math.round(value*1000)/1000:null;
 const results=[];
 const baselineSignatures=new Map();
 for(const maxStates of maxStateCaps){
- for(const cacheSignatureCap of [0,...cacheSignatureCaps]){
+ for(const maxDepth of maxDepthCaps){
+  for(const cacheSignatureCap of [0,...cacheSignatureCaps]){
   const cacheAnalysis=cacheSignatureCap>0;
   for(const budget of budgets){
   const samples=[];
@@ -67,7 +70,7 @@ for(const maxStates of maxStateCaps){
       events:searchEvents,targets,
       stock:scenario.initialModel.stock,resourceMeta:scenario.initialModel.resourceMeta,
       initialState:{roster:scenario.roster},now:scenario.now,priorityEventId:scenario.priorityEventId,
-      maxStates,maxNodes:budget,maxDepth:32,maxAlternatives:5,criterion:"priority",
+      maxStates,maxNodes:budget,maxDepth,maxAlternatives:5,criterion:"priority",
       discoverOptions:state=>discoverDynamicStrategyOptions(state,runtimeSnapshot,profile,()=>true,cacheAnalysis,cacheSignatureCap||4)
     });
     const elapsed=performance.now()-started;
@@ -75,7 +78,7 @@ for(const maxStates of maxStateCaps){
       steps:row.steps,events:row.events,costs:row.costs,selected:row.selected
     }));
     const signature=JSON.stringify(strategies);
-    const exactKey=maxStates+":"+budget+":"+repetition;
+    const exactKey=maxStates+":"+maxDepth+":"+budget+":"+repetition;
     if(expectedStrategies===null)expectedStrategies=signature;
     else if(signature!==expectedStrategies)throw new Error("non-deterministic strategy output across matched repeats");
     if(cacheAnalysis){
@@ -101,7 +104,7 @@ for(const maxStates of maxStateCaps){
     });
   }
   results.push({
-    cacheAnalysis:cacheAnalysis?"on":"off",cacheSignatureCap:cacheAnalysis?cacheSignatureCap:0,maxStates,budget,repeats,
+    cacheAnalysis:cacheAnalysis?"on":"off",cacheSignatureCap:cacheAnalysis?cacheSignatureCap:0,maxStates,maxDepth,budget,repeats,
     medianElapsedMs:round(median(samples.map(row=>row.elapsedMs))),
     medianNodes:median(samples.map(row=>row.nodes)),medianStatesExplored:median(samples.map(row=>row.statesExplored)),
     medianBestDepth:median(samples.map(row=>row.bestDepth)),medianBestTiersReached:median(samples.map(row=>row.bestTiersReached)),
@@ -124,11 +127,12 @@ for(const maxStates of maxStateCaps){
     medianRssAfterGc:median(samples.map(row=>row.rssAfterGc))
   });
   }
+  }
  }
 }
 console.log(JSON.stringify({
-  schema:"maddoxx-dynamic-discover-benchmark-v4",runtime:process.version,
+  schema:"maddoxx-dynamic-discover-benchmark-v5",runtime:process.version,
   input:{fixture:"tests/event-planner/fixtures/objectives.json",sourceObjectiveCount:scenario.sourceObjectiveCount,
-    eventCount:scenario.count,rosterRows:scenario.size,maxStates:maxStateCaps,cacheSignatureCaps,personalData:false,serviceCalls:0},
+    eventCount:scenario.count,rosterRows:scenario.size,maxStates:maxStateCaps,maxDepth:maxDepthCaps,cacheSignatureCaps,personalData:false,serviceCalls:0},
   results
 },null,2));
