@@ -1947,6 +1947,35 @@ function strategicAnalyses(now){
     }).filter(Boolean);
   analysisCache={key,rows};return rows;
 }
+function plannerYield(){return new Promise(resolve=>setTimeout(resolve,0));}
+async function strategicAnalysesCooperative(now,isCancelled=()=>false){
+  const key=personalAnalysisRevision+":"+Math.floor(now/60);
+  if(analysisCache?.key===key)return analysisCache.rows;
+  await plannerYield();if(isCancelled())return [];
+  const selection=calendarSelection("current",false);
+  const candidates=[...new Map([...Object.values(selection.groups).flat(),...selection.objectiveEvents]
+    .map(item=>[String(item.id),item])).values()];
+  const rows=[];
+  for(let index=0;index<candidates.length;index++){
+    if(index%2===0)await plannerYield();
+    if(isCancelled())return [];
+    const item=candidates[index];
+    if(state.skipped.has(String(item.id))||Number(item.startTime)>now||Number(item.endTime)<=now||isCommandCenterFeeder(item))continue;
+    const id=String(item.id),detail=state.details.get(id)||{},eventEn=detail.en||getEvent(id,"en"),
+      eventFr=detail.fr||getEvent(id,"fr")||localizedCalendarEvent(id,"fr");
+    if(isCommandCenterWrapper(eventEn||item)){
+      const {analysis}=commandPlanningData(eventEn||item);
+      rows.push({analysis,item,name:displayName(eventFr||item),command:true});
+    }else if(eventEn?.milestone){
+      const analysis=analyzeMilestoneEvent({eventEn,eventFr,roster:state.roster||[],rosterKnown:Array.isArray(state.roster),
+        characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,now,stock:effectiveStock()});
+      rows.push({analysis:analysis.supported?{...analysis,event:{...analysis.event,name:displayName(eventFr||item)}}:analysis,
+        item,name:displayName(eventFr||item)});
+    }
+  }
+  if(isCancelled())return [];
+  analysisCache={key,rows};return rows;
+}
 function requestStrategicDetails(rows){
   if(state.strategyDetailRequestRunning)return;
   const targets=rows.filter(row=>{
@@ -2036,16 +2065,18 @@ function refreshStrategyView(){
   const active=host.contains(document.activeElement)?{target:document.activeElement.dataset.personalTarget,
     option:document.activeElement.dataset.personalOption}:null;
   const y=window.scrollY;
-  renderEmbeddedPlanning(host,state.analysis,true);
-  for(const detail of host.querySelectorAll("details"))if(opened.has(key(detail))){
-    detail.buildContent?.();detail.open=true;
-  }
-  if(active){
-    const control=[...host.querySelectorAll("[data-personal-target],[data-personal-option]")].find(node=>
-      active.target?node.dataset.personalTarget===active.target:active.option&&node.dataset.personalOption===active.option);
-    control?.focus({preventScroll:true});
-  }
-  if(window.scrollY!==y)scrollImmediately(y);
+  renderEmbeddedPlanning(host,state.analysis,true).then(()=>{
+    if(!host.isConnected)return;
+    for(const detail of host.querySelectorAll("details"))if(opened.has(key(detail))){
+      detail.buildContent?.();detail.open=true;
+    }
+    if(active){
+      const control=[...host.querySelectorAll("[data-personal-target],[data-personal-option]")].find(node=>
+        active.target?node.dataset.personalTarget===active.target:active.option&&node.dataset.personalOption===active.option);
+      control?.focus({preventScroll:true});
+    }
+    if(window.scrollY!==y)scrollImmediately(y);
+  });
 }
 function appendStrategy(panel,strategy,options,rows,{conditional=false,priorityEventId=null}={}){
   if(!strategy)return;
@@ -2253,10 +2284,16 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
   const target=tiers.find(t=>t.tier===selectedTier)||tiers[0];
   const free=summarizePlayableActions(analysis).filter(g=>!g.conditionalProgress).reduce((n,g)=>n+g.points,0);
   host.append(el("p","row-detail",`${frenchCount(Math.max(0,target.goal-score),"pt","nécessaire")} · +${frenchCount(free,"pt","gratuit")} accessible${free===1?"":"s"}`));
-  const now=Math.floor(Date.now()/1000);
-  const rows=strategicAnalyses(now).filter(row=>row.analysis?.supported&&Number.isSafeInteger(row.analysis.event.points));
+  const now=Math.floor(Date.now()/1000),analysisStartedAt=performance.now();
+  loadingText.textContent="Analyse des événements actifs…";
+  const rows=(await strategicAnalysesCooperative(now,()=>renderToken!==plannerRenderSequence))
+    .filter(row=>row.analysis?.supported&&Number.isSafeInteger(row.analysis.event.points));
+  if(renderToken!==plannerRenderSequence)return;
   if(!rows.some(row=>String(row.analysis.event.id)===id))rows.push({analysis,name:analysis.event.name});
-  const projected=personalProjection(rows)[id];
+  if(profile)profile.strategyAnalysisMs=performance.now()-analysisStartedAt;
+  await plannerYield();if(renderToken!==plannerRenderSequence)return;
+  const projectionStartedAt=performance.now(),projected=personalProjection(rows)[id];
+  if(profile)profile.projectionMs=performance.now()-projectionStartedAt;
   if(Object.keys(state.personal.upgrades).length&&Number.isSafeInteger(projected))
     host.append(el("p","row-detail",`Avec les choix planifiés · ${fmt(score)} → ${pointCount(projected)} projetés`));
   // Other active events provide context without creating a player choice.
@@ -2275,10 +2312,14 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
   const stockFor=(resource,kind)=>upgradeStockValue(resource,kind);
   const strategicFor=character=>strategicRelevance(state.strategicProfiles?.get(character),state.strategicPolicy,new Date(now*1000));
   const levers=selectedRows.flatMap(row=>row.analysis.strategyLevers||row.analysis.levers||[]);
+  await plannerYield();if(renderToken!==plannerRenderSequence)return;
+  const prerequisiteStartedAt=performance.now();
   const prerequisites=missingStrategicPrerequisiteLevers(selectedRows.map(row=>row.analysis),getCost);
+  if(profile)profile.prerequisitePreparationMs=performance.now()-prerequisiteStartedAt;
   // Bound candidate selection before invoking the existing strategic engine.
   const scope=JSON.stringify({targets,revision:state.strategyCostRevision||0,namespace:state.storageNamespace,
     inventory:manualInventoryRevision,roster:state.roster?.map(r=>[r.id,r.level,r.gearTier,r.activeYellow]),budgets:state.strategyBudgets});
+  const candidateStartedAt=performance.now();
   if(state.strategyCandidateScope!==scope){
     const freeGains=Object.fromEntries(selectedRows.map(row=>[String(row.analysis.event.id),summarizePlayableActions(row.analysis).reduce((n,g)=>n+g.points,0)]));
     const selection=selectCostCandidates(selectedRows,{targets,freeGains,keyFor:lever=>{
@@ -2286,6 +2327,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
     },getCost,stockFor,strategicFor,limit:state.strategyDiscoveryLimit,economicCoefficient:state.strategicPolicy?.economicCoefficient});
     state.strategyCandidateScope=scope;state.strategyCandidateTargetKeys=selection.keys;state.strategyCandidateTotal=selection.total;
   }
+  if(profile)profile.candidateSelectionMs=performance.now()-candidateStartedAt;
   const keys=new Set(state.strategyCandidateTargetKeys);
   // Preload the existing archived cost data for every current roster lever once.
   // The bounded search must be able to discover a later lever after a simulated reward.
@@ -2403,7 +2445,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
       return option;
     });
   };
-  if(new URLSearchParams(location.search).get("maddoxxWorker")==="1"){
+  if(new URLSearchParams(location.search).get("maddoxxWorker")!=="0"&&typeof Worker==="function"){
     const workerResultHost=el("div","planner-worker-results"),status=el("p","row-detail","Recherche en arrière-plan…");
     const budgetLabel=el("label","planner-target","Budget de transitions"),budgetSelect=el("select","strategy-worker-budget");
     for(const budget of [1200,2500,5000,10000]){
