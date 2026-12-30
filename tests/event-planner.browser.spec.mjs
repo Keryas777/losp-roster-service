@@ -252,6 +252,8 @@ const phase2RewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.t
 phase2Event.milestone.brackets[0].objective.tiers[phase2RewardTier].rewards={
   allOf:[{item:{id:"REWARD_REF_TEST"},quantity:1}]
 };
+const phase2UnknownRewardTier=Object.keys(phase2Event.milestone.brackets[0].objective.tiers)[1];
+delete phase2Event.milestone.brackets[0].objective.tiers[phase2UnknownRewardTier].rewards;
 phase2Event.cardArt=phase2Art;phase2Event.popupArt=phase2Art;
 const phase2EventEn={...phase2Event,name:"Doom’s Decree",subName:"Doom Alliance",details:"Official English description"};
 phase2Event.subName="Alliance de Fatalis";
@@ -788,6 +790,10 @@ try{
     await page.locator("#events-list [data-action=select]").first().click();
     await page.locator("#selected-event .planner-summary").waitFor();
     assert.match(await page.locator("#selected-event .planner-summary").innerText(),/Prochain palier/);
+    const rewardDetails=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Récompenses et paliers"})}).first();
+    await rewardDetails.locator(":scope > summary").click();
+    assert.match(await rewardDetails.innerText(),/Palier 62/);
+    assert.match(await rewardDetails.innerText(),/Détails des récompenses indisponibles/);
     const description=page.locator("#selected-event details").filter({has:page.locator(":scope > summary").filter({hasText:"Description"})}).first();
     await description.locator(":scope > summary").click();
     const before=apiCalls.length;
