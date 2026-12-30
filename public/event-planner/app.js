@@ -1783,8 +1783,8 @@ function renderSelected(event,fr,analysis,detailError=null,silent=false){
       });
       const unknown=(resolved.unparsed||[]).filter(a=>a.source==="capped");
       if(unknown.length)compactDetails(root,`À vérifier · ${unknown.length}`,body=>compactObjectiveRows(body,unknown,{phase:true}));
-      compactRewards(root,resolved);
     }else compactEventSections(root,resolved);
+    compactRewards(root,resolved);
     const data=fr||event;
     // Keep the full milestone source available for inspection even when analysis
     // succeeds; the compact planner summary is not a substitute for source rows.
