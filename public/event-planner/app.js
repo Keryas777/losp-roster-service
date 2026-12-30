@@ -2520,35 +2520,35 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
       let scanned=0;
       for(const item of state.resourceCatalog||[]){
         if(typeof item?.id==="string"){resourceKeys.add(item.id);stockIds.add(item.id);}
-        if(++scanned%250===0)await plannerYield();
+        if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       for(const resource of Object.values(RESOURCES))if(typeof resource?.itemId==="string")stockIds.add(resource.itemId);
       for(const [itemId] of state.manualStock)stockIds.add(itemId);
       for(const itemId of Object.keys(state.inventory||{})){
-        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();
+        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       for(const itemId of Object.keys(state.balances||{})){
-        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();
+        stockIds.add(itemId);if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       for(const snapshot of Object.values(state.inventoryTypes||{}))for(const row of snapshot?.rows||[]){
         const itemId=inventoryItemId(row);if(typeof itemId==="string")stockIds.add(itemId);
-        if(++scanned%250===0)await plannerYield();
+        if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       for(let index=0;index<costTargets.length;index++){
         const target=costTargets[index],key=upgradeCostKey(target),cost=resolvedUpgradeCost(target);
         costs[key]=cost;
         for(const item of cost?.costs||[])if(typeof item?.itemId==="string")stockIds.add(item.itemId);
-        if(index%40===39)await plannerYield();
+        if(index%40===39)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       const stock={};scanned=0;
       for(const itemId of stockIds){
         stock[itemId]=stockFor(itemId);
-        if(++scanned%250===0)await plannerYield();
+        if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       const resourceByKey={};scanned=0;
       for(const key of resourceKeys){
         resourceByKey[key]=resourceFor(key);
-        if(++scanned%250===0)await plannerYield();
+        if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
       }
       const strategicProfiles=[];
       if(state.strategicProfiles instanceof Map){
@@ -2556,7 +2556,7 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
         for(const [key,value] of state.strategicProfiles){
           const id=typeof key==="string"?key:String(key?.id||"");
           if(id)strategicProfiles.push([id,value]);
-          if(++scanned%250===0)await plannerYield();
+          if(++scanned%250===0)await plannerYield();if(renderToken!==plannerRenderSequence)return null;
         }
       }
       return {analyses,targets,now,priorityEventId:id,budgets:state.strategyBudgets,
@@ -2566,9 +2566,10 @@ async function renderEmbeddedPlanningWork(parent,analysis,redraw,loading,loading
         characters:state.characters,traitCatalog:state.traitCatalog,teamAliases:state.teamAliases,
         resourceCatalog:state.resourceCatalog,occurrences:state.eventsEn,sources};
     };
-    await plannerYield();if(renderToken!==plannerRenderSequence)return;
+    await plannerYield();if(renderToken!==plannerRenderSequence)return null;if(renderToken!==plannerRenderSequence)return;
     const snapshotStartedAt=performance.now(),workerSnapshot=await buildWorkerSnapshot();
     if(profile)profile.snapshotBuildMs=performance.now()-snapshotStartedAt;
+    if(renderToken!==plannerRenderSequence||!workerSnapshot)return;
     const startWorkerSearch=()=>{
       if(state.strategySearchWorker){state.strategySearchWorker.cancel();state.strategySearchWorker=null;}
       const requestId=++state.strategySearchRequestId,budget=Number(budgetSelect.value);
